@@ -38,6 +38,11 @@ def main() -> None:
         "--key", required=True)
     sub.add_parser("hold", help="stop posts that haven't gone live yet (one item, or all); never deletes").add_argument(
         "item_id", nargs="?", default="")
+    nm = sub.add_parser("names", help="measure names read more than once in a piece; --try respellings; --apply "
+                                      "SCENE=TEXT re-voices one line and re-queues the piece")
+    nm.add_argument("item_id")
+    nm.add_argument("--try", dest="tries", action="append", default=[])
+    nm.add_argument("--apply", dest="applies", action="append", default=[])
     sub.add_parser("verify", help="check every configured credential works (prints names only, never secrets)")
     sub.add_parser("ig-check", help="read-only Instagram health check: token, link, quota, latest media (posts nothing)")
     sub.add_parser("telegram-setup", help="print the chat id(s) that messaged the bot; send a test message")
@@ -125,6 +130,9 @@ def main() -> None:
         case "hold":
             from .hold import run as hold
             print("\n".join(hold("held by request", a.item_id)) or "nothing to hold")
+        case "names":
+            from .name_fix import run as names
+            names(a.item_id, a.tries, a.applies)
         case "ig-check":
             from .ig_check import run as ig_check
             ig_check()
