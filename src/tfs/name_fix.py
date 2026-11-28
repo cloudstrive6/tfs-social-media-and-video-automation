@@ -127,11 +127,12 @@ def apply(item_id: str, scene: int, text: str, hours: float = 5.0) -> str:
     script = Script.model_validate_json((d / "narration.json").read_text(encoding="utf-8"))
     if scene not in {s.id for s in script.scenes}:
         raise SystemExit(f"{item_id}: no scene {scene}")
-    fixes_f = d / "qa_fixes.json"
-    fixes = json.loads(fixes_f.read_text(encoding="utf-8")) if fixes_f.exists() else {}
-    fixes.setdefault("audio", {})[str(scene)] = text
-    fixes.setdefault("images", {}); fixes.setdefault("attempts", {}); fixes.setdefault("drop", [])
-    fixes_f.write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
+    if text:                                           # empty: re-voice as written (the spoken layer applies)
+        fixes_f = d / "qa_fixes.json"
+        fixes = json.loads(fixes_f.read_text(encoding="utf-8")) if fixes_f.exists() else {}
+        fixes.setdefault("audio", {})[str(scene)] = text
+        fixes.setdefault("images", {}); fixes.setdefault("attempts", {}); fixes.setdefault("drop", [])
+        fixes_f.write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
     drop = [d / "audio" / f"{scene:03d}{ext}" for ext in (".mp3", ".json")]
     drop += [d / "video.mp4", d / "starts.json", *d.glob("qa_r*.json"), d / "qa_polish.json"]
     _drop(drop)
@@ -142,8 +143,9 @@ def apply(item_id: str, scene: int, text: str, hours: float = 5.0) -> str:
         c.execute("DELETE FROM posts WHERE item_id=? AND status='skipped'", (item_id,))
         deadline = now() + timedelta(hours=hours)          # expire_stale must not skip it while it is re-made
         c.execute("UPDATE items SET anchor_at=? WHERE id=?", (db.iso(deadline), item_id))
-    db.set_status(item_id, "planned", "", respelled={str(scene): text}, held_remote_ids=held)
-    return (f"{item_id}: scene {scene} respelled for the narrator, its audio, the cut and the cached reviews dropped; "
+    db.set_status(item_id, "planned", "", held_remote_ids=held,
+                  **({"respelled": {str(scene): text}} if text else {"revoiced": [scene]}))
+    return (f"{item_id}: scene {scene} {'respelled for the narrator' if text else 're-voiced'}, its audio, the cut and the cached reviews dropped; "
             f"planned again (deadline {db.iso(deadline)}); held posts removed so it posts when finished "
             f"(earlier remote ids kept in data.held_remote_ids: {held})")
 
@@ -159,8 +161,11 @@ def parse_note(note: str) -> tuple[list[str], list[str]]:
             tries.append(rest.strip())
         elif verb == "apply" and "=" in rest:
             applies.append(rest.strip())
+        elif verb == "revoice" and rest.strip().isdigit():
+            applies.append(rest.strip() + "=")
         elif part:
-            raise SystemExit(f"names: cannot read {part!r} (use 'try TEXT' or 'apply SCENE=TEXT', split by ||)")
+            raise SystemExit(f"names: cannot read {part!r} (use 'try TEXT', 'apply SCENE=TEXT' or 'revoice SCENE', "
+                             "split by ||)")
     return tries, applies
 
 

@@ -1,0 +1,14 @@
+# Spoken layer: what the narrator (VoxCPM2) is given in place of a script phrase. Captions, titles and the letter
+# match keep the script's own words. Applied by tts_voxcpm.spoken() to every line, Modal and the local GPU alike.
+# Add an entry only from a measured or heard problem, with the date and the reason; matches are whole phrases,
+# case-sensitive.
+
+entries:
+  - match: "SM Nuvali"
+    say: "SM sa Nuvali"
+    since: 2026-11-29
+    why: >-
+      After the English letters "SM" the narrator read "Nuvali" with English vowels (main vowel F2 about 3130 Hz,
+      0.24 s) while "sa Nuvali" in the same Short was right (Tagalog a, F2 about 1250 Hz, 0.39 s); the owner heard
+      the second one as wrong. Trial takes: "SM sa Nuvali" came out closest to the good reading (MFCC-DTW 15.7 and
+      17.2 against 22.3 and 24.3 for the original wording); "Es-Em Nuvali" did not help (20.5, 23.3).

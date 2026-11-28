@@ -144,8 +144,28 @@ def _say(m: re.Match) -> str:
     return words
 
 
+def spoken_layer() -> list[tuple[re.Pattern, str]]:
+    """config/spoken_layer.yaml: what the narrator is given in place of a script phrase (captions keep the script).
+    Started 2026-11-29 with "SM Nuvali" (read with English vowels after the letters SM)."""
+    global _LAYER
+    if _LAYER is None:
+        import yaml
+
+        from ..config import ROOT
+        f = ROOT / "config" / "spoken_layer.yaml"
+        rows = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("entries") or [] if f.exists() else []
+        _LAYER = [(re.compile(rf"(?<![\w-]){re.escape(r['match'])}(?![\w-])"), r["say"]) for r in rows
+                  if isinstance(r, dict) and r.get("match") and r.get("say")]
+    return _LAYER
+
+
+_LAYER: list | None = None
+
+
 def spoken(text: str) -> str:
-    """Digits to words the way the narrator should say them; everything else unchanged."""
+    """The project's spoken-layer respellings, then digits to words the way the narrator should say them."""
+    for pat, say in spoken_layer():
+        text = pat.sub(say, text)
     return _NUM.sub(_say, text)
 
 

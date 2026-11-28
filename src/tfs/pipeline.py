@@ -269,6 +269,7 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     if item["id"].startswith("sample-"):                     # dry runs never wait for the local GPU
         deadline = now()
     clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline)
+    _check_names(item, d)
     voice, starts, total, chapter_cards = atlas_plan.assemble(clips, script.scenes, kind)
     fixes = _fixes(d)                       # review-team notes on a finished render re-plan only the flagged scenes
     done = fixes.setdefault("replanned", {})
@@ -693,6 +694,33 @@ def _connected(platform: str) -> bool:
     return True
 
 
+NAME_GAP = 26.0        # MFCC-DTW distance between two readings of one name (2026-11-29, one measured case: good
+                       # against good-context retakes 15.7 to 17.7, the wrong "SM Nuvali" 30.4). Report only for now.
+
+
+def _check_names(item: dict, d: Path) -> None:
+    """Same name, same sound: every name read more than once is measured (names_check.json); readings further apart
+    than NAME_GAP are logged and named in the Ready message so a person listens there. Never blocks."""
+    from . import name_check
+    from .name_fix import _scenes
+    try:
+        rows = name_check.check(_scenes(d), max_distance=NAME_GAP)
+    except Exception:                                  # a measuring problem never stops a piece
+        log.exception("name check failed for %s", item["id"])
+        return
+    for r in rows:
+        r.pop("_audio", None)
+    (d / "names_check.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    flagged = [f"{r['name']} (scenes {', '.join(str(x['scene']) for x in r['readings'])}, {r['worst']:.0f})"
+               for r in rows if r["flag"]]
+    if flagged:
+        log.warning("%s: names read differently: %s", item["id"], "; ".join(flagged))
+    current = db.get_item(item["id"])
+    if current:
+        db.set_status(item["id"], current["status"], current.get("error") or "", names_flagged=flagged)
+    item.setdefault("data", {})["names_flagged"] = flagged
+
+
 def _notify_ready(item: dict) -> None:
     """Telegram: the finished post itself (thumbnail / video / slides) + where and when it goes out."""
     data = item["data"]
@@ -705,6 +733,8 @@ def _notify_ready(item: dict) -> None:
         if notes:
             caption += "\n⚠️ Notes:\n• " + "\n• ".join(n[:160] for n in notes)
             caption += f"\nTo pull this post: GitHub → Actions → hold → item {item['id']}"
+    if data.get("names_flagged"):
+        caption += "\n👂 Names read differently, listen: " + "; ".join(data["names_flagged"])[:300]
     if item["kind"] == "carousel":
         notify.send_photos([media(p) for p in data.get("slides", [])], caption)
     elif item["kind"] == "vertical":
