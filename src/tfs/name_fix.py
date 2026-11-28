@@ -118,6 +118,75 @@ def _drop(paths: list[Path]) -> None:
         log.info("dropped %d files from the R2 state", len(keys))
 
 
+def best(item_id: str, scene: int, find: str, say: str, out: Path, takes: int = 4, limit: float = 20.0,
+         rounds: int = 2) -> str:
+    """Narrate the scene's own script line with `find` voiced as `say` (several takes), keep the take whose
+    reading of each repeated name is closest to that name's readings in the other scenes, and install it as the
+    scene's audio if it is within `limit` (captions keep the script words). Then re-queue like apply()."""
+    from .media import tts_voxcpm as vx
+    d = item_dir(item_id)
+    meta = d / "audio" / f"{scene:03d}.json"
+    script = " ".join(w for w, _, _ in json.loads(meta.read_text(encoding="utf-8"))["words"])
+    if find not in script:
+        raise SystemExit(f"{item_id}: scene {scene} has no {find!r}: {script[:120]!r}")
+    spoken_text = vx.spoken(vx.clean(script.replace(find, say), False))
+    refs: dict[str, list] = {}
+    for row in name_check.check(_scenes(d)):
+        refs[row["name"]] = [y for y, r in zip(row["_audio"], row["readings"]) if r["scene"] != scene]
+    targets = {name_check._norm(w) for w in find.split()} & set(refs)
+    if not targets:
+        raise SystemExit(f"{item_id}: {find!r} holds no name read elsewhere in the piece")
+    picked = None
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        for rnd in range(rounds):
+            for result in vx._narrate([[spoken_text]], vx.SEED + 9000 + 1000 * rnd, takes):
+                for k, data in enumerate(result[0]):
+                    tag = f"best_r{rnd}_t{k}"
+                    sc = vx.score_take(script, data, tmp, tag)
+                    words = vx.map_words(script, sc["words"], sc["dur"])
+                    shutil.copy(sc["path"], out / f"{tag}.wav")
+                    dist = []
+                    for w, s, e in words:
+                        n = name_check._norm(w)
+                        if n in targets:
+                            y = name_check.load(out / f"{tag}.wav", s - 0.03, (e - s) + 0.06)
+                            dist += [name_check.dtw_distance(name_check.mfcc(y), name_check.mfcc(r)) for r in refs[n]]
+                    worst = max(dist) if dist else float("inf")
+                    print(f"scene {scene} {tag}: distance {worst:.1f}, letter match {sc['match']:.3f}")
+                    if sc["match"] >= vx.THRESHOLD and (picked is None or worst < picked[0]):
+                        picked = (worst, sc, words, tag)
+            if picked and picked[0] <= limit:
+                break
+        if not picked or picked[0] > limit:
+            return (f"{item_id}: no take of scene {scene} came within {limit} (best "
+                    f"{picked[0] if picked else float('inf'):.1f}); nothing installed, the piece stays held")
+        worst, sc, words, tag = picked
+        mp3 = d / "audio" / f"{scene:03d}.mp3"
+        dur = vx._encode(sc["path"], mp3)
+        meta.write_text(json.dumps({"words": words, "duration": dur, "provider": "voxcpm", "take": tag,
+                                    "letter_match": round(sc["match"], 3), "heard": sc["heard"],
+                                    "spoken": spoken_text, "name_distance": round(worst, 1)},
+                                   ensure_ascii=False), encoding="utf-8")
+    return requeue(item_id, f"scene {scene} re-voiced as {say!r} ({tag}, name distance {worst:.1f}, letter match "
+                            f"{sc['match']:.3f})")
+
+
+def requeue(item_id: str, what: str, hours: float = 5.0) -> str:
+    """Drop the cut and cached reviews (here and in R2) and plan the piece again; held posts go when it is done."""
+    d = item_dir(item_id)
+    _drop([d / "video.mp4", d / "starts.json", *d.glob("qa_r*.json"), d / "qa_polish.json"])
+    shutil.rmtree(d / "work", ignore_errors=True)
+    posts = db.posts_for_item(item_id)
+    held = {p["platform"]: p["remote_id"] for p in posts if p["status"] == "skipped" and p.get("remote_id")}
+    with db.conn() as c:
+        c.execute("DELETE FROM posts WHERE item_id=? AND status='skipped'", (item_id,))
+        deadline = now() + timedelta(hours=hours)
+        c.execute("UPDATE items SET anchor_at=? WHERE id=?", (db.iso(deadline), item_id))
+    db.set_status(item_id, "planned", "", held_remote_ids=held, fix_note=what)
+    return f"{item_id}: {what}; planned again (deadline {db.iso(deadline)}), held posts go out when it is done"
+
+
 def apply(item_id: str, scene: int, text: str, hours: float = 5.0) -> str:
     """Respell one line and re-queue the item; returns what was done."""
     d = item_dir(item_id)
@@ -163,6 +232,8 @@ def parse_note(note: str) -> tuple[list[str], list[str]]:
             applies.append(rest.strip())
         elif verb == "revoice" and rest.strip().isdigit():
             applies.append(rest.strip() + "=")
+        elif verb == "best" and "=" in rest and "=>" in rest:
+            applies.append("best:" + rest.strip())
         elif part:
             raise SystemExit(f"names: cannot read {part!r} (use 'try TEXT', 'apply SCENE=TEXT' or 'revoice SCENE', "
                              "split by ||)")
@@ -185,6 +256,11 @@ def run(item_id: str, tries: list[str] | None = None, applies: list[str] | None 
     if applies:
         done = []
         for a in applies:
+            if a.startswith("best:"):                     # best SCENE=FIND=>SAY
+                scene, rest = a[5:].split("=", 1)
+                find, say = rest.split("=>", 1)
+                done.append(best(item_id, int(scene), find.strip(), say.strip(), out))
+                continue
             scene, text = a.split("=", 1)
             done.append(apply(item_id, int(scene), text.strip()))
         print("\n".join(done))

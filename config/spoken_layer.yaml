@@ -5,10 +5,12 @@
 
 entries:
   - match: "SM Nuvali"
-    say: "SM sa Nuvali"
+    say: "SM, Nuvali"
     since: 2026-11-29
     why: >-
       After the English letters "SM" the narrator read "Nuvali" with English vowels (main vowel F2 about 3130 Hz,
       0.24 s) while "sa Nuvali" in the same Short was right (Tagalog a, F2 about 1250 Hz, 0.39 s); the owner heard
-      the second one as wrong. Trial takes: "SM sa Nuvali" came out closest to the good reading (MFCC-DTW 15.7 and
-      17.2 against 22.3 and 24.3 for the original wording); "Es-Em Nuvali" did not help (20.5, 23.3).
+      the second one as wrong. The owner: "It should read as SM Nuvali because that's the name of the mall", so no
+      word is added. A short pause after "SM" let one of two trial takes read it like the good one (MFCC-DTW 18.3,
+      the good-context range is 15.7 to 17.7); hyphenated syllables and "Es-Em" stayed near the wrong reading. Takes
+      still vary, so the same-name check watches every piece with this name.
