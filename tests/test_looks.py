@@ -58,7 +58,7 @@ def test_paper_spec_and_page_are_unchanged_and_other_looks_load_their_fonts(tmp_
 def test_runtime_look_files_have_no_dashes():
     for f in ("atlas_looks.js",):
         t = (RUNTIME / f).read_text(encoding="utf-8")
-        assert "—" not in t and "–" not in t
+        assert chr(0x2014) not in t and chr(0x2013) not in t
 
 
 # ---------------------------------------------------------------- full-screen photos
