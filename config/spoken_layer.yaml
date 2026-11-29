@@ -5,12 +5,16 @@
 
 entries:
   - match: "SM Nuvali"
-    say: "SM, Nuvali"
+    say: "Esem Nuvali"
+    require_heard: '\bSM\b'
+    reject_heard: '\b(isem|esem|new\w*)\b'
     since: 2026-11-29
     why: >-
       After the English letters "SM" the narrator read "Nuvali" with English vowels (main vowel F2 about 3130 Hz,
       0.24 s) while "sa Nuvali" in the same Short was right (Tagalog a, F2 about 1250 Hz, 0.39 s); the owner heard
       the second one as wrong. The owner: "It should read as SM Nuvali because that's the name of the mall", so no
-      word is added. A short pause after "SM" let one of two trial takes read it like the good one (MFCC-DTW 18.3,
-      the good-context range is 15.7 to 17.7); hyphenated syllables and "Es-Em" stayed near the wrong reading. Takes
-      still vary, so the same-name check watches every piece with this name.
+      word is added, and (2026-11-30) "no tiny pause between SM & Nuvali", so not "SM, Nuvali". "Esem Nuvali" has
+      no pause; the owner heard three takes: two right, one wrong. Whisper heard the wrong one as "Isem Novali" and
+      the right ones as "SM Novali" (an older wrong take was "SM Newvalie"), so a take must be heard as SM and never
+      as Isem, Esem or New...; one that is not gets another seed, and the line is always a listen point in the Ready
+      message. MFCC-DTW distance did not follow the owner's ear here, so it does not pick takes.

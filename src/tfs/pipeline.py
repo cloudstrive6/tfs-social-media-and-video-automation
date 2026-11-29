@@ -718,6 +718,12 @@ def _check_names(item: dict, d: Path) -> None:
     (d / "names_check.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     flagged = [f"{r['name']} (scenes {', '.join(str(x['scene']) for x in r['readings'])}, {r['worst']:.0f})"
                for r in rows if r["flag"]]
+    from .media import tts_voxcpm as vx
+    for sid, _, words in _scenes(d):                   # spoken-layer phrases: a person listens there too
+        line = " ".join(w for w, _, _ in words)
+        meta = json.loads((d / "audio" / f"{sid:03d}.json").read_text(encoding="utf-8"))
+        for phrase in vx.listen_points(line):
+            flagged.append(f"{phrase} (scene {sid}" + (f", {meta['heard_rule']})" if meta.get("heard_rule") else ")"))
     if flagged:
         log.warning("%s: names read differently: %s", item["id"], "; ".join(flagged))
     current = db.get_item(item["id"])

@@ -154,9 +154,31 @@ def spoken_layer() -> list[tuple[re.Pattern, str]]:
         from ..config import ROOT
         f = ROOT / "config" / "spoken_layer.yaml"
         rows = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("entries") or [] if f.exists() else []
-        _LAYER = [(re.compile(rf"(?<![\w-]){re.escape(r['match'])}(?![\w-])"), r["say"]) for r in rows
+        _LAYER = [(re.compile(rf"(?<![\w-]){re.escape(r['match'])}(?![\w-])"), r["say"], r) for r in rows
                   if isinstance(r, dict) and r.get("match") and r.get("say")]
-    return _LAYER
+    return [(pat, say) for pat, say, _ in _LAYER]
+
+
+def heard_problem(script_text: str, heard: str) -> str:
+    """A spoken-layer entry's rule on what Whisper must (require_heard) or must not (reject_heard) hear in a line
+    that holds its phrase. The owner confirmed by ear on 2026-11-30 that Whisper's spelling tracks the SM Nuvali
+    reading ("Isem" or "New..." heard = wrong). Returns the broken rule, or "" when the take is fine."""
+    spoken_layer()
+    for pat, _, row in _LAYER or []:
+        if not pat.search(script_text):
+            continue
+        need, bad = row.get("require_heard"), row.get("reject_heard")
+        if need and not re.search(need, heard, re.I):
+            return f"{row['match']}: heard {heard[:60]!r}, expected /{need}/"
+        if bad and re.search(bad, heard, re.I):
+            return f"{row['match']}: heard {heard[:60]!r}, rejected /{bad}/"
+    return ""
+
+
+def listen_points(script_text: str) -> list[str]:
+    """Spoken-layer phrases in a line (the Ready message names them so a person listens there)."""
+    spoken_layer()
+    return [row["match"] for pat, _, row in _LAYER or [] if pat.search(script_text)]
 
 
 _LAYER: list | None = None
@@ -422,11 +444,16 @@ def synthesize_scenes(texts: list[str], out_dir: Path, ids: list[int] | None = N
                     i = todo[c * CHUNK + j]
                     cands = [dict(score_take(texts[i], data, tmp, f"{ids[i]:03d}_r{rnd}_t{k}"), take=k)
                              for k, data in enumerate(line_takes)]
-                    pick = _pick(cands)
+                    for c_ in cands:
+                        c_["rule"] = heard_problem(texts[i], c_["heard"])
+                    pick = _pick([c_ for c_ in cands if not c_["rule"]] or cands)
                     log.info("scene %s: take %s letter match %.3f (others %s)", ids[i], pick["take"], pick["match"],
                              [round(x["match"], 3) for x in cands if x is not pick])
-                    if pick["match"] < threshold:
-                        if pick["match"] > best.get(i, {}).get("match", -1):
+                    if pick["rule"]:
+                        log.warning("scene %s: %s; another take", ids[i], pick["rule"])
+                    if pick["match"] < threshold or pick["rule"]:
+                        old = best.get(i)                    # a take that passes the rule beats one that breaks it
+                        if old is None or (not pick["rule"], pick["match"]) > (not old.get("rule"), old["match"]):
                             best[i] = pick
                         failed.append(i)
                         continue
@@ -440,13 +467,14 @@ def synthesize_scenes(texts: list[str], out_dir: Path, ids: list[int] | None = N
         keep = [i for i in todo if best[i]["match"] >= FLOOR]   # borderline after the retry: keep the best take and
         for i in keep:                                          # flag it for the audio review (it re-voices real problems)
             pick = best[i]
-            log.warning("scene %s: best take %.3f is under %.2f; kept for the audio review", ids[i], pick["match"],
-                        threshold)
+            log.warning("scene %s: best take %.3f%s; kept for the audio review", ids[i], pick["match"],
+                        f" ({pick['rule']})" if pick.get("rule") else f" is under {threshold:.2f}")
             d = _encode(pick["path"], mp3[i])
             meta[i].write_text(json.dumps({
                 "words": map_words(texts[i], pick["words"], pick["dur"]), "duration": d, "provider": "voxcpm",
                 "take": pick["take"], "letter_match": round(pick["match"], 3), "below_threshold": True,
-                "heard": pick["heard"]}, ensure_ascii=False), encoding="utf-8")
+                "heard": pick["heard"], **({"heard_rule": pick["rule"]} if pick.get("rule") else {})},
+                ensure_ascii=False), encoding="utf-8")
         todo = [i for i in todo if i not in keep]
     if todo:
         detail = ", ".join(f"scene {ids[i]} best {best[i]['match']:.3f} heard {best[i]['heard'][:80]!r}" for i in todo)
@@ -483,7 +511,10 @@ def _from_local(texts: list[str], ids: list[int], out_dir: Path, item: str, dead
                 continue
             pick = score_take(texts[i], wav.read_bytes(), Path(td), f"{ids[i]:03d}_local")
             log.info("scene %s: local GPU take letter match %.3f", ids[i], pick["match"])
-            if pick["match"] < threshold:
+            rule = heard_problem(texts[i], pick["heard"])
+            if pick["match"] < threshold or rule:
+                if rule:
+                    log.warning("scene %s: local take %s; Modal retries it", ids[i], rule)
                 continue                                     # Modal retries this line
             mp3 = out_dir / f"{ids[i]:03d}.mp3"
             d = _encode(pick["path"], mp3)

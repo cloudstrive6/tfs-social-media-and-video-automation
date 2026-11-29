@@ -99,7 +99,7 @@ def test_apply_respells_one_line_and_requeues(data_dir, monkeypatch):
 
 def test_spoken_layer_respells_sm_nuvali_only():
     from tfs.media import tts_voxcpm as vx
-    assert vx.spoken("Nagbukas ang SM Nuvali noong 2009.").startswith("Nagbukas ang SM, Nuvali noong")
+    assert vx.spoken("Nagbukas ang SM Nuvali noong 2009.").startswith("Nagbukas ang Esem Nuvali noong")
     assert vx.spoken("Bago pa magbukas ang mall sa Nuvali.") == "Bago pa magbukas ang mall sa Nuvali."
     assert vx.spoken("ang SM Nuvalino") == "ang SM Nuvalino"
 

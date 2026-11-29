@@ -297,3 +297,27 @@ def test_synthesize_takes_scene_objects(tmp_path, monkeypatch):
     clips = vx.synthesize([Scene(3, "Sa *Pilipinas*, anim na taon. [S1]")], tmp_path / "audio")
     assert fn.calls[0][0] == ["Sa Pilipinas, anim na taon."]
     assert clips[0].path.name == "003.mp3"
+
+
+# ---------------------------------------------------------------- spoken-layer heard rule (SM Nuvali, 2026-11-30)
+def test_heard_rule_for_sm_nuvali():
+    assert vx.heard_problem("Nagbukas ang SM Nuvali.", "Nagbukas ang SM Novali.") == ""
+    assert "Isem" in vx.heard_problem("Nagbukas ang SM Nuvali.", "Nagbukas ang Isem Novali.")
+    assert "rejected" in vx.heard_problem("Nagbukas ang SM Nuvali.", "Nagbukas ang SM Newvalie.")
+    assert vx.heard_problem("Bago pa magbukas ang mall sa Nuvali.", "Isem") == ""      # rule only on its phrase
+    assert vx.listen_points("Nagbukas ang SM Nuvali noong 2009.") == ["SM Nuvali"]
+
+
+def test_take_that_breaks_the_heard_rule_is_retaken(tmp_path, monkeypatch):
+    install(monkeypatch, lambda line, seed, k: 0.5 if seed == vx.SEED else 0.6,
+            lambda marker, line: "Nagbukas ang Isem Novali" if marker == 0.5 else "Nagbukas ang SM Novali")
+    vx.synthesize_scenes(["Nagbukas ang SM Nuvali"], tmp_path, takes=1)
+    meta = json.loads((tmp_path / "000.json").read_text(encoding="utf-8"))
+    assert meta["heard"] == "Nagbukas ang SM Novali" and "heard_rule" not in meta
+
+
+def test_rule_never_met_keeps_the_best_take_flagged(tmp_path, monkeypatch):
+    install(monkeypatch, lambda line, seed, k: 0.5, lambda marker, line: "Nagbukas ang Isem Novali")
+    vx.synthesize_scenes(["Nagbukas ang SM Nuvali"], tmp_path, takes=1)
+    meta = json.loads((tmp_path / "000.json").read_text(encoding="utf-8"))
+    assert meta["below_threshold"] and "Isem" in meta["heard_rule"]
