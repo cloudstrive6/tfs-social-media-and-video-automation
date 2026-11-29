@@ -59,6 +59,8 @@ def test_parse_note():
     assert name_fix.parse_note("") == ([], [])
     assert name_fix.parse_note("revoice 2") == ([], ["2="])
     assert name_fix.parse_note("best 2=SM Nuvali=>SM, Nuvali") == ([], ["best:2=SM Nuvali=>SM, Nuvali"])
+    assert name_fix.parse_note("pick 2=SM Nuvali=>SM, Nuvali || install 2") == (
+        [], ["pick:2=SM Nuvali=>SM, Nuvali", "install:2"])
     with pytest.raises(SystemExit):
         name_fix.parse_note("delete everything")
 

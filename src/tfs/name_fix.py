@@ -119,7 +119,7 @@ def _drop(paths: list[Path]) -> None:
 
 
 def best(item_id: str, scene: int, find: str, say: str, out: Path, takes: int = 4, limit: float = 20.0,
-         rounds: int = 2) -> str:
+         rounds: int = 2, install: bool = True) -> str:
     """Narrate the scene's own script line with `find` voiced as `say` (several takes), keep the take whose
     reading of each repeated name is closest to that name's readings in the other scenes, and install it as the
     scene's audio if it is within `limit` (captions keep the script words). Then re-queue like apply()."""
@@ -162,14 +162,33 @@ def best(item_id: str, scene: int, find: str, say: str, out: Path, takes: int = 
             return (f"{item_id}: no take of scene {scene} came within {limit} (best "
                     f"{picked[0] if picked else float('inf'):.1f}); nothing installed, the piece stays held")
         worst, sc, words, tag = picked
+        info = {"words": words, "provider": "voxcpm", "take": tag, "letter_match": round(sc["match"], 3),
+                "heard": sc["heard"], "spoken": spoken_text, "name_distance": round(worst, 1)}
+        if not install:                                  # kept for a person to hear first; `install SCENE` uses it
+            shutil.copy(sc["path"], d / "audio" / f"{scene:03d}.pick.wav")
+            (d / "audio" / f"{scene:03d}.pick.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+            shutil.copy(sc["path"], out / f"picked_scene{scene:03d}.wav")
+            return (f"{item_id}: scene {scene} picked {tag} (name distance {worst:.1f}, letter match "
+                    f"{sc['match']:.3f}); saved as audio/{scene:03d}.pick.wav, nothing changed in the piece")
         mp3 = d / "audio" / f"{scene:03d}.mp3"
-        dur = vx._encode(sc["path"], mp3)
-        meta.write_text(json.dumps({"words": words, "duration": dur, "provider": "voxcpm", "take": tag,
-                                    "letter_match": round(sc["match"], 3), "heard": sc["heard"],
-                                    "spoken": spoken_text, "name_distance": round(worst, 1)},
-                                   ensure_ascii=False), encoding="utf-8")
+        info["duration"] = vx._encode(sc["path"], mp3)
+        meta.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
     return requeue(item_id, f"scene {scene} re-voiced as {say!r} ({tag}, name distance {worst:.1f}, letter match "
                             f"{sc['match']:.3f})")
+
+
+def install(item_id: str, scene: int) -> str:
+    """Install the take `pick` saved for this scene (after a person heard it) and re-queue the piece."""
+    from .media import tts_voxcpm as vx
+    d = item_dir(item_id)
+    wav, info_f = d / "audio" / f"{scene:03d}.pick.wav", d / "audio" / f"{scene:03d}.pick.json"
+    if not wav.exists() or not info_f.exists():
+        raise SystemExit(f"{item_id}: no picked take for scene {scene}; run `pick` first")
+    info = json.loads(info_f.read_text(encoding="utf-8"))
+    info["duration"] = vx._encode(wav, d / "audio" / f"{scene:03d}.mp3")
+    (d / "audio" / f"{scene:03d}.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    return requeue(item_id, f"scene {scene} re-voiced with the heard take {info['take']} (name distance "
+                            f"{info['name_distance']}, letter match {info['letter_match']})")
 
 
 def requeue(item_id: str, what: str, hours: float = 5.0) -> str:
@@ -232,11 +251,13 @@ def parse_note(note: str) -> tuple[list[str], list[str]]:
             applies.append(rest.strip())
         elif verb == "revoice" and rest.strip().isdigit():
             applies.append(rest.strip() + "=")
-        elif verb == "best" and "=" in rest and "=>" in rest:
-            applies.append("best:" + rest.strip())
+        elif verb in ("best", "pick") and "=" in rest and "=>" in rest:
+            applies.append(f"{verb}:" + rest.strip())
+        elif verb == "install" and rest.strip().isdigit():
+            applies.append("install:" + rest.strip())
         elif part:
-            raise SystemExit(f"names: cannot read {part!r} (use 'try TEXT', 'apply SCENE=TEXT' or 'revoice SCENE', "
-                             "split by ||)")
+            raise SystemExit(f"names: cannot read {part!r} (use try TEXT, apply SCENE=TEXT, revoice SCENE, "
+                             "best|pick SCENE=FIND=>SAY or install SCENE, split by ||)")
     return tries, applies
 
 
@@ -256,10 +277,14 @@ def run(item_id: str, tries: list[str] | None = None, applies: list[str] | None 
     if applies:
         done = []
         for a in applies:
-            if a.startswith("best:"):                     # best SCENE=FIND=>SAY
-                scene, rest = a[5:].split("=", 1)
+            if a.startswith(("best:", "pick:")):          # best|pick SCENE=FIND=>SAY
+                verb, a = a.split(":", 1)
+                scene, rest = a.split("=", 1)
                 find, say = rest.split("=>", 1)
-                done.append(best(item_id, int(scene), find.strip(), say.strip(), out))
+                done.append(best(item_id, int(scene), find.strip(), say.strip(), out, install=verb == "best"))
+                continue
+            if a.startswith("install:"):
+                done.append(install(item_id, int(a.split(":", 1)[1])))
                 continue
             scene, text = a.split("=", 1)
             done.append(apply(item_id, int(scene), text.strip()))
