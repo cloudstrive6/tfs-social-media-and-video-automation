@@ -172,17 +172,6 @@ photos:
   focus: 40% 50%
   specific: true
   source: https://commons.wikimedia.org/wiki/File:Metro_Manila_Subway_Quezon_Avenue_station_construction_18Jan2026_04.jpg
-- id: nscr-viaduct
-  file: raw/rail/nscr-viaduct-construction-4feb2026-01.jpg
-  label: NSCR VIADUCT, CENTRAL LUZON (FILE)
-  tags:
-  - nscr
-  - north south commuter railway
-  - viaduct
-  - commuter rail
-  focus: 55% 50%
-  specific: true
-  source: https://commons.wikimedia.org/wiki/File:NSCR_Viaduct_construction_4Feb2026_01.jpg
 - id: flood-macabebe
   file: raw/flood/8498effects-floods-of-typhoon-goni-2020-in-santa-maria-macabebe.jpg
   label: FLOODING IN MACABEBE, PAMPANGA, 2020 (FILE)
