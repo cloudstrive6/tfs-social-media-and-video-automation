@@ -52,13 +52,25 @@ TOPICS: dict[str, list[str]] = {
     "construction": ["construction site Manila crane", "condominium construction Metro Manila"],
     "documents": ["government documents stack", "filing cabinet documents"],
 }
+# second harvest (2026-11-30): the institutions that check, the money, the flag
+TOPICS2: dict[str, list[str]] = {
+    "coa": ["Commission on Audit Philippines building", "Commission on Audit Quezon City"],
+    "ombudsman": ["Office of the Ombudsman Philippines building", "Ombudsman Building Agham Road"],
+    "sandiganbayan": ["Sandiganbayan building", "Sandiganbayan Centennial Building"],
+    "court-of-appeals": ["Court of Appeals of the Philippines building", "Court of Appeals Manila Ma. Orosa"],
+    "dbm-treasury": ["Department of Budget and Management Philippines building", "Bureau of the Treasury Philippines", "Bangko Sentral ng Pilipinas building"],
+    "peso": ["Philippine peso coins", "Philippine peso banknotes New Generation Currency", "Philippine peso money"],
+    "flag2": ["Flag of the Philippines Rizal Park", "Philippine flag Quirino Grandstand", "Philippine national flag flying"],
+    "dpwh": ["Department of Public Works and Highways central office", "DPWH building Bonifacio Drive"],
+}
 
 
-def harvest(out: Path, per_query: int = 6) -> None:
+def harvest(out: Path, per_query: int = 6, topics: dict[str, list[str]] | None = None) -> None:
     from PIL import Image, ImageDraw
     out.mkdir(parents=True, exist_ok=True)
-    found: dict[str, list[dict]] = {}
-    for topic, queries in TOPICS.items():
+    cfile = out / "candidates.json"
+    found: dict[str, list[dict]] = json.loads(cfile.read_text(encoding="utf-8")) if cfile.exists() else {}
+    for topic, queries in (topics or TOPICS).items():
         seen, rows = set(), []
         for q in queries:
             try:
@@ -110,6 +122,8 @@ def build(out: Path) -> None:
         dst = out / "graded" / f"{p['id']}.jpg"
         g = broll.grade(out / p["file"], dst, "photo")
         manifest.append({**{k: p[k] for k in ("id", "label", "tags")}, "focus": p.get("focus", "50% 50%"),
+                         "specific": bool(p.get("specific")),
+                         "generic": bool(p.get("generic")),
                          "file": f"{p['id']}.jpg", "title": c["title"], "licence": c["licence"],
                          "licence_url": c["licence_url"], "author": c["author"], "credit": c["credit"],
                          "page": c["page"], "government_origin": c["government_origin"], "satavg": g["satavg"]})
@@ -119,4 +133,7 @@ def build(out: Path) -> None:
 
 if __name__ == "__main__":
     cmd, where = sys.argv[1], Path(sys.argv[2])
-    {"harvest": harvest, "build": build}[cmd](where)
+    if cmd == "harvest2":
+        harvest(where, topics=TOPICS2)
+    else:
+        {"harvest": harvest, "build": build}[cmd](where)

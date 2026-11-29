@@ -150,3 +150,23 @@ def test_picker_logs_a_library_photo_with_its_licence(tmp_path):
 def test_a_missing_library_is_empty(monkeypatch, tmp_path):
     monkeypatch.setenv("TFS_BROLL_LIBRARY", str(tmp_path / "nope"))
     assert Library.load().entries == []
+
+
+def test_specific_photos_never_appear_in_a_piece_about_wrongdoing_and_generic_ones_are_capped(tmp_path):
+    (tmp_path / "l").mkdir()
+    rows = [{"id": "bridge", "label": "BRIDGE WIDENING, PANGASINAN (FILE)", "tags": ["bridge"], "file": "b.jpg",
+             "specific": True},
+            {"id": "sky1", "label": "MAKATI SKYLINE (FILE)", "tags": ["makati"], "file": "s1.jpg", "generic": True},
+            {"id": "sky2", "label": "MANILA BAY (FILE)", "tags": ["manila bay"], "file": "s2.jpg", "generic": True},
+            {"id": "sky3", "label": "BGC (FILE)", "tags": ["bgc"], "file": "s3.jpg", "generic": True}]
+    for r in rows:
+        (tmp_path / "l" / r["file"]).write_bytes(b"x")
+    lib = Library.from_manifest(rows, local=tmp_path / "l")
+    assert lib.match("a new bridge in the province").id == "bridge"
+    assert lib.match("ghost projects: a bridge that was paid for") is None        # never implies the bridge
+    assert lib.match("nothing here") is None
+    assert lib.match("nothing here", generic=True).id == "sky1"
+    p = Picker(tmp_path / "item", "vid", library=lib)
+    (tmp_path / "item").mkdir()
+    got = [p.library_photo("walang tugma", i, i + 2) for i in range(4)]
+    assert [g["library"] if g else None for g in got] == ["sky1", "sky2", None, None]   # at most two per video

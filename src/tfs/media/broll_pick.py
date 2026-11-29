@@ -16,6 +16,7 @@ from . import broll
 
 log = logging.getLogger(__name__)
 MAX_TRIES = 6                    # candidates tried per query before falling back to a type card
+GENERIC_MAX = 2                  # library establishing shots per video when nothing else matches
 
 
 GENERIC = {"philippines", "philippine", "filipino", "photo", "image", "file", "view", "daytime", "night", "interior",
@@ -54,6 +55,7 @@ class Picker:
         self.n = 0
         self.library = library                     # media/broll_library.Library, loaded on first use when None
         self.used_library: set[str] = set()
+        self.generic_used = 0                      # establishing shots used only because nothing else matched
 
     def __call__(self, query: str, word: str, t0: float, t1: float) -> dict | None:
         try:
@@ -97,9 +99,11 @@ class Picker:
         if self.library is None:
             from .broll_library import Library
             self.library = Library.load()
-        e = self.library.match(text, self.used_library)
+        e = self.library.match(text, self.used_library, generic=self.generic_used < GENERIC_MAX)
         if e is None:
             return None
+        if e.generic and not any(_t in text.lower() for _t in e.tags):
+            self.generic_used += 1
         try:
             src_file = self.library.path(e, self.dir / "broll_library")
         except Exception:

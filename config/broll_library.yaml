@@ -1,0 +1,797 @@
+# The TFS b-roll library (2026-11-30). Every photo was looked at on a contact sheet before it went in: no children,
+# no identifiable person as the subject, nothing outside the Philippines, Commons licence PD, CC0 or CC BY only.
+# label: what the photo honestly shows, always shown with it. tags: subject words (English and Tagalog) that may
+# call it up. specific: a named public work or office; never used in a piece about audits, ghost projects or
+# corruption, so a photo never implies that a project it shows is the one in question. focus: vertical crop point.
+# generic: an establishing shot (skyline, Manila Bay, money) used when nothing else matches, at most twice a Short.
+# Built by tools/broll_library.py build; the files live in the state bucket under broll-library/.
+photos:
+- id: makati-day
+  file: raw/manila-skyline/makati-skyline-j-0-n.jpg
+  label: MAKATI SKYLINE (FILE)
+  tags:
+  - makati
+  - skyline
+  - business district
+  - metro manila
+  - economy
+  - ekonomiya
+  - investment
+  - negosyo
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Makati_skyline_j_0_n.jpg
+  generic: true
+- id: makati-night
+  file: raw/manila-skyline/makati-metro-manila-skyline-flickr.jpg
+  label: MAKATI AT NIGHT (FILE)
+  tags:
+  - makati
+  - skyline
+  - metro manila
+  - city lights
+  - gabi
+  focus: 45% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Makati,_Metro_Manila_skyline_-_Flickr.jpg
+  generic: true
+- id: manila-cityhall-dusk
+  file: raw/manila-skyline/manila-city-hall-with-the-skyline-of-metro-manila-at-dusk-05-25-2025.jpg
+  label: MANILA CITY HALL AND SKYLINE (FILE)
+  tags:
+  - manila city hall
+  - city of manila
+  - lungsod ng maynila
+  focus: 50% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:Manila_City_Hall_with_the_skyline_of_Metro_Manila_at_dusk_(05-25-2025).jpg
+- id: bgc-night
+  file: raw/manila-skyline/bgc-taguig-at-night-jopet-sy-flickr.jpg
+  label: BONIFACIO GLOBAL CITY, TAGUIG (FILE)
+  tags:
+  - bgc
+  - bonifacio global city
+  - taguig
+  - skyline
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:BGC_Taguig_at_night_(Jopet_Sy)_-_Flickr.jpg
+  generic: true
+- id: munoz-traffic
+  file: raw/edsa-traffic/08771jfroosevelt-avenue-barangay-katipunan-munoz-edsa-quezon-cityfvf-10.jpg
+  label: TRAFFIC IN MUÑOZ, QUEZON CITY (FILE)
+  tags:
+  - traffic
+  - trapik
+  - trapiko
+  - commute
+  - commuters
+  - bus
+  - rush hour
+  - quezon city
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:08771jfRoosevelt_Avenue_Barangay_Katipunan_Mu%C3%B1oz_EDSA_Quezon_Cityfvf_10.jpg
+- id: munoz-jeepney
+  file: raw/edsa-traffic/08771jfroosevelt-avenue-barangay-katipunan-munoz-edsa-quezon-cityfvf-12.jpg
+  label: JEEPNEYS IN MUÑOZ, QUEZON CITY (FILE)
+  tags:
+  - traffic
+  - trapik
+  - jeepney
+  - dyip
+  - commute
+  - pasahero
+  - quezon city
+  focus: 45% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:08771jfRoosevelt_Avenue_Barangay_Katipunan_Mu%C3%B1oz_EDSA_Quezon_Cityfvf_12.jpg
+- id: edsa-magallanes
+  file: raw/edsa-traffic/03409jfmagallanes-interchange-mrt-station-edsa-makati-cityfvf-39.jpg
+  label: EDSA NEAR MAGALLANES, MAKATI (FILE)
+  tags:
+  - edsa
+  - traffic
+  - trapik
+  - highway
+  - commute
+  - busway
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:03409jfMagallanes_Interchange_MRT_Station_EDSA_Makati_Cityfvf_39.jpg
+- id: jeepney-blue
+  file: raw/jeepney/jeepney-17106386700.jpg
+  label: A JEEPNEY IN MANILA (FILE)
+  tags:
+  - jeepney
+  - dyip
+  - jeep
+  - pamasahe
+  - fare
+  - public transport
+  - transport
+  focus: 40% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Jeepney_(17106386700).jpg
+- id: jeepney-yellow
+  file: raw/jeepney/jeepney-17292663121.jpg
+  label: A JEEPNEY ON THE ROAD (FILE)
+  tags:
+  - jeepney
+  - dyip
+  - jeep
+  - driver
+  - tsuper
+  - modernization
+  - transport strike
+  focus: 45% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Jeepney_(17292663121).jpg
+- id: jeepney-night
+  file: raw/jeepney/manila-assorted-manila1933.jpg
+  label: A JEEPNEY AT NIGHT, MANILA (FILE)
+  tags:
+  - jeepney
+  - dyip
+  - night
+  - gabi
+  - commute
+  focus: 55% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Manila,_assorted_-_Manila1933.jpg
+- id: jeepney-modern
+  file: raw/jeepney/traditional-and-modern-jeepneys-in-diliman-quezon-city-on-march-16-2023.jpg
+  label: TRADITIONAL AND MODERN JEEPNEYS (FILE)
+  tags:
+  - modern jeepney
+  - modernization
+  - puv
+  - jeepney phaseout
+  - franchise
+  - prangkisa
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Traditional_and_modern_jeepneys_in_Diliman,_Quezon_City_on_March_16,_2023.jpg
+- id: subway-qave-1
+  file: raw/rail/metro-manila-subway-quezon-avenue-station-construction-5oct2025-01.jpg
+  label: METRO MANILA SUBWAY WORKS, QUEZON CITY (FILE)
+  tags:
+  - metro manila subway
+  - subway
+  focus: 50% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:Metro_Manila_Subway_Quezon_Avenue_station_construction_5Oct2025_01.jpg
+- id: subway-qave-2
+  file: raw/rail/metro-manila-subway-quezon-avenue-station-construction-18jan2026-04.jpg
+  label: METRO MANILA SUBWAY WORKS, 2026 (FILE)
+  tags:
+  - metro manila subway
+  - subway
+  - railway project
+  - rail project
+  focus: 40% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:Metro_Manila_Subway_Quezon_Avenue_station_construction_18Jan2026_04.jpg
+- id: nscr-viaduct
+  file: raw/rail/nscr-viaduct-construction-4feb2026-01.jpg
+  label: NSCR VIADUCT, CENTRAL LUZON (FILE)
+  tags:
+  - nscr
+  - north south commuter railway
+  - viaduct
+  - commuter rail
+  focus: 55% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:NSCR_Viaduct_construction_4Feb2026_01.jpg
+- id: flood-macabebe
+  file: raw/flood/8498effects-floods-of-typhoon-goni-2020-in-santa-maria-macabebe.jpg
+  label: FLOODING IN MACABEBE, PAMPANGA, 2020 (FILE)
+  tags:
+  - flood
+  - flooding
+  - flooded
+  - baha
+  - bumaha
+  - pagbaha
+  - typhoon
+  - bagyo
+  focus: 50% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:8498Effects_(floods)_of_Typhoon_Goni_(2020)_in_Santa_Maria,_Macabebe.jpg
+- id: bridge-works
+  file: raw/road-works/9002poblacion-binmaley-pangasinan-73.jpg
+  label: BRIDGE WIDENING, PANGASINAN (FILE)
+  tags:
+  - bridge
+  - tulay
+  - road widening
+  - road works
+  - construction
+  - infrastructure
+  - imprastruktura
+  focus: 50% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:9002Poblacion,_Binmaley,_Pangasinan_73.jpg
+- id: road-backhoe
+  file: raw/road-works/9002poblacion-binmaley-pangasinan-18.jpg
+  label: ROAD WORKS, PANGASINAN (FILE)
+  tags:
+  - road works
+  - road construction
+  - road project
+  - kalsada
+  - daan
+  - infrastructure
+  - construction
+  focus: 60% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:9002Poblacion,_Binmaley,_Pangasinan_18.jpg
+- id: road-excavator
+  file: raw/road-works/9002poblacion-binmaley-pangasinan-08.jpg
+  label: ROAD WORKS, PANGASINAN (FILE)
+  tags:
+  - road works
+  - road construction
+  - kalsada
+  - construction
+  - heavy equipment
+  focus: 55% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:9002Poblacion,_Binmaley,_Pangasinan_08.jpg
+- id: rice-bulacan
+  file: raw/farm/rice-field-panorama-bulacan-philippines-panoramio.jpg
+  label: RICE FIELDS IN BULACAN (FILE)
+  tags:
+  - rice field
+  - palayan
+  - rice
+  - bigas
+  - palay
+  - farm
+  - farmer
+  - magsasaka
+  - agriculture
+  - agrikultura
+  - bulacan
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Rice_Field_Panorama,_Bulacan,_Philippines_-_panoramio.jpg
+- id: rice-palawan
+  file: raw/farm/palawan-philippines-rice-fields-2.jpg
+  label: RICE FIELDS IN PALAWAN (FILE)
+  tags:
+  - rice field
+  - palayan
+  - palay
+  - farm
+  - farmer
+  - magsasaka
+  - agriculture
+  - palawan
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Palawan,_Philippines,_Rice_fields_2.jpg
+- id: rice-irrigation
+  file: raw/farm/rice-field-irrigation-bulacan-philippines-panoramio.jpg
+  label: IRRIGATED RICE FIELD, BULACAN (FILE)
+  tags:
+  - irrigation
+  - patubig
+  - rice field
+  - palayan
+  - farm
+  - magsasaka
+  - nia
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Rice_Field_Irrigation,_Bulacan,_Philippines_-_panoramio.jpg
+- id: market-veg
+  file: raw/market/0241jfnew-pritil-public-market-juan-luna-herbosa-street-tondo-manilafvf-08.jpg
+  label: A PUBLIC MARKET IN TONDO, MANILA (FILE)
+  tags:
+  - market
+  - palengke
+  - vegetables
+  - gulay
+  - prices
+  - presyo
+  - inflation
+  - bilihin
+  - tomato
+  - kamatis
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:0241jfNew_Pritil_Public_Market_Juan_Luna_Herbosa_Street_Tondo,_Manilafvf_08.jpg
+- id: market-mango
+  file: raw/market/0271jfnew-pritil-public-market-juan-luna-herbosa-street-tondo-manilafvf-01.jpg
+  label: MANGOES AT A MARKET IN MANILA (FILE)
+  tags:
+  - market
+  - palengke
+  - fruit
+  - prutas
+  - mango
+  - mangga
+  - prices
+  - presyo
+  focus: 55% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:0271jfNew_Pritil_Public_Market_Juan_Luna_Herbosa_Street_Tondo,_Manilafvf_01.jpg
+- id: market-stall
+  file: raw/market/0241jfnew-pritil-public-market-juan-luna-herbosa-street-tondo-manilafvf-10.jpg
+  label: A MARKET STALL IN MANILA (FILE)
+  tags:
+  - market
+  - palengke
+  - vegetables
+  - gulay
+  - prices
+  - presyo
+  - bilihin
+  - inflation
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:0241jfNew_Pritil_Public_Market_Juan_Luna_Herbosa_Street_Tondo,_Manilafvf_10.jpg
+- id: market-fruit
+  file: raw/market/0601jfnew-pritil-public-market-juan-luna-herbosa-street-tondo-manilafvf-23.jpg
+  label: A FRUIT STALL IN MANILA (FILE)
+  tags:
+  - market
+  - palengke
+  - fruit
+  - prutas
+  - prices
+  - presyo
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:0601jfNew_Pritil_Public_Market_Juan_Luna_Herbosa_Street_Tondo,_Manilafvf_23.jpg
+- id: manila-bay-ship
+  file: raw/port-sea/manila-bay-sunset-philippines.jpg
+  label: A SHIP ON MANILA BAY (FILE)
+  tags:
+  - manila bay
+  - ship
+  - barko
+  - shipping
+  - seafarer
+  - seaman
+  - seafarers
+  - port
+  - dagat
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Manila_Bay,_Sunset,_Philippines.jpg
+- id: manila-bay-sunset
+  file: raw/port-sea/iconic-manila-bay-sunset-manila-philippines.jpg
+  label: MANILA BAY AT SUNSET (FILE)
+  tags:
+  - manila bay
+  - sunset
+  - dagat
+  - sea
+  - reclamation
+  focus: 45% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Iconic_Manila_Bay_sunset,_Manila,_Philippines.jpg
+  generic: true
+- id: manila-bay-gold
+  file: raw/port-sea/dreamy-sunset-in-manila-bay-2-manila-philippines.jpg
+  label: MANILA BAY (FILE)
+  tags:
+  - manila bay
+  - dagat
+  - sea
+  - ship
+  - barko
+  focus: 40% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Dreamy_sunset_in_Manila_Bay_2,_Manila,_Philippines.jpg
+  generic: true
+- id: port-area-trucks
+  file: raw/port-sea/201bonifacio-drive-manila-27.jpg
+  label: CONTAINER TRUCKS, PORT AREA, MANILA (FILE)
+  tags:
+  - port
+  - pantalan
+  - container
+  - trucks
+  - import
+  - imports
+  - export
+  - shipping
+  - customs
+  - truck ban
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:201Bonifacio_Drive_Manila_27.jpg
+- id: naia-checkin
+  file: raw/airport/ninoy-aquino-international-airport-terminal-1-01.jpg
+  label: NAIA TERMINAL 1 CHECK-IN (FILE)
+  tags:
+  - naia
+  - airport
+  - paliparan
+  - check-in
+  - flight
+  - flights
+  - travel
+  - ofw
+  - ofws
+  - departure
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Ninoy_Aquino_International_Airport_Terminal_1,_01.jpg
+- id: naia-hall
+  file: raw/airport/ninoy-aquino-international-airport-terminal-1-03.jpg
+  label: NAIA TERMINAL 1 (FILE)
+  tags:
+  - naia
+  - airport
+  - paliparan
+  - ofw
+  - ofws
+  - travel
+  - abroad
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Ninoy_Aquino_International_Airport_Terminal_1,_03.jpg
+- id: pal-a350
+  file: raw/airport/07-jul-2022-pr5126-mnl-jfk-a350-900-rp-c3501-01.jpg
+  label: A PHILIPPINE AIRLINES PLANE AT NAIA (FILE)
+  tags:
+  - plane
+  - eroplano
+  - flight
+  - airline
+  - airport
+  - ofw
+  - abroad
+  - overseas
+  focus: 60% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:07-JUL-2022_-_PR5126_MNL-JFK_(A350-900_-_RP-C3501)_(01).jpg
+- id: naia-departure
+  file: raw/airport/departure-hall-at-manila-s-ninoy-aquino-international-airport-terminal-1-in-2023.jpg
+  label: NAIA TERMINAL 1 DEPARTURE HALL (FILE)
+  tags:
+  - naia
+  - airport
+  - departure
+  - ofw
+  - ofws
+  - abroad
+  - overseas
+  - migrant
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Departure_hall_at_Manila%27s_Ninoy_Aquino_International_Airport_Terminal_1_in_2023.jpg
+- id: pgh
+  file: raw/hospital/entrance-to-the-philippine-general-hospital.jpg
+  label: PHILIPPINE GENERAL HOSPITAL, MANILA (FILE)
+  tags:
+  - pgh
+  - philippine general hospital
+  - hospital
+  - ospital
+  - health
+  - kalusugan
+  - philhealth
+  - patients
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Entrance_to_the_Philippine_General_Hospital.JPG
+- id: typhoon-sat-2025
+  file: raw/typhoon/typhoon-matmo-modis-2025-10-04.jpg
+  label: A TYPHOON EAST OF THE PHILIPPINES, 2025 (NASA)
+  tags:
+  - typhoon
+  - bagyo
+  - storm
+  - weather
+  - pagasa
+  - climate
+  - signal no
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Typhoon_Matmo_(MODIS_2025-10-04).jpg
+- id: typhoon-sat-2024
+  file: raw/typhoon/typhoon-ewiniar-modis-2024-06-02.jpg
+  label: A TYPHOON NEAR THE PHILIPPINES, 2024 (NASA)
+  tags:
+  - typhoon
+  - bagyo
+  - storm
+  - weather
+  - pagasa
+  - rains
+  - ulan
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Typhoon_Ewiniar_(MODIS_2024-06-02).jpg
+- id: tacloban-aerial
+  file: raw/typhoon/aerial-view-of-tacloban-after-typhoon-haiyan.jpg
+  label: TACLOBAN AFTER TYPHOON HAIYAN, 2013 (FILE)
+  tags:
+  - haiyan
+  - yolanda
+  - tacloban
+  - typhoon damage
+  - disaster
+  - sakuna
+  - rehabilitation
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Aerial_view_of_Tacloban_after_Typhoon_Haiyan.jpg
+- id: tacloban-street
+  file: raw/typhoon/tacloban-typhoon-haiyan-2013-11-14.jpg
+  label: TACLOBAN AFTER TYPHOON HAIYAN, 2013 (FILE)
+  tags:
+  - haiyan
+  - yolanda
+  - tacloban
+  - debris
+  - disaster
+  - sakuna
+  - typhoon damage
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Tacloban_Typhoon_Haiyan_2013-11-14.jpg
+- id: power-tower
+  file: raw/power/02828-jfsan-luis-roads-fields-mangga-dalayap-tenejero-barit-candaba-pampangafvf-.jpg
+  label: A TRANSMISSION TOWER, PAMPANGA (FILE)
+  tags:
+  - power
+  - kuryente
+  - electricity
+  - transmission
+  - grid
+  - ngcp
+  - meralco
+  - power rates
+  - brownout
+  - blackout
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:02828_jfSan_Luis_Roads_Fields_Mangga_Dalayap_Tenejero_Barit_Candaba_Pampangafvf_09.JPG
+- id: senate-hall
+  file: raw/senate/philippine-senate-session-hall.jpg
+  label: THE SENATE SESSION HALL (FILE)
+  tags:
+  - senate
+  - senado
+  - senator
+  - senador
+  - session hall
+  - hearing
+  - senate hearing
+  - blue ribbon
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Philippine_Senate_Session_Hall.jpg
+- id: palace-plaque
+  file: raw/palace/0248jfmanila-malacanang-palace-san-miguel-barangays-solano-streetfvf-02.jpg
+  label: OFFICE OF THE PRESIDENT, MALACAÑANG (FILE)
+  tags:
+  - malacanang
+  - malacañang
+  - office of the president
+  - palasyo
+  - the palace
+  focus: 50% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:0248jfManila_Malaca%C3%B1ang_Palace_San_Miguel_Barangays_Solano_Streetfvf_02.jpg
+- id: palace-gate
+  file: raw/palace/0248jfmanila-malacanang-palace-san-miguel-barangays-solano-streetfvf-06.jpg
+  label: MALACAÑANG PALACE GROUNDS (FILE)
+  tags:
+  - malacanang
+  - malacañang
+  - palasyo
+  - palace
+  focus: 60% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:0248jfManila_Malaca%C3%B1ang_Palace_San_Miguel_Barangays_Solano_Streetfvf_06.jpg
+- id: cityhall-tower-day
+  file: raw/city-hall/manila-city-hall-clock-tower-d-dumaguing-pic-flickr.jpg
+  label: MANILA CITY HALL CLOCK TOWER (FILE)
+  tags:
+  - manila city hall
+  - city of manila
+  - maynila
+  focus: 50% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:Manila_City_Hall_clock_tower_(D._Dumaguing_pic)_-_Flickr.jpg
+- id: cityhall-tower-night
+  file: raw/city-hall/manila-city-hall-clock-tower-o-mercader-pic-flickr.jpg
+  label: MANILA CITY HALL AT NIGHT (FILE)
+  tags:
+  - manila city hall
+  - taft avenue
+  - maynila
+  focus: 72% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:Manila_City_Hall_Clock_Tower_(O._Mercader_pic)_-_Flickr.jpg
+- id: manila-cathedral-dusk
+  file: raw/church-heritage/intramuros-manila-part-2-intramuros1985.jpg
+  label: MANILA CATHEDRAL, INTRAMUROS (FILE)
+  tags:
+  - manila cathedral
+  - intramuros
+  - church
+  - simbahan
+  - catholic
+  - heritage
+  - history
+  - kasaysayan
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Intramuros,_Manila-_Part_2_-_Intramuros1985.jpg
+- id: manila-cathedral-day
+  file: raw/church-heritage/02237jfmanila-cathedral-intramuros-manila-palacio-del-gobernador-landmarksfvf-12.jpg
+  label: MANILA CATHEDRAL, INTRAMUROS (FILE)
+  tags:
+  - manila cathedral
+  - intramuros
+  - heritage
+  - spanish era
+  - history
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:02237jfManila_Cathedral_Intramuros_Manila_Palacio_del_Gobernador_Landmarksfvf_12.jpg
+- id: paoay-church
+  file: raw/church-heritage/paoay-church-ilocos-norte-2019.jpg
+  label: PAOAY CHURCH, ILOCOS NORTE (FILE)
+  tags:
+  - paoay
+  - ilocos
+  - heritage
+  - unesco
+  - church
+  - simbahan
+  - history
+  - kasaysayan
+  - spanish era
+  focus: 55% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Paoay_Church,_Ilocos_Norte,_2019.jpg
+- id: fort-santiago-gate
+  file: raw/church-heritage/intramuros-manila-part-1-forts-intramuros1987.jpg
+  label: FORT SANTIAGO GATE, INTRAMUROS (FILE)
+  tags:
+  - fort santiago
+  - intramuros
+  - rizal
+  - spanish era
+  - history
+  - kasaysayan
+  - colonial
+  - kolonyal
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Intramuros,_Manila-_Part_1_-_Forts_-_Intramuros1987.jpg
+- id: fort-santiago-wall
+  file: raw/church-heritage/manila-fort-santiago-walled-city-of-intramuros-philippines.jpg
+  label: FORT SANTIAGO, INTRAMUROS (FILE)
+  tags:
+  - fort santiago
+  - intramuros
+  - spanish
+  - history
+  - kasaysayan
+  - colonial
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Manila,_Fort_Santiago,_Walled_city_of_Intramuros,_Philippines.jpg
+- id: taal-morning
+  file: raw/provinces/morning-sun-shines-on-taal-lake-and-volcano-tagaytay-philippines.jpg
+  label: TAAL LAKE AND VOLCANO, BATANGAS (FILE)
+  tags:
+  - taal
+  - tagaytay
+  - volcano
+  - bulkan
+  - batangas
+  - tourism
+  - turismo
+  - phivolcs
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Morning_Sun_Shines_on_Taal_Lake_and_Volcano,_Tagaytay,_Philippines.jpg
+- id: taal-day
+  file: raw/provinces/taal-lake-and-volcano-tagaytay-philippines.jpg
+  label: TAAL LAKE FROM TAGAYTAY (FILE)
+  tags:
+  - taal
+  - tagaytay
+  - cavite
+  - batangas
+  - tourism
+  - turismo
+  focus: 45% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Taal_Lake_and_Volcano,_Tagaytay,_Philippines.jpg
+- id: laguna-de-bay-iss
+  file: raw/provinces/laguna-de-bay-2020-cropped.jpg
+  label: LAGUNA DE BAY FROM SPACE (NASA)
+  tags:
+  - laguna de bay
+  - laguna lake
+  - lawa
+  - laguna
+  - rizal province
+  - lake
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Laguna_de_Bay_2020_(cropped).jpg
+- id: cebu-skyline
+  file: raw/provinces/cebu-city-skyline-2025.jpg
+  label: CEBU CITY SKYLINE (FILE)
+  tags:
+  - cebu
+  - cebu city
+  - visayas
+  - sugbo
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Cebu_city_skyline_2025.jpg
+- id: coa-sign
+  file: raw/coa/9911commission-on-audit-of-the-philippines-01.jpg
+  label: COMMISSION ON AUDIT, QUEZON CITY (FILE)
+  tags:
+  - commission on audit
+  - coa
+  - c-o-a
+  - auditor
+  - auditors
+  - audit
+  - notice of disallowance
+  - disallowance
+  focus: 45% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:9911Commission_on_Audit_of_the_Philippines_01.jpg
+- id: peso-coin
+  file: raw/peso/1-philippinischer-peso-2018.jpg
+  label: A ONE-PESO COIN (FILE)
+  tags:
+  - piso
+  - peso
+  - coin
+  - barya
+  - pera
+  - money
+  focus: 24% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:1_philippinischer_Peso_2018.jpg
+- id: peso-notes
+  file: raw/peso/08-philippine-peso-php-currency-banknotes-and-coins-of-philippine-money.jpg
+  label: PHILIPPINE PESO NOTES AND COINS (FILE)
+  tags:
+  - peso
+  - pera
+  - money
+  - budget
+  - pondo
+  - funds
+  - public funds
+  - taxes
+  - buwis
+  - salary
+  - sahod
+  - utang
+  - debt
+  - remittance
+  - padala
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:08_Philippine_peso_PHP_currency_-_banknotes_and_coins_of_Philippine_money.jpg
+  generic: true
+- id: cta-building
+  file: raw/court-of-appeals/fvfctabuilding0260-03.jpg
+  label: COURT OF TAX APPEALS, QUEZON CITY (FILE)
+  tags:
+  - court of tax appeals
+  - cta
+  - tax case
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:FvfCTAbuilding0260_03.JPG

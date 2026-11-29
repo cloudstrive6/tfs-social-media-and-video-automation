@@ -36,7 +36,15 @@ class Entry:
     credit: str = ""
     page: str = ""
     government_origin: bool = False
+    specific: bool = False          # a named public work or office: never in a piece about wrongdoing
+    generic: bool = False           # an establishing shot used when nothing else matches (skyline, Manila Bay, money)
     extra: dict = field(default_factory=dict)
+
+
+# words that make a piece about wrongdoing: a `specific` photo (a named bridge, a city hall, the Palace) is never shown
+# in it, so a photo can never imply that the project or office it shows is the one in question
+SENSITIVE = re.compile(r"ghost|anomal|corrupt|kurakot|overpric|kickback|plunder|graft|fraud|audit|disallow|scam|"
+                       r"nakaw|ninakaw|bribe|suhol|sabwatan|irregular|charged|kaso|impeach|investigat|imbestiga", re.I)
 
 
 def _norm(t: str) -> str:
@@ -72,17 +80,21 @@ class Library:
             log.info("no b-roll library (%s)", e)
             return cls([])
 
-    def match(self, text: str, used: set[str] | None = None) -> Entry | None:
+    def match(self, text: str, used: set[str] | None = None, generic: bool = False) -> Entry | None:
         """The entry whose subject phrases best match `text` (each matched phrase scores its word count), skipping
-        `used` ids. None when nothing matches: a library photo is never shown for a subject it does not show."""
+        `used` ids. With nothing matching: the first unused generic establishing shot when `generic`, else None. A
+        library photo is never shown for a subject it does not show; its own label always names what it shows."""
         t, used = _norm(text), used or set()
+        sensitive = bool(SENSITIVE.search(text))
         best, score = None, 0
         for e in self.entries:
-            if e.id in used:
+            if e.id in used or (sensitive and e.specific):
                 continue
             sc = sum(len(tag.split()) for tag in e.tags if _norm(tag) in t)
             if sc > score:
                 best, score = e, sc
+        if best is None and generic:
+            best = next((e for e in self.entries if e.generic and e.id not in used), None)
         return best
 
     def path(self, e: Entry, dest_dir: Path) -> Path:

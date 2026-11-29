@@ -145,7 +145,7 @@
            grat: "rgba(244,239,230,.16)", sea0: "#1F1C19", sea1: "#0E0D0C", empty: "#2F2A25",
            xTint: "rgba(228,87,46,.18)", warnTint: "rgba(242,193,78,.16)", titleBg: "#0E0D0C", titleFg: "#F4EFE6" },
       F: { disp: "'Playfair Display',Georgia,serif", sans: "Inter,Montserrat", serif: "'Playfair Display',Georgia,serif",
-           ui: "Inter", mono: "Inter,Montserrat", cap: "Inter", k: 0.74 },
+           ui: "Inter", mono: "Inter,Montserrat", cap: "Inter", k: 0.66 },
       bg(el) {
         el("div", "position:absolute;inset:0;background:radial-gradient(ellipse at 50% 38%,#24201C,#0B0A09 75%)");
       },
