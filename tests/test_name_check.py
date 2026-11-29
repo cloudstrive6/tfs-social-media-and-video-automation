@@ -125,3 +125,7 @@ def test_requeue_posts_on_finish_even_after_the_slot(data_dir, monkeypatch):
     posts = db.posts_for_item(iid)
     assert posts and all(p["slot_at"] >= it["data"]["post_at"] and p["status"] == "queued" for p in posts)
     assert not db.get_item(iid)["data"].get("post_at")                 # used once, then gone
+
+
+def test_norm_strips_accents():
+    assert nc._norm("Nuváli,") == "nuvali"

@@ -67,7 +67,7 @@ def measure(item_id: str, out: Path) -> list[dict]:
     return rows
 
 
-def try_texts(item_id: str, texts: list[str], out: Path, takes: int = 2) -> list[dict]:
+def try_texts(item_id: str, texts: list[str], out: Path, takes: int = 3) -> list[dict]:
     """Narrate each candidate line and compare its name readings with the piece's existing readings."""
     from .media import tts_voxcpm as vx
     d = item_dir(item_id)
@@ -96,12 +96,14 @@ def try_texts(item_id: str, texts: list[str], out: Path, takes: int = 2) -> list
                         dist = [round(name_check.dtw_distance(name_check.mfcc(y), name_check.mfcc(r)), 3)
                                 for r in refs[n]]
                         syl = name_check.syllables(y)
-                        results.append({"text": texts[c], "take": k, "name": n, "letter_match": round(sc["match"], 3),
+                        gap = round(s - words[i - 1][2], 2) if i else 0.0
+                        results.append({"text": texts[c], "take": k, "name": n, "pause_before": gap,
+                                        "letter_match": round(sc["match"], 3),
                                         "heard": sc["heard"], "distance_to_each_reading": dist,
                                         "stressed_syllable": name_check.stressed(syl) + 1, "syllables": syl})
     print("== candidates")
     for r in results:
-        print(f"{r['text']!r} take {r['take']}: {r['name']} distance to readings {r['distance_to_each_reading']}, "
+        print(f"{r['text']!r} take {r['take']}: {r['name']} pause before {r['pause_before']:.2f}s, distance to readings {r['distance_to_each_reading']}, "
               f"stress {r['stressed_syllable']}/{len(r['syllables'])}, letter match {r['letter_match']}")
     return results
 

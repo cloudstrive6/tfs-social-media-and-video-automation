@@ -39,6 +39,8 @@ class Reading:
 
 
 def _norm(w: str) -> str:
+    import unicodedata
+    w = "".join(c for c in unicodedata.normalize("NFKD", w) if not unicodedata.combining(c))
     return re.sub(r"[^\w]", "", w, flags=re.UNICODE).lower()
 
 
