@@ -88,6 +88,7 @@ def test_apply_respells_one_line_and_requeues(data_dir, monkeypatch):
     out = name_fix.apply(iid, 1, "Nagbukas ang SM sa Nuvali.")
     it = db.get_item(iid)
     assert it["status"] == "planned" and it["anchor_at"] > "2026-11-29T07:30" and "scene 1" in out
+    assert it["data"]["post_at"]                                       # apply posts on finish too
     assert it["data"]["held_remote_ids"] == {"tiktok": "pfm_1"} and not db.posts_for_item(iid)
     assert json.loads((d / "qa_fixes.json").read_text(encoding="utf-8"))["audio"] == {"1": "Nagbukas ang SM sa Nuvali."}
     assert {"001.mp3", "001.json", "video.mp4", "qa_r0.json", "qa_r1.json"} <= set(dropped)
@@ -122,4 +123,5 @@ def test_requeue_posts_on_finish_even_after_the_slot(data_dir, monkeypatch):
     monkeypatch.setattr(ar, "archive_item", lambda *a, **k: None)
     pipeline._schedule(db.get_item(iid), video="v.mp4")
     posts = db.posts_for_item(iid)
-    assert posts and all(p["slot_at"] == it["data"]["post_at"] and p["status"] == "queued" for p in posts)
+    assert posts and all(p["slot_at"] >= it["data"]["post_at"] and p["status"] == "queued" for p in posts)
+    assert not db.get_item(iid)["data"].get("post_at")                 # used once, then gone

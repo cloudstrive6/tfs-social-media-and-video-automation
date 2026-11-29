@@ -221,21 +221,8 @@ def apply(item_id: str, scene: int, text: str, hours: float = 5.0) -> str:
         fixes.setdefault("audio", {})[str(scene)] = text
         fixes.setdefault("images", {}); fixes.setdefault("attempts", {}); fixes.setdefault("drop", [])
         fixes_f.write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
-    drop = [d / "audio" / f"{scene:03d}{ext}" for ext in (".mp3", ".json")]
-    drop += [d / "video.mp4", d / "starts.json", *d.glob("qa_r*.json"), d / "qa_polish.json"]
-    _drop(drop)
-    shutil.rmtree(d / "work", ignore_errors=True)
-    posts = db.posts_for_item(item_id)
-    held = {p["platform"]: p["remote_id"] for p in posts if p["status"] == "skipped" and p.get("remote_id")}
-    with db.conn() as c:                                   # held posts go: _schedule queues them again when done
-        c.execute("DELETE FROM posts WHERE item_id=? AND status='skipped'", (item_id,))
-        deadline = now() + timedelta(hours=hours)          # expire_stale must not skip it while it is re-made
-        c.execute("UPDATE items SET anchor_at=? WHERE id=?", (db.iso(deadline), item_id))
-    db.set_status(item_id, "planned", "", held_remote_ids=held,
-                  **({"respelled": {str(scene): text}} if text else {"revoiced": [scene]}))
-    return (f"{item_id}: scene {scene} {'respelled for the narrator' if text else 're-voiced'}, its audio, the cut and the cached reviews dropped; "
-            f"planned again (deadline {db.iso(deadline)}); held posts removed so it posts when finished "
-            f"(earlier remote ids kept in data.held_remote_ids: {held})")
+    _drop([d / "audio" / f"{scene:03d}{ext}" for ext in (".mp3", ".json")])
+    return requeue(item_id, f"scene {scene} " + (f"respelled for the narrator as {text!r}" if text else "re-voiced"))
 
 
 def parse_note(note: str) -> tuple[list[str], list[str]]:
