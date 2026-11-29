@@ -674,6 +674,10 @@ def _schedule(item: dict, **artifacts) -> None:
         artifacts["platforms"] = platforms
     except (StopIteration, ValueError):
         platforms = item["data"]["platforms"]
+    if item["data"].get("post_at"):               # a held piece re-made after its slot (`tfs names`): post on finish
+        platforms = {p: item["data"]["post_at"] for p in platforms}
+        item["data"]["platforms"] = platforms
+        artifacts["platforms"] = platforms
     for platform, slot in platforms.items():
         if _connected(platform):
             db.queue_post(item["id"], platform, slot)

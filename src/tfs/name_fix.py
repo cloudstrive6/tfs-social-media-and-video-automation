@@ -202,7 +202,7 @@ def requeue(item_id: str, what: str, hours: float = 5.0) -> str:
         c.execute("DELETE FROM posts WHERE item_id=? AND status='skipped'", (item_id,))
         deadline = now() + timedelta(hours=hours)
         c.execute("UPDATE items SET anchor_at=? WHERE id=?", (db.iso(deadline), item_id))
-    db.set_status(item_id, "planned", "", held_remote_ids=held, fix_note=what)
+    db.set_status(item_id, "planned", "", held_remote_ids=held, fix_note=what, post_at=db.iso(now()))
     return f"{item_id}: {what}; planned again (deadline {db.iso(deadline)}), held posts go out when it is done"
 
 

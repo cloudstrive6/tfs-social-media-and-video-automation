@@ -101,3 +101,25 @@ def test_spoken_layer_respells_sm_nuvali_only():
     assert vx.spoken("Nagbukas ang SM Nuvali noong 2009.").startswith("Nagbukas ang SM, Nuvali noong")
     assert vx.spoken("Bago pa magbukas ang mall sa Nuvali.") == "Bago pa magbukas ang mall sa Nuvali."
     assert vx.spoken("ang SM Nuvalino") == "ang SM Nuvalino"
+
+
+def test_requeue_posts_on_finish_even_after_the_slot(data_dir, monkeypatch):
+    from tfs import db, pipeline
+    from tfs.config import item_dir
+    iid = "2026-11-29-vert0"
+    item_dir(iid)
+    db.upsert_item(iid, "vertical", "2026-11-29T07:30:00+08:00", "skipped",
+                   {"title": "T", "platforms": {"tiktok": "2026-11-29T07:30:00+08:00"}})
+    monkeypatch.setattr(name_fix.state, "enabled", lambda: False)
+    name_fix.requeue(iid, "scene 2 re-voiced")
+    it = db.get_item(iid)
+    assert it["status"] == "planned" and it["data"]["post_at"] > "2026-11-29T07:30"
+    for f in ("_notify_ready",):
+        monkeypatch.setattr(pipeline, f, lambda *a, **k: None)
+    import tfs.render_archive as ra
+    monkeypatch.setattr(ra, "archive_item", lambda *a, **k: None)
+    import tfs.archive as ar
+    monkeypatch.setattr(ar, "archive_item", lambda *a, **k: None)
+    pipeline._schedule(db.get_item(iid), video="v.mp4")
+    posts = db.posts_for_item(iid)
+    assert posts and all(p["slot_at"] == it["data"]["post_at"] and p["status"] == "queued" for p in posts)
