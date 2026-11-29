@@ -41,7 +41,7 @@ def mentions(query: str, c) -> bool:
 
 
 class Picker:
-    def __init__(self, item_dir: Path, video_id: str, search=None, fetch=None, grade=None):
+    def __init__(self, item_dir: Path, video_id: str, search=None, fetch=None, grade=None, library=None):
         self.dir = item_dir
         self.video_id = video_id
         self.log = broll.LicenceLog(item_dir)
@@ -52,6 +52,8 @@ class Picker:
         self._fetch = fetch or (lambda *a, **k: broll.fetch(*a, **k))
         self._grade = grade or (lambda *a, **k: broll.grade(*a, **k))
         self.n = 0
+        self.library = library                     # media/broll_library.Library, loaded on first use when None
+        self.used_library: set[str] = set()
 
     def __call__(self, query: str, word: str, t0: float, t1: float) -> dict | None:
         try:
@@ -87,6 +89,36 @@ class Picker:
             return {"kind": "photo", "src": rel, "credit": c.credit_text}
         log.info("no licensed photo for %r; the planner uses a type card", query)
         return None
+
+    def library_photo(self, text: str, t0: float, t1: float) -> dict | None:
+        """A reviewed library photo whose subject phrases match `text` (media/broll_library.py), each used once per
+        video, logged like any photo. Returns broll fields with `label`, the photo's own honest caption, which the
+        caller shows instead of the narration's word."""
+        if self.library is None:
+            from .broll_library import Library
+            self.library = Library.load()
+        e = self.library.match(text, self.used_library)
+        if e is None:
+            return None
+        try:
+            src_file = self.library.path(e, self.dir / "broll_library")
+        except Exception:
+            log.exception("library photo %s could not be fetched", e.id)
+            self.used_library.add(e.id)
+            return None
+        self.used_library.add(e.id)
+        rel = f"assets/lib-{e.id}.jpg"
+        self.assets[rel] = Path(src_file)
+        row = self.log.upsert({"id": f"L-{e.id}", "file": Path(src_file).name, "kind": "photo", "subject": e.label,
+                               "query": f"library: {text[:80]}", "source": "commons (TFS b-roll library)",
+                               "title": e.title, "source_url": e.page, "direct_url": "", "licence": e.licence,
+                               "licence_url": e.licence_url, "author": e.author, "credit_text": e.credit,
+                               "date_read": "", "status": "library", "government_origin": e.government_origin,
+                               "notes": "Reviewed library photo (config/broll_library.yaml), shown with its own label."})
+        self.log.mark_used(row["id"], self.video_id, t0, t1, e.label)
+        self.log.save()
+        return {"kind": "photo", "src": rel, "credit": e.credit, "label": e.label, "focusPos": e.focus,
+                "library": e.id}
 
     def problems(self) -> list[str]:
         return self.log.check()

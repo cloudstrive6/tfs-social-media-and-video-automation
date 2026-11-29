@@ -15,11 +15,20 @@
   const SAFE = V && !!S.safe;
   const RIGHT = (n) => (SAFE ? 14 : n);
   const U = Math.min(W, H) / 1080 * (V ? 1.25 : 1.35);  // 1 unit = 1 px at 1080 short side; wide frames read from further away
-  const C = { paper: "#EFE6D2", ink: "#1B2430", red: "#C8102E", teal: "#0F766E", yel: "#FCD116", muted: "#6b5a3f", sheet: "#F8F2E4" };
+  const px = (n) => `${Math.round(n * U)}px`;
+  // whole-video looks (atlas_looks.js; the owner, 2026-11-30: "different styles/designs of the video as whole"): a look
+  // swaps the palette, fonts, backdrop, card treatment and b-roll grade. "paper" is the approved Atlas look and its
+  // values below are the literals the builders used before looks existed, so a paper render stays pixel-identical.
+  const LK = (window.TFS_LOOK && window.TFS_LOOK(S.look || "paper", { W, H, V, U, px, SAFE })) || {};
+  const C = Object.assign({ paper: "#EFE6D2", ink: "#1B2430", red: "#C8102E", teal: "#0F766E", yel: "#FCD116", muted: "#6b5a3f", sheet: "#F8F2E4",
+    white: "#fff", onInk: "#fff", onYel: "#1B2430", docText: "#262019", backdrop: "rgba(239,230,210,.9)",
+    stampBg: "rgba(248,242,228,.94)", chipBg: "rgba(248,242,228,.95)", land: "#E2D3B3", worldLine: "#C3AE86",
+    landLine: "#9C8763", grid: "#C9B691", grat: "#B9A47C", sea0: "#F6EFDF", sea1: "#DCCCAA", empty: "#D6C9AA",
+    xTint: "#F7D9DD", warnTint: "#FBEFC8", titleBg: "#1B2430", titleFg: "#fff" }, LK.C || {});
+  const F = Object.assign({ disp: "Anton", sans: "Montserrat", serif: "Georgia,serif", ui: "'Segoe UI',sans-serif", cap: "Montserrat", k: 1 }, LK.F || {});   // k: headline size factor
   const stage = document.getElementById("stage");
   const tl = gsap.timeline({ paused: true });
   const esc = (t) => String(t ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-  const px = (n) => `${Math.round(n * U)}px`;
 
   function el(tag, style, html, parent) {
     const e = document.createElement(tag);
@@ -31,24 +40,28 @@
 
   // ------------------------------------------------------------------ base: paper, grain, persistent atlas map
   stage.style.background = C.paper;
-  // v2: real paper texture with fold creases (textures/paper.jpg, made by make_textures.py), soft vignette on top
-  el("div", `position:absolute;inset:0;background:url(textures/paper${V ? "_v" : ""}.jpg) center/cover`);
-  el("div", "position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,rgba(255,255,255,.18),rgba(120,90,50,.20))");
+  if (LK.css) el("style", "", LK.css);              // the look's card, b-roll and caption treatment (class selectors)
+  if (LK.bg) LK.bg(el);                             // the look's own backdrop layers
+  else {
+    // v2: real paper texture with fold creases (textures/paper.jpg, made by make_textures.py), soft vignette on top
+    el("div", `position:absolute;inset:0;background:url(textures/paper${V ? "_v" : ""}.jpg) center/cover`);
+    el("div", "position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,rgba(255,255,255,.18),rgba(120,90,50,.20))");
+  }
   el("div", "position:absolute;width:0;height:0", `<svg width="0" height="0"><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" stitchTiles="stitch"/>` +
-    `<feColorMatrix values="0 0 0 0 .35 0 0 0 0 .28 0 0 0 0 .18 0 0 0 .5 0"/></filter></svg>`);
+    `<feColorMatrix values="${LK.grain || "0 0 0 0 .35 0 0 0 0 .28 0 0 0 0 .18 0 0 0 .5 0"}"/></filter></svg>`);
 
   const G = S.geo;
   const v0 = G.views.ph;
   const mapWrap = el("div", "position:absolute;inset:0;opacity:0");
   mapWrap.innerHTML =
     `<svg id="atlas" width="${W}" height="${H}" viewBox="${v0.join(" ")}" preserveAspectRatio="xMidYMid meet">` +
-    `<g stroke="#C9B691" stroke-width="${G.grid.w}" stroke-dasharray="${G.grid.dash}" fill="none">${G.grid.d}</g>` +
-    `<path d="${G.world}" fill="#E2D3B3" stroke="#C3AE86" stroke-width="${G.stroke}"/>` +
+    `<g stroke="${C.grid}" stroke-width="${G.grid.w}" stroke-dasharray="${G.grid.dash}" fill="none">${G.grid.d}</g>` +
+    `<path d="${G.world}" fill="${C.land}" stroke="${C.worldLine}" stroke-width="${G.stroke}"/>` +
     `<path id="phProv" d="${G.phProv}" fill="${C.red}" fill-opacity="0" stroke="#7a0b1d" stroke-opacity="0" stroke-width="${G.stroke * 0.8}"/>` +
     `<path id="phLine" d="${G.ph}" fill="none" stroke="${C.red}" stroke-width="${G.stroke * 3}" stroke-linejoin="round"/>` +
     `<path id="nzFill" d="${G.nz}" fill="${C.teal}" fill-opacity="0" stroke="${C.teal}" stroke-width="${G.stroke * 2}" stroke-opacity="0"/>` +
     `</svg>`;
-  const grain = el("div", "position:absolute;inset:0;filter:url(#grain);opacity:.35;pointer-events:none");
+  const grain = el("div", `position:absolute;inset:0;filter:url(#grain);opacity:${LK.grainOpacity ?? ".35"};pointer-events:none`);
   const phLine = mapWrap.querySelector("#phLine");
   const L = phLine.getTotalLength();
   phLine.setAttribute("stroke-dasharray", `${L} ${L}`);
@@ -69,10 +82,11 @@
   function inOut(node, s, from) {
     // the opening shot is fully on screen at 0.0 s: the first frame is the Short's thumbnail in the feed
     if (s.instant) tl.set(node, { opacity: 1, y: 0, x: 0, scale: 1 }, s.t0);
+    else if (LK.enter) LK.enter(tl, node, s, from);   // the look's own entrance grammar
     else tl.fromTo(node, Object.assign({ opacity: 0 }, from || { y: 30 * U }), { opacity: 1, y: 0, x: 0, scale: 1, duration: 0.35, ease: "power2.out" }, s.t0);
     tl.to(node, { opacity: 0, duration: 0.25, ease: "power1.in" }, Math.max(s.t0 + 0.4, s.t1 - 0.25));
   }
-  const badge = (txt) => txt ? `<div style="display:inline-block;margin-top:${px(18)};font:700 ${px(V ? 24 : 27)} 'Segoe UI',sans-serif;letter-spacing:.5px;color:${C.muted};max-width:${Math.round(W * (SAFE ? 0.74 : V ? 0.84 : 0.62))}px;white-space:normal;line-height:1.3;` +
+  const badge = (txt) => txt ? `<div style="display:inline-block;margin-top:${px(18)};font:700 ${px(V ? 24 : 27)} ${F.ui};letter-spacing:.5px;color:${C.muted};max-width:${Math.round(W * (SAFE ? 0.74 : V ? 0.84 : 0.62))}px;white-space:normal;line-height:1.3;` +
     `background:${C.sheet};border:${px(2)} solid ${C.muted};border-radius:${px(8)};padding:${px(6)} ${px(12)}">SOURCE: ${esc(txt)}</div>` : "";
   const centerBox = `position:absolute;left:${SAFE ? 46 : 50}%;top:${SAFE ? "40%" : V ? "34%" : "47%"};transform:translate(-50%,-50%);width:${SAFE ? 78 : V ? 88 : 72}%;text-align:center`;
 
@@ -88,7 +102,7 @@
       if (s.fill === "nz") tl.to("#nzFill", { attr: { "fill-opacity": 0.85, "stroke-opacity": 1 }, duration: 0.6 }, s.t0 + 0.6);
       if (s.label) {
         const n = layer();
-        n.innerHTML = `<div style="position:absolute;${s.labelPos || `left:6%;top:${V ? 60 : 70}%`};${SAFE ? "max-width:74%;" : ""}font:800 ${px(V ? 40 : 34)} Montserrat;color:${C.ink};background:${C.yel};` +
+        n.innerHTML = `<div class="ml" style="position:absolute;${s.labelPos || `left:6%;top:${V ? 60 : 70}%`};${SAFE ? "max-width:74%;" : ""}font:800 ${px(V ? 40 : 34)} ${F.sans};color:${C.onYel};background:${C.yel};` +
           `padding:${px(10)} ${px(18)};border-radius:${px(8)};box-shadow:${px(5)} ${px(5)} 0 ${C.ink}">${esc(s.label)}</div>`;
         inOut(n, Object.assign({}, s, { t0: s.t0 + (s.labelDelay || 0) }), { x: -40 * U });
       }
@@ -96,9 +110,9 @@
     },
     bigtext(s) {
       const n = layer();
-      n.innerHTML = `<div style="${centerBox}"><div style="display:inline-block;background:${C.sheet};border:${px(4)} solid ${C.ink};border-radius:${px(18)};box-shadow:${px(8)} ${px(8)} 0 ${C.ink};padding:${px(26)} ${px(40)}">` +
-        `<div style="font:400 ${px(V ? 96 : 72)}/1.05 Anton;color:${C.ink};letter-spacing:1px">${esc(s.text)}</div>` +
-        (s.sub ? `<div style="font:800 ${px(28)} Montserrat;color:${C.red};margin-top:${px(14)};letter-spacing:2px">${esc(s.sub)}</div>` : "") + `</div>` +
+      n.innerHTML = `<div style="${centerBox}"><div class="bx" style="display:inline-block;background:${C.sheet};border:${px(4)} solid ${C.ink};border-radius:${px(18)};box-shadow:${px(8)} ${px(8)} 0 ${C.ink};padding:${px(26)} ${px(40)}">` +
+        `<div style="font:400 ${px((V ? 96 : 72) * F.k)}/1.05 ${F.disp};color:${C.ink};letter-spacing:1px">${esc(s.text)}</div>` +
+        (s.sub ? `<div style="font:800 ${px(28)} ${F.sans};color:${C.red};margin-top:${px(14)};letter-spacing:2px">${esc(s.sub)}</div>` : "") + `</div>` +
         (s.src ? `<div>${badge(s.src)}</div>` : "") + `</div>`;
       inOut(n, s, { scale: 0.92 });
     },
@@ -109,16 +123,16 @@
           `<div class="card" style="position:absolute;left:50%;top:${V ? 40 : 50}%;width:${V ? 86 : 68}%;transform:translate(-50%,-50%) rotate(-2.5deg);` +
           `background:url(textures/paper.jpg) center/cover;box-shadow:0 ${px(22)} ${px(40)} rgba(0,0,0,.45);padding:${px(46)} ${px(56)};text-align:left;` +
           `display:flex;align-items:flex-start;gap:${px(44)}"><div style="flex:1;min-width:0">` +   // number gets its own column: it can never sit on the title
-          (s.kicker ? `<div style="font:800 ${px(26)} Montserrat;letter-spacing:6px;color:${C.red}">${esc(s.kicker)}</div>` : "") +
-          `<div style="font:400 ${px(V ? 96 : 88)}/1.02 Anton;color:${C.ink};margin-top:${px(10)}">${s.html || esc(s.text)}</div></div>` +
-          (s.num ? `<div class="cnum" style="flex:none;font:400 ${px(120)}/0.9 Anton;color:${C.red};opacity:.9;margin-top:${px(-6)}">${esc(s.num)}</div>` : "") + `</div>`;
+          (s.kicker ? `<div style="font:800 ${px(26)} ${F.sans};letter-spacing:6px;color:${C.red}">${esc(s.kicker)}</div>` : "") +
+          `<div style="font:400 ${px((V ? 96 : 88) * F.k)}/1.02 ${F.disp};color:${C.ink};margin-top:${px(10)}">${s.html || esc(s.text)}</div></div>` +
+          (s.num ? `<div class="cnum" style="flex:none;font:400 ${px((120) * F.k)}/0.9 ${F.disp};color:${C.red};opacity:.9;margin-top:${px(-6)}">${esc(s.num)}</div>` : "") + `</div>`;
         inOut(n, s, { y: 80 * U });
         tl.fromTo(n.querySelector(".card"), { rotation: -7 }, { rotation: -2.5, duration: 0.6, ease: "back.out(1.4)" }, s.t0);
         return;
       }
-      n.innerHTML = `<div style="position:absolute;inset:0;background:${C.ink}"></div><div style="${centerBox};color:#fff">` +
-        (s.kicker ? `<div style="font:800 ${px(26)} Montserrat;letter-spacing:6px;color:${C.yel}">${esc(s.kicker)}</div>` : "") +
-        `<div style="font:400 ${px(V ? 104 : 96)}/1.02 Anton;margin-top:${px(14)}">${s.html || esc(s.text)}</div></div>`;
+      n.innerHTML = `<div class="tt" style="position:absolute;inset:0;background:${C.titleBg}"></div><div style="${centerBox};color:${C.titleFg}">` +
+        (s.kicker ? `<div style="font:800 ${px(26)} ${F.sans};letter-spacing:6px;color:${C.yel}">${esc(s.kicker)}</div>` : "") +
+        `<div style="font:400 ${px((V ? 104 : 96) * F.k)}/1.02 ${F.disp};margin-top:${px(14)}">${s.html || esc(s.text)}</div></div>`;
       inOut(n, s, { scale: 1.06 });
     },
     broll(s) {                                         // v2: real photo (slow push) or video clip, graded, word and credit on top
@@ -127,11 +141,12 @@
         : `<img class="bi" src="${s.src}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:${s.focus || "50% 50%"}">`;
       const gate = s.gate ? `<div style="position:absolute;inset:0;box-shadow:inset 0 0 0 ${px(26)} #0b0b0b, inset 0 0 ${px(90)} ${px(40)} rgba(0,0,0,.75);border-radius:${px(18)}"></div>` +
         `<div style="position:absolute;inset:0;filter:url(#grain);opacity:.55"></div>` : "";
-      const word = s.word ? `<div class="bw" style="position:absolute;left:${V ? 7 : 5}%;${SAFE ? "max-width:72%;" : ""}top:${V ? 52 : 62}%;font:400 ${px(V ? 64 : 76)}/1 Anton;color:${C.paper};letter-spacing:1px;` +
+      const word = s.word ? `<div class="bw" style="position:absolute;left:${V ? 7 : 5}%;${SAFE ? "max-width:72%;" : ""}top:${V ? 52 : 62}%;font:400 ${px((V ? 64 : 76) * F.k)}/1 ${F.disp};color:${C.paper};letter-spacing:1px;` +
         `background:rgba(140,20,25,.82);padding:${px(10)} ${px(22)};border-radius:${px(10)};box-shadow:${px(6)} ${px(6)} 0 rgba(15,20,32,.8)">${esc(s.word)}</div>` : "";
-      const credit = s.credit ? `<div style="position:absolute;${SAFE ? "left:6%;top:64%;max-width:74%;" : `right:${px(22)};top:${px(20)};`}font:700 ${px(V ? 20 : 19)} 'Segoe UI',sans-serif;color:#fff;` +
+      const credit = s.credit ? `<div style="position:absolute;${SAFE ? "left:6%;top:64%;max-width:74%;" : `right:${px(22)};top:${px(20)};`}font:700 ${px(V ? 20 : 19)} ${F.ui};color:#fff;` +
         `background:rgba(15,20,32,.7);padding:${px(5)} ${px(12)};border-radius:${px(6)}">${esc(s.credit)}</div>` : "";
-      n.innerHTML = `<div style="position:absolute;inset:0;background:#111"></div>${media}${gate}${word}${credit}`;
+      n.className = "brl";
+      n.innerHTML = `<div style="position:absolute;inset:0;background:#111"></div>${media}${gate}${LK.brollOver || ""}${word}${credit}`;
       if (s.vid) {                                     // move the static video into this layer, under the gate, word and credit
         const v = document.getElementById(s.vid);
         if (v) n.querySelector(".vslot").replaceWith(v);
@@ -151,13 +166,13 @@
       const vlong = V && s.body.length > 380;            // very long: smaller again and lower, clear of the handle
       // safe verticals: the page hangs from 18% (below the handle) instead of centring, so a tall quote can never
       // rise under the handle (impeachment round 4: THE 1987 CONSTITUTION was hidden twice)
-      n.innerHTML = `<div style="position:absolute;left:${SAFE ? 46 : 50}%;top:${SAFE ? 18 : V ? (vlong ? 38 : 34) : (long ? 44 : 48)}%;width:${SAFE ? 72 : V ? 86 : (long ? 62 : 56)}%;transform:translate(-50%,${SAFE ? "0" : "-50%"}) rotate(-1.5deg);background:${C.sheet};` +
+      n.innerHTML = `<div class="dp" style="position:absolute;left:${SAFE ? 46 : 50}%;top:${SAFE ? 18 : V ? (vlong ? 38 : 34) : (long ? 44 : 48)}%;width:${SAFE ? 72 : V ? 86 : (long ? 62 : 56)}%;transform:translate(-50%,${SAFE ? "0" : "-50%"}) rotate(-1.5deg);background:${C.sheet};` +
         `box-shadow:0 ${px(18)} ${px(40)} rgba(60,40,20,.35);padding:${px(54)} ${px(60)}">` +
-        `<div style="font:700 ${px(18)} 'Segoe UI';letter-spacing:4px;color:${C.muted};text-align:center">${esc(s.head)}</div>` +
-        `<div style="text-align:center;margin:${px(12)} 0 ${px(26)}"><span style="position:relative;display:inline-block;font:800 ${px(30)} Montserrat;color:${C.red};letter-spacing:3px;padding:${px(6)} ${px(18)}">${esc(s.sec)}` +
+        `<div style="font:700 ${px(18)} ${F.ui};letter-spacing:4px;color:${C.muted};text-align:center">${esc(s.head)}</div>` +
+        `<div style="text-align:center;margin:${px(12)} 0 ${px(26)}"><span style="position:relative;display:inline-block;font:800 ${px(30)} ${F.sans};color:${C.red};letter-spacing:3px;padding:${px(6)} ${px(18)}">${esc(s.sec)}` +
         `<svg class="ring" viewBox="0 0 100 40" preserveAspectRatio="none" style="position:absolute;left:-6%;top:-30%;width:112%;height:160%;overflow:visible">` +
         `<path d="M 8 22 C 6 6, 70 2, 92 12 C 102 20, 88 36, 50 37 C 18 38, 2 30, 10 14" fill="none" stroke="${C.red}" stroke-width="${px(3.5)}" stroke-linecap="round" vector-effect="non-scaling-stroke" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg></span></div>` +
-        `<div style="font:400 ${px(V ? (vlong ? 25 : long ? 30 : 36) : (long ? 25 : 32))}/1.5 Georgia,serif;color:#262019">${body}</div>${badge(s.src)}</div>`;
+        `<div style="font:400 ${px(V ? (vlong ? 25 : long ? 30 : 36) : (long ? 25 : 32))}/1.5 ${F.serif};color:${C.docText}">${body}</div>${badge(s.src)}</div>`;
       n.querySelectorAll(".hl").forEach((h) => h.setAttribute("style", `background-image:linear-gradient(${C.yel},${C.yel});background-repeat:no-repeat;background-position:0 70%;background-size:0% 70%;padding:0 ${px(3)}`));
       inOut(n, s, { y: 60 * U, rotation: -4 });
       tl.to(n.querySelector(".ring path"), { attr: { "stroke-dashoffset": 0 }, duration: 0.6, ease: "power1.inOut" }, s.t0 + 0.35);   // hand-drawn circle
@@ -167,8 +182,8 @@
     cards(s) {
       const n = layer(true);
       const items = s.items.map((it, i) => `<div class="cd cd${i}" style="background:${C.sheet};border:${px(4)} solid ${C.ink};border-radius:${px(18)};box-shadow:${px(8)} ${px(8)} 0 ${C.ink};` +
-        `padding:${px(22)} ${px(30)};${V ? "" : "flex:1"}"><div style="font:400 ${px(V ? 78 : 70)}/1 Anton;color:${it.color === "teal" ? C.teal : it.color === "ink" ? C.ink : C.red}">${esc(it.big)}</div>` +
-        `<div style="font:800 ${px(V ? 30 : 26)}/1.25 Montserrat;color:${C.ink};margin-top:${px(10)}">${esc(it.small)}</div></div>`).join("");
+        `padding:${px(22)} ${px(30)};${V ? "" : "flex:1"}"><div style="font:400 ${px((V ? 78 : 70) * F.k)}/1 ${F.disp};color:${it.color === "teal" ? C.teal : it.color === "ink" ? C.ink : C.red}">${esc(it.big)}</div>` +
+        `<div style="font:800 ${px(V ? 30 : 26)}/1.25 ${F.sans};color:${C.ink};margin-top:${px(10)}">${esc(it.small)}</div></div>`).join("");
       // safe verticals: the source box flows right under the cards, clear of the stamp band (round 3: a stamp at 67%
       // covered a source box fixed at 60%)
       n.innerHTML = SAFE
@@ -184,9 +199,9 @@
       const n = layer(true);
       // the value sits on the label line, never inside the bar (dry run: long values overflowed the fill)
       const rows = s.items.map((it, i) => `<div style="margin-bottom:${px(34)}"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:${px(20)};margin-bottom:${px(10)}">` +
-        `<div style="font:800 ${px(30)} Montserrat;color:${C.ink}">${esc(it.label)}</div>` +
-        `<div style="font:400 ${px(V ? 44 : 40)} Anton;color:${it.color === "teal" ? C.teal : C.red};white-space:nowrap">${esc(it.value)}</div></div>` +
-        `<div style="position:relative;height:${px(46)};background:#fff;border:${px(3)} solid ${C.ink};border-radius:${px(10)};overflow:hidden">` +
+        `<div style="font:800 ${px(30)} ${F.sans};color:${C.ink}">${esc(it.label)}</div>` +
+        `<div style="font:400 ${px((V ? 44 : 40) * F.k)} ${F.disp};color:${it.color === "teal" ? C.teal : C.red};white-space:nowrap">${esc(it.value)}</div></div>` +
+        `<div class="tr" style="position:relative;height:${px(46)};background:${C.white};border:${px(3)} solid ${C.ink};border-radius:${px(10)};overflow:hidden">` +
         `<div class="bf bf${i}" style="position:absolute;left:0;top:0;bottom:0;width:0;background:${it.color === "teal" ? C.teal : C.red}"></div></div></div>`).join("");
       n.innerHTML = `<div style="position:absolute;left:${SAFE ? 6 : 8}%;right:${RIGHT(8)}%;top:${V ? 24 : 26}%">${rows}${badge(s.src)}</div>`;
       inOut(n, s);
@@ -196,10 +211,10 @@
     timeline(s) {
       const n = layer(true);
       const it = s.items.map((x, i) => `<div class="ti ti${i}" style="display:flex;gap:${px(24)};align-items:flex-start;margin-bottom:${px(26)}">` +
-        `<div style="flex:none;font:400 ${px(34)} Anton;color:#fff;background:${C.ink};padding:${px(6)} ${px(14)};border-radius:${px(6)}">${esc(x.date)}</div>` +
-        `<div style="font:800 ${px(30)}/1.25 Montserrat;color:${C.ink};padding-top:${px(4)}">${esc(x.text)}</div></div>`).join("");
+        `<div class="td" style="flex:none;font:400 ${px((34) * F.k)} ${F.disp};color:${C.onInk};background:${C.ink};padding:${px(6)} ${px(14)};border-radius:${px(6)}">${esc(x.date)}</div>` +
+        `<div style="font:800 ${px(30)}/1.25 ${F.sans};color:${C.ink};padding-top:${px(4)}">${esc(x.text)}</div></div>`).join("");
       n.innerHTML = `<div style="position:absolute;left:${SAFE ? 6 : 8}%;right:${RIGHT(8)}%;top:${V ? 20 : 20}%"><div style="border-left:${px(6)} solid ${C.red};padding-left:${px(30)}">${it}</div>` +
-        (s.foot ? `<div style="font:400 ${px(54)}/1.1 Anton;color:${C.red};margin-top:${px(20)}">${esc(s.foot).split("\n").join("<br>")}</div>` : "") + `${badge(s.src)}</div>`;
+        (s.foot ? `<div style="font:400 ${px((54) * F.k)}/1.1 ${F.disp};color:${C.red};margin-top:${px(20)}">${esc(s.foot).split("\n").join("<br>")}</div>` : "") + `${badge(s.src)}</div>`;
       tl.set(n, { opacity: 1 }, s.t0);
       s.items.forEach((_, i) => tl.fromTo(n.querySelectorAll(".ti")[i], { opacity: 0, x: -40 * U }, { opacity: 1, x: 0, duration: 0.35 },
         s.t0 + i * Math.max(0.6, (s.t1 - s.t0 - 1.5) / (s.items.length + (s.foot ? 1 : 0)))));
@@ -207,19 +222,19 @@
     },
     compare(s) {
       const n = layer(true);
-      const card = (c, col) => `<div style="flex:1;background:${C.sheet};border:${px(4)} solid ${C.ink};border-radius:${px(20)};box-shadow:${px(8)} ${px(8)} 0 ${C.ink};padding:${px(26)} ${px(30)}">` +
-        `<div style="font:800 ${px(24)} Montserrat;letter-spacing:4px;color:${col}">${esc(c.name)}</div><div style="font:400 ${px(V ? 92 : 86)}/1 Anton;color:${col};margin:${px(8)} 0">${esc(c.big)}</div>` +
-        `<div style="font:800 ${px(26)}/1.3 Montserrat;color:${C.ink}">${esc(c.small)}</div></div>`;
+      const card = (c, col) => `<div class="bx" style="flex:1;background:${C.sheet};border:${px(4)} solid ${C.ink};border-radius:${px(20)};box-shadow:${px(8)} ${px(8)} 0 ${C.ink};padding:${px(26)} ${px(30)}">` +
+        `<div style="font:800 ${px(24)} ${F.sans};letter-spacing:4px;color:${col}">${esc(c.name)}</div><div style="font:400 ${px((V ? 92 : 86) * F.k)}/1 ${F.disp};color:${col};margin:${px(8)} 0">${esc(c.big)}</div>` +
+        `<div style="font:800 ${px(26)}/1.3 ${F.sans};color:${C.ink}">${esc(c.small)}</div></div>`;
       n.innerHTML = `<div style="position:absolute;left:6%;right:${RIGHT(6)}%;top:${V ? 20 : 26}%;display:flex;flex-direction:${V ? "column" : "row"};gap:${px(30)};align-items:stretch">` +
-        `${card(s.ph, C.red)}<div style="align-self:center;font:400 ${px(54)} Anton;color:${C.ink}">VS</div>${card(s.nz, C.teal)}</div>` +
+        `${card(s.ph, C.red)}<div style="align-self:center;font:400 ${px((54) * F.k)} ${F.disp};color:${C.ink}">VS</div>${card(s.nz, C.teal)}</div>` +
         `<div style="position:absolute;left:6%;top:${V ? 60 : 70}%">${badge(s.src)}</div>`;
       inOut(n, s, { scale: 0.95 });
     },
     seats(s) {
       const n = layer(true);
       const dots = (k, total, col) => Array.from({ length: total }, (_, i) => `<span style="display:inline-block;width:${px(V ? 26 : 22)};height:${px(V ? 26 : 22)};margin:${px(3)};border-radius:50%;` +
-        `background:${i < k ? col : "#D6C9AA"}"></span>`).join("");
-      const rows = s.items.map((it, i) => `<div class="sr sr${i}" style="margin-bottom:${px(30)}"><div style="font:800 ${px(30)} Montserrat;color:${C.ink};margin-bottom:${px(8)}">${esc(it.label)}</div>` +
+        `background:${i < k ? col : C.empty}"></span>`).join("");
+      const rows = s.items.map((it, i) => `<div class="sr sr${i}" style="margin-bottom:${px(30)}"><div style="font:800 ${px(30)} ${F.sans};color:${C.ink};margin-bottom:${px(8)}">${esc(it.label)}</div>` +
         `<div style="width:${SAFE ? Math.round(W * 0.78) + "px" : px(V ? 900 : 1000)};line-height:0">${dots(it.value, it.of, it.color === "ink" ? C.ink : it.color === "teal" ? C.teal : C.red)}</div></div>`).join("");
       n.innerHTML = `<div style="position:absolute;left:7%;top:${V ? 20 : 18}%">${rows}${badge(s.src)}</div>`;
       tl.set(n, { opacity: 1 }, s.t0);
@@ -230,15 +245,15 @@
     split(s) {
       const n = layer();
       n.innerHTML = `<div style="position:absolute;left:0;top:0;bottom:0;width:50%;background:${C.red}"></div><div style="position:absolute;right:0;top:0;bottom:0;width:50%;background:${C.teal}"></div>` +
-        `<div style="position:absolute;left:4%;top:${V ? 21 : 12}%;width:42%;color:#fff;font:400 ${px(V ? 60 : 64)}/1.05 Anton">${esc(s.left)}</div>` +
-        `<div style="position:absolute;left:54%;top:${V ? 21 : 12}%;width:42%;color:#fff;font:400 ${px(V ? 60 : 64)}/1.05 Anton">${esc(s.right)}</div>` +
+        `<div style="position:absolute;left:4%;top:${V ? 21 : 12}%;width:42%;color:#fff;font:400 ${px((V ? 60 : 64) * F.k)}/1.05 ${F.disp}">${esc(s.left)}</div>` +
+        `<div style="position:absolute;left:54%;top:${V ? 21 : 12}%;width:42%;color:#fff;font:400 ${px((V ? 60 : 64) * F.k)}/1.05 ${F.disp}">${esc(s.right)}</div>` +
         (s.text ? `<div style="position:absolute;left:50%;top:${V ? 46 : 64}%;transform:translateX(-50%);background:${C.paper};padding:${px(16)} ${px(30)};border-radius:${px(12)};` +
-          `font:400 ${px(V ? 70 : 72)}/1.05 Anton;color:${C.ink};${V ? `width:${SAFE ? 72 : 80}%;white-space:normal;text-align:center${SAFE ? ";margin-left:-4%" : ""}` : "white-space:nowrap"}">${esc(s.text)}</div>` : "") +
+          `font:400 ${px((V ? 70 : 72) * F.k)}/1.05 ${F.disp};color:${C.ink};${V ? `width:${SAFE ? 72 : 80}%;white-space:normal;text-align:center${SAFE ? ";margin-left:-4%" : ""}` : "white-space:nowrap"}">${esc(s.text)}</div>` : "") +
         (s.src ? `<div style="position:absolute;left:4%;top:${V ? 58 : 72}%">${badge(s.src)}</div>` : "");
       inOut(n, s, { scale: 1.04 });
     },
   };
-  const X = window.TFS_BLOCKS ? window.TFS_BLOCKS({ W, H, V, U, C, tl, el, esc, px, layer, inOut, badge, build, globe: G.globe, SAFE }) : null;
+  const X = window.TFS_BLOCKS ? window.TFS_BLOCKS({ W, H, V, U, C, F, LK, tl, el, esc, px, layer, inOut, badge, build, globe: G.globe, SAFE, fullMedia: SAFE && !!S.fullMedia }) : null;
   window.__atlasErrors = [];
   for (const s of S.shots) {
     // one bad shot must never blank the whole video: the timeline is only registered at the end of this script, so
@@ -250,11 +265,11 @@
     } catch (e) {
       window.__atlasErrors.push(`${s.k} at ${s.t0}: ${e && e.message}`);
       console.error("atlas: shot skipped", s.k, s.t0, e);
-      if (S.debug) el("div", `position:absolute;left:2%;top:${30 + 3 * window.__atlasErrors.length}%;z-index:99;font:700 28px monospace;color:red;background:#fff`,
+      if (S.debug) el("div", `position:absolute;left:2%;top:${30 + 3 * window.__atlasErrors.length}%;z-index:99;font:700 28px monospace;color:red;background:${C.white}`,
         esc(window.__atlasErrors[window.__atlasErrors.length - 1]));
     }
   }
-  document.querySelectorAll("[data-bd]").forEach((n) => n.insertAdjacentHTML("afterbegin", `<div style="position:absolute;inset:0;background:rgba(239,230,210,.9)"></div>`));
+  document.querySelectorAll("[data-bd]").forEach((n) => n.insertAdjacentHTML("afterbegin", `<div style="position:absolute;inset:0;background:${C.backdrop}"></div>`));
 
   // ------------------------------------------------------------------ karaoke captions (word-timed)
   if (S.words && S.words.length) {
@@ -274,7 +289,7 @@
       const o = Math.max(2, Math.round((V ? 2.4 : 2.6) * U));               // outline thickness in px
       const ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]
         .map(([dx, dy]) => `${(dx * o).toFixed(1)}px ${(dy * o).toFixed(1)}px 0 rgba(15,20,32,.92)`).join(",");
-      const line = el("div", `position:absolute;left:0;right:0;margin:0 auto;width:fit-content;max-width:100%;white-space:nowrap;opacity:0;font:800 ${px(V ? 34 : 38)}/1.2 Montserrat;color:#fff;` +
+      const line = el("div", `position:absolute;left:0;right:0;margin:0 auto;width:fit-content;max-width:100%;white-space:nowrap;opacity:0;font:800 ${px(V ? 34 : 38)}/1.2 ${F.cap};color:#fff;` +
         `text-shadow:${ring},0 ${px(3)} ${px(10)} rgba(0,0,0,.45);padding:${px(4)} ${px(8)}`, "", capBox);
       line.innerHTML = g.map((w, j) => `<span class="w${j}"${w.key ? ` style="display:inline-block;padding:0 ${px(9)};border-radius:${px(8)}"` : ""}>${esc(w.w)}</span>`).join(" ");
       const end = gi + 1 < groups.length ? Math.min(groups[gi + 1][0].t0, g[g.length - 1].t1 + 0.6) : g[g.length - 1].t1 + 0.6;
@@ -284,7 +299,7 @@
         const sp = line.querySelectorAll("span")[j];
         if (w.key) {                               // key word: a filled box in TFS red (gold for numbers) that stays up
           const num = /[0-9₱%]/.test(w.w);
-          tl.set(sp, { backgroundColor: num ? C.yel : C.red, color: num ? C.ink : "#fff", textShadow: "none" }, w.t0);
+          tl.set(sp, { backgroundColor: num ? C.yel : C.red, color: num ? C.onYel : "#fff", textShadow: "none" }, w.t0);
           tl.fromTo(sp, { scale: 1.18 }, { scale: 1, duration: 0.18, ease: "back.out(2)", immediateRender: false }, w.t0);
           return;
         }

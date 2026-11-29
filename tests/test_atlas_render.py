@@ -41,7 +41,7 @@ def _snap(html_runtime: str | None, sp: dict, work: Path, assets: dict, times: l
         page = project / "index.html"
         html = page.read_text(encoding="utf-8")
         today = "\n".join((atlas.ENGINE / "runtime" / f).read_text(encoding="utf-8")
-                          for f in ("atlas_lib.js", "atlas_blocks.js", "atlas.js"))
+                          for f in atlas.RUNTIME)
         assert today in html
         page.write_text(html.replace(today, html_runtime), encoding="utf-8")
     out = work / "snaps"

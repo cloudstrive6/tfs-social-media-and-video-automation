@@ -262,6 +262,17 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
 
     kind = item["kind"]
     vertical = size[1] > size[0]
+    # whole-video look (owner, 2026-11-30: "different styles/designs of the video as whole"): best topic fit, never
+    # the look of the piece before; kept through every fix round (look.json in the item folder)
+    from .media import looks
+    allowed = ((channel()["video"].get("looks") or {}).get("vertical" if vertical else "long_form")) or ["paper"]
+    topic_text = " ".join(str((item.get("data") or {}).get(k) or "") for k in ("title", "working_title", "angle", "topic"))
+    look = looks.cached(d, f"{topic_text} {item.get('topic', '')}", db.recent_looks(item["anchor_at"], item["id"]), allowed)
+    item.setdefault("data", {})["look"] = look
+    cur = db.get_item(item["id"])                    # saved now, so the next piece can avoid it
+    if cur and cur["data"].get("look") != look:
+        db.set_status(item["id"], cur["status"], cur.get("error") or "", look=look)
+    every = looks.look(look).broll_every if vertical else None       # full-screen photo at least this often (Shorts)
     work = d / "work"
     work.mkdir(parents=True, exist_ok=True)
     vcfg = channel()["tts"].get("voxcpm", {})              # local GPU first, Modal after this deadline
@@ -296,7 +307,8 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     # re-planned, once, and merged into the plan.
     dry = atlas_plan.to_shots(plan, script.scenes, clips, starts, total, kind,
                               lambda q, w, a, b: {"kind": "photo", "src": "dry.jpg", "credit": ""}, None, hook=hook)
-    probs = atlas_plan.plan_problems(dry, atlas_plan.caption_words(clips, starts), starts, script.scenes)
+    probs = atlas_plan.plan_problems(dry, atlas_plan.caption_words(clips, starts), starts, script.scenes,
+                                     total=total, photo_every=every)
     if probs and not fixes.get("plan_replanned"):
         log.warning("atlas %s: plan QC failed, re-planning scenes %s once: %s", item["id"], sorted(probs), probs)
         fixes["plan_replanned"] = {str(k): v for k, v in probs.items()}
@@ -315,6 +327,12 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     bad = _photo_check(item, d, script, shots, dict(picker.assets))
     if bad:                                          # a photo that does not show its label is never shown with it
         shots = atlas_plan.drop_photos(shots, bad, kind)
+    if vertical:                                     # close photo gaps with reviewed library photos (own labels)
+        def _library(s: dict) -> dict | None:
+            sc = script.scenes[atlas_plan._scene_of(s["t0"] + 0.01, starts)]
+            words = " ".join(str(s.get(k) or "") for k in ("name", "role", "word", "text"))
+            return picker.library_photo(f"{words} {sc.text}", s["t0"], s["t1"])
+        shots = atlas_plan.fill_photos(shots, total, _library, every)
     assets = {k: v for k, v in picker.assets.items() if k not in bad}
     if any(s.get("src") == "assets/hero.mp4" for s in shots):
         assets["assets/hero.mp4"] = ROOT / HERO_CLIP
@@ -327,11 +345,13 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     words = atlas_plan.mark_keys(atlas_plan.caption_words(clips, starts), plan, script.scenes, starts, total, shots)
     (d / "atlas_qc.json").write_text(json.dumps({
         "families": atlas_plan.family_runs(shots), "variety_problems": atlas_plan.variety_problems(shots),
-        "plan_problems": atlas_plan.plan_problems(shots, words, starts, script.scenes),
+        "plan_problems": atlas_plan.plan_problems(shots, words, starts, script.scenes, total=total, photo_every=every),
+        "look": look, "photo_gaps": atlas_plan.photo_gaps(shots, total, every or atlas_plan.PHOTO_EVERY),
+        "photo_share": atlas_plan.photo_share(shots, total),
         "photos_rejected": sorted(bad), "number_tags": tagged,
         "builds": [[s["k"], s["t0"], atlas_plan.builds(s)] for s in shots],
         "key_words": [w["w"] for w in words if w.get("key")]}, ensure_ascii=False, indent=1), encoding="utf-8")
-    sp = atlas.spec(item["id"].replace(".", "-"), size, shots, words, total)
+    sp = atlas.spec(item["id"].replace(".", "-"), size, shots, words, total, look=look, full_media=vertical)
     picture = work / "picture.mp4"
     atlas.render(sp, work, picture, assets)
     if kind == "long_form":                          # thumbnail art: the hero push (else the first photo) without captions

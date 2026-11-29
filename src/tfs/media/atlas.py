@@ -27,6 +27,7 @@ ENGINE = ROOT / "engine"
 GEO = ROOT / "assets" / "geo"
 TEXTURES = ROOT / "assets" / "textures"
 FONTS = ("Anton-Regular.ttf", "Montserrat-ExtraBold.ttf")
+RUNTIME = ("atlas_lib.js", "atlas_looks.js", "atlas_blocks.js", "atlas.js")   # load order
 GAP = 0.35                      # silence between narration lines, as in the pilot
 
 # ---------------------------------------------------------------- geometry (Natural Earth, public domain)
@@ -197,7 +198,7 @@ def frac_at(word_time: float, line_start: float, line_dur: float) -> float:
 
 # ---------------------------------------------------------------- spec, project, render
 def spec(comp_id: str, size: tuple[int, int], shots: list[dict], words: list[dict], duration: float,
-         safe: bool = True) -> dict:
+         safe: bool = True, look: str = "paper", full_media: bool = False) -> dict:
     """`safe` keeps vertical content between 6% and 86% of the width (clear of the platform buttons); the approved
     v5 Short was rendered before it, so its regression check passes safe=False."""
     w, h = size
@@ -205,13 +206,17 @@ def spec(comp_id: str, size: tuple[int, int], shots: list[dict], words: list[dic
     if any(s.get("k") == "globe" for s in shots):       # the world rings only travel with a globe shot
         g = dict(g, globe=globe_geo())
     return {"id": comp_id, "width": w, "height": h, "duration": round(duration, 3), "geo": g,
-            "shots": sorted(shots, key=lambda s: s["t0"]), "words": words, "safe": safe}
+            "shots": sorted(shots, key=lambda s: s["t0"]), "words": words, "safe": safe,
+            # whole-video look (media/looks.py) and full-screen photos for media shots; left out when default so
+            # an older spec (the approved v5 Short) builds the same page
+            **({"look": look} if look and look != "paper" else {}), **({"fullMedia": True} if full_media else {})}
 
 
-def _css() -> str:
+def _css(look: str = "paper") -> str:
+    from .looks import font_css
     return ("@font-face{font-family:Anton;src:url(Anton-Regular.ttf)}"
             "@font-face{font-family:Montserrat;font-weight:800;src:url(Montserrat-ExtraBold.ttf)}"
-            "html,body{margin:0;padding:0}#stage{position:relative;overflow:hidden}")
+            + font_css(look) + "html,body{margin:0;padding:0}#stage{position:relative;overflow:hidden}")
 
 
 def build_project(sp: dict, out_dir: Path, assets: dict[str, Path] | None = None) -> Path:
@@ -219,7 +224,8 @@ def build_project(sp: dict, out_dir: Path, assets: dict[str, Path] | None = None
     shots (for example "assets/L3-01.jpg") to a local file; each is copied next to the page."""
     out_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ENGINE / "node_modules" / "gsap" / "dist" / "gsap.min.js", out_dir / "gsap.min.js")
-    for f in FONTS:
+    from .looks import font_files
+    for f in (*FONTS, *font_files(sp.get("look", "paper"))):
         shutil.copy2(ROOT / "assets" / "fonts" / f, out_dir / f)
     shutil.copytree(TEXTURES, out_dir / "textures", dirs_exist_ok=True)
     for rel, src in (assets or {}).items():
@@ -235,9 +241,9 @@ def build_project(sp: dict, out_dir: Path, assets: dict[str, Path] | None = None
                       f'data-duration="{round(s["t1"] - s["t0"], 3)}" data-media-start="{s.get("mediaStart", 0)}" '
                       f'data-volume="0" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></video>')
     runtime = "\n".join((ENGINE / "runtime" / f).read_text(encoding="utf-8")
-                        for f in ("atlas_lib.js", "atlas_blocks.js", "atlas.js"))
+                        for f in RUNTIME)
     spec_json = json.dumps(sp, ensure_ascii=False).replace("</", "<\\/")
-    html = (f'<!doctype html><html><head><meta charset="utf-8"><style>{_css()}</style></head><body>'
+    html = (f'<!doctype html><html><head><meta charset="utf-8"><style>{_css(sp.get("look", "paper"))}</style></head><body>'
             f'<div id="stage" data-composition-id="{sp["id"]}" data-start="0" data-duration="{sp["duration"]}" '
             f'data-width="{sp["width"]}" data-height="{sp["height"]}" style="width:{sp["width"]}px;height:{sp["height"]}px">'
             f'{"".join(videos)}<script src="gsap.min.js"></script><script>\nwindow.SPEC = {spec_json};\n{runtime}\n'

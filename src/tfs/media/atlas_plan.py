@@ -766,11 +766,16 @@ def chart_scenes(shots: list[dict], starts: list[float], scenes: list) -> list[t
     return out
 
 
-def plan_problems(shots: list[dict], words: list[dict], starts: list[float], scenes: list) -> dict[int, list[str]]:
-    """Every planner QC problem by scene id: variety, chart consistency, numbers on screen, composition."""
+def plan_problems(shots: list[dict], words: list[dict], starts: list[float], scenes: list,
+                  total: float | None = None, photo_every: float | None = None) -> dict[int, list[str]]:
+    """Every planner QC problem by scene id: variety, chart consistency, numbers on screen, composition, and (Shorts,
+    with `photo_every`) a full-screen photo at least every `photo_every` seconds."""
     by: dict[int, list[str]] = {}
+    photos = (photo_scenes(shots, starts, scenes, total if total is not None else max(s["t1"] for s in shots),
+                           photo_every) if photo_every and shots else [])
     for sid, p in (variety_scenes(shots, starts, scenes) + chart_scenes(shots, starts, scenes)
-                   + number_problems(shots, words, starts, scenes) + composition_problems(shots, starts, scenes)):
+                   + number_problems(shots, words, starts, scenes) + composition_problems(shots, starts, scenes)
+                   + photos):
         by.setdefault(sid, []).append(p)
     return by
 
@@ -843,4 +848,89 @@ def drop_photos(shots: list[dict], bad: set[str], kind: str = "long_form") -> li
         m = {kk: v for kk, v in m.items() if v not in ("", None)}
         m["chips"] = [c for c in s.get("chips", []) if not PHOTO_WORDS.search(c.get("text", ""))]
         out.append(m)
+    return out
+
+
+# ---------------------------------------------------------------- full-screen photos (owner, 2026-11-30)
+# "Also use full vertical/full screen b-rolls as well often too." On a Short a full-screen photo is a `broll` shot,
+# or a `media` shot with a photo (rendered full-bleed on verticals, SPEC.fullMedia). The look sets how often
+# (media/looks.py broll_every: 10 s, the Documentary look 7 s).
+PHOTO_EVERY = 10.0
+
+
+def full_photo(s: dict) -> bool:
+    return bool(s.get("src")) and s.get("k") in ("broll", "media") and s.get("t1", 0) - s.get("t0", 0) > 0.01
+
+
+def photo_gaps(shots: list[dict], total: float, every: float = PHOTO_EVERY) -> list[tuple[float, float]]:
+    """Stretches longer than `every` seconds with no full-screen photo on screen: [(start, end)]. The video's own
+    start and end count as edges, so a Short must reach its first photo within `every` seconds."""
+    spans = sorted((s["t0"], s["t1"]) for s in shots if full_photo(s))
+    gaps, cur = [], 0.0
+    for a, b in spans:
+        if a - cur > every + 0.05:
+            gaps.append((round(cur, 3), round(a, 3)))
+        cur = max(cur, b)
+    if total - cur > every + 0.05:
+        gaps.append((round(cur, 3), round(total, 3)))
+    return gaps
+
+
+def photo_share(shots: list[dict], total: float) -> float:
+    """Fraction of the runtime with a full-screen photo on screen."""
+    return round(sum(s["t1"] - s["t0"] for s in shots if full_photo(s)) / max(total, 1e-6), 3)
+
+
+def photo_scenes(shots: list[dict], starts: list[float], scenes: list, total: float,
+                 every: float = PHOTO_EVERY) -> list[tuple[int, str]]:
+    """Plan QC: the scene holding the middle of each gap is asked for a full-screen photo."""
+    return [(scenes[_scene_of((a + b) / 2, starts)].id,
+             f"no full-screen photo from {a:.1f} to {b:.1f} s (more than {every:.0f} s): give this scene a `broll` "
+             f"of a place or object it names (a road, a river, a building, a market), on that word")
+            for a, b in photo_gaps(shots, total, every)]
+
+
+FILLABLE = ("map", "media")
+
+
+def fill_photos(shots: list[dict], total: float, find: Callable[[dict], dict | None],
+                every: float = PHOTO_EVERY) -> list[dict]:
+    """Close the gaps between full-screen photos with reviewed library photos (media/broll_library.py). In each gap,
+    a pictogram media card (no photo) or a plain map hold (no label, not the opener) nearest the gap's middle is
+    swapped for a full-screen photo; `find(shot)` returns broll fields with the photo's own `label` or None. The
+    label replaces the shot's words: a library photo never carries a claim it does not show."""
+    out = [dict(s) for s in shots]
+    tried: set[int] = set()
+    for _ in range(12):
+        gaps = photo_gaps(out, total, every)
+        open_gap = None
+        cands: list[int] = []
+        for a, b in gaps:
+            cands = [i for i, s in enumerate(out) if i not in tried and s["k"] in FILLABLE and not s.get("src")
+                     and not s.get("instant") and not s.get("hook") and s["t1"] - s["t0"] >= MIN_SHOT
+                     and s["t0"] < b and s["t1"] > a
+                     and (s["k"] == "media" or not (s.get("label") or s.get("view") or s.get("fill")))]
+            if cands:
+                open_gap = (a, b)
+                break
+        if open_gap is None:
+            break
+        mid = sum(open_gap) / 2
+        i = min(cands, key=lambda j: (out[j]["k"] != "media", abs((out[j]["t0"] + out[j]["t1"]) / 2 - mid)))
+        tried.add(i)
+        got = find(out[i])
+        if not got:
+            continue
+        s = out[i]
+        keep = {k: v for k, v in s.items() if k in ("t0", "t1", "stamp", "keyAt", "tags")}
+        label = got.get("label", "")
+        if s["k"] == "media":              # the side rows and chips are narration points: they stay
+            new = {"k": "media", **keep, "name": label, "rows": s.get("rows", []), "chips": s.get("chips", [])}
+            new = {k: v for k, v in new.items() if v not in ([], "", None)}
+        else:
+            new = {"k": "broll", **keep, "word": label}
+        new.update({k: v for k, v in got.items() if k in ("kind", "src", "credit", "focusPos", "library")})
+        if new["k"] == "broll" and got.get("focusPos"):
+            new["focus"] = got["focusPos"]
+        out[i] = new
     return out

@@ -137,6 +137,15 @@ def recent_titles(days: int = 30) -> list[str]:
     return [json.loads(r["data"]).get("working_title", "") for r in rows]
 
 
+def recent_looks(anchor_at: str, item_id: str = "", n: int = 6) -> list[str]:
+    """Looks of the pieces posted before `anchor_at`, newest first (media/looks.py never repeats the newest). A
+    piece rendered before looks existed counts as "paper"."""
+    with conn() as c:
+        rows = c.execute("SELECT data FROM items WHERE anchor_at < ? AND id != ? AND status NOT IN ('skipped','failed') "
+                         "ORDER BY anchor_at DESC LIMIT ?", (anchor_at, item_id, n)).fetchall()
+    return [json.loads(r["data"]).get("look") or "paper" for r in rows]
+
+
 def count_before(kind: str, item_id: str) -> int:
     with conn() as c:
         return c.execute("SELECT COUNT(*) n FROM items WHERE kind=? AND id<? AND status NOT IN ('skipped','failed')",

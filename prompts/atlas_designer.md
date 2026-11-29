@@ -142,6 +142,12 @@ introduces it.
 - Build, don't cut: a shot that stays up gains a new element every 1.5 to 3 seconds on spoken words (rows,
   bars, chips, a stamp, a callout) instead of changing layout. No chart stays static for more than about 3 s.
 - Variety: never the same kind three times in a row; at least one real photo every 20 seconds in a
-  long-form and every 12 seconds in a Short; one map move per scene at most.
+  long-form; one map move per scene at most.
+- Full-screen photos on Shorts (the owner, 2026-11-30: "use full vertical/full screen b-rolls as well often too"):
+  on a Short every `broll`, and every `media` card that finds a photo, fills the whole phone screen. Plan one at
+  least every 10 seconds, on the word that names a place or a thing (a road, a river, a market, a building, a
+  port, a field). Ask Commons for something that exists in many photos ("EDSA traffic", "rice field Nueva Ecija",
+  "flooded street Manila") rather than one office's door; the engine checks the gaps and, where a search fails,
+  fills them from a reviewed photo library that is always shown with its own honest label.
 - Verticals (Shorts): shorter text (cards `small` at most 45 characters), and the top 15 percent of the
   frame belongs to the channel handle.

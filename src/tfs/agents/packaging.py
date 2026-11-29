@@ -92,7 +92,8 @@ def atlas_plan(item: dict, script: Script, dossier: str, vertical: bool, notes: 
     anchored on the word it shows."""
     from ..models import AtlasPlan
 
-    fmt = ("Format: 9:16 Short (35 to 58 s). Keep text short; at least one real photo every 12 s."
+    fmt = ("Format: 9:16 Short (35 to 58 s). Keep text short; a full-screen photo (broll, or media with a photo) "
+           "at least every 10 s."
            if vertical else "Format: 16:9 long-form. At least one real photo every 20 s; one hero shot at most.")
     plan = llm.structured(
         "atlas_designer",
