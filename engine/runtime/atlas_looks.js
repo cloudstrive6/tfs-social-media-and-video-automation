@@ -12,7 +12,7 @@
  *   grain, grainOpacity       the film grain colour matrix and strength
  * "paper" returns {} so the approved Atlas look renders exactly as before. Deterministic: no clocks, no randomness.
  *
- * Looks, from the visual team's style atlas (Z:/Bryce-Brain/skills/global/visual-team/references/style-atlas.md),
+ * Looks, from the visual team's style atlas (its style-atlas.md),
  * built flat in HTML so they render on CPU in the cloud:
  *   case       "Case File": cork pin wall (atlas 21), pinned index cards, typewriter text: audits, cases, accountability
  *   blueprint  "Blueprint" (atlas 05): drafting blue, grid, white line cards, dimension ticks: budgets, roads, how it works
