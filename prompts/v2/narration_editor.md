@@ -40,6 +40,9 @@ with ONLY these changes, scene by scene:
 11. "iyon" (that) becomes "yon" (owner, 2026-11-27: "yon sounds more natural"); "puwede" becomes "pwede". A date
    the law gives as a weekday in a month becomes Tagalog: "second Monday ng May" becomes "ikalawang Lunes ng
    Mayo", "fourth Monday of July" becomes "ikaapat na Lunes ng Hulyo".
+12. Every amount stays worth exactly what the script says, at both ends of a range ("₱42.3 billion hanggang ₱118.5
+   billion" stays). The scale is a fact, already checked: never drop, change or add a million, billion or trillion.
+   Only its spelling may change (rules 1 and 7, and "₱42.3B" or "₱42.3-billion" becomes "₱42.3 billion").
 
 Never change meaning, facts, names, order or tone. Never add sentences. No em-dashes or en-dashes. Return
 every scene, with the same ids, speakers, chapters and visuals.

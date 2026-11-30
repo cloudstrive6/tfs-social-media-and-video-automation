@@ -104,6 +104,9 @@ The reasons and sources are in the channel's Taglish guide (owner, 2026-11-25).
   Hedge words are facts and must match the dossier: "hanggang" is "up to" (a ceiling), "aabot sa" is "reaching",
   "mahigit" is "more than", "halos" is "almost"; an estimate keeps "posibleng" or "ayon sa estimate ng..." ("hanggang
   ₱118.5 billion ang posibleng nawala", never "aabot sa ₱118.5 billion ang nawala" when the source says "up to").
+  Each amount in a range carries its own scale word, exactly as the dossier gives it: "₱42.3 billion hanggang
+  ₱118.5 billion", never "₱42.3 hanggang ₱118.5 billion" (the narrator says "forty-two point three pesos").
+  An amount written in full needs none ("₱500,000 hanggang ₱1 million").
 - **Verb aspect follows meaning.** A question about what will happen uses the contemplated aspect ("Babayaran
   mo ba yon?", "Ikaw ba ang magbabayad?"); after kailangan, dapat, pwede or gusto the root form is right
   ("Kailangan mo bang bayaran?"). Never the command form as a question. Done: "binayaran"; ongoing: "binabayaran".

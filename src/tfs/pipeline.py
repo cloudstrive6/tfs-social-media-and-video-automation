@@ -14,6 +14,7 @@ from typing import Callable, TypeVar
 from pydantic import BaseModel
 
 from . import db, notify, qa, slots
+from .amounts import amount_changes, range_problems
 from .agents import editor, packaging, trend_scout, writers
 from .config import channel, data_dir, env, item_dir, media, now, paused_kinds, schedule
 from .llm import UsageLimitError
@@ -142,10 +143,32 @@ def _fixes(d: Path) -> dict:
 
 
 def _voiced(script: Script, d: Path) -> list[Scene]:
-    """Scenes as the narrator reads them (the Proofreader may respell a line so numbers/names come out right)."""
+    """Scenes as the narrator reads them (the Proofreader or the owner may respell a line so numbers/names come out
+    right). Nothing is filtered here: an owner's correction (`tfs names`) may change an amount on purpose."""
     respell = _fixes(d)["audio"]
     return [sc.model_copy(update={"text": respell[str(sc.id)]}) if respell.get(str(sc.id)) else sc
             for sc in script.scenes]
+
+
+def _safe_respellings(d: Path, respell: dict[str, str]) -> dict[str, str]:
+    """The Proofreader's new texts that keep every amount of the line as it is voiced now (it has no dossier). A
+    refused one is dropped, so an earlier respelling stays and the scene is only re-voiced."""
+    f = d / "narration.json"
+    if not f.exists():
+        return {k: v for k, v in respell.items() if v}
+    try:
+        lines = {str(s.id): s.text for s in _voiced(Script.model_validate_json(f.read_text(encoding="utf-8")), d)}
+    except ValueError:                                 # unreadable script: use no new respelling, only re-voice
+        log.exception("%s: respellings not checked, so not used", d.name)
+        return {}
+    out = {}
+    for k, text in respell.items():
+        changed = amount_changes([lines[k]], [text]) if text and k in lines else []
+        if changed:
+            log.warning("scene %s: respelling not used, it changes an amount (%s)", k, "; ".join(changed))
+        elif text:
+            out[k] = text
+    return out
 
 
 def _voiced_script(script: Script, d: Path) -> Script:
@@ -411,7 +434,7 @@ def _save_fixes(d: Path, report: ReviewReport) -> list[str]:
         else:
             fixes["images"][key] = prompt
             regenerate.append(key)
-    fixes["audio"].update({k: v for k, v in report.redo_audio.items() if v})
+    fixes["audio"].update(_safe_respellings(d, report.redo_audio))
     (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
     return regenerate
 
@@ -732,20 +755,38 @@ def _check_names(item: dict, d: Path) -> None:
     item.setdefault("data", {})["names_flagged"] = flagged
 
 
+def _amounts_to_check(item: dict) -> list[str]:
+    """Money ranges voiced with a scale word only at the end, for the Ready message. Never blocks."""
+    try:
+        d = item_dir(item["id"])
+        f = d / "narration.json"
+        if not f.exists():
+            return []
+        script = Script.model_validate_json(f.read_text(encoding="utf-8"))
+        return [f"scene {s.id} {p.rsplit(': ', 1)[0]}" for s in _voiced(script, d) for p in range_problems(s.text)]
+    except Exception:                                  # a checking problem never stops the message
+        log.exception("amount check failed for %s", item["id"])
+        return []
+
+
 def _notify_ready(item: dict) -> None:
     """Telegram: the finished post itself (thumbnail / video / slides) + where and when it goes out."""
     data = item["data"]
     when = "\n".join(f"• {PLATFORM_LABEL.get(p, p)} — {datetime.fromisoformat(t).strftime('%a %d %b, %H:%M')} PHT"
                      for p, t in sorted(data["platforms"].items(), key=lambda kv: kv[1]))
     caption = f"✅ Ready: {data.get('title') or data.get('working_title')}\n{item['kind'].replace('_', ' ')}\n{when}"
-    if data.get("qa"):
-        caption += f"\n🔎 Review: {data['qa']['summary']}"
-        notes = [w for w in data["qa"].get("warnings", []) if w.startswith("voice")][:3]
-        if notes:
-            caption += "\n⚠️ Notes:\n• " + "\n• ".join(n[:160] for n in notes)
-            caption += f"\nTo pull this post: GitHub → Actions → hold → item {item['id']}"
+    amounts = _amounts_to_check(item)                  # these come first: Telegram cuts captions at 1,024 characters
+    notes = [w for w in (data.get("qa") or {}).get("warnings", []) if w.startswith("voice")][:3]
+    if amounts:
+        caption += "\n💰 Amounts missing a scale word, check: " + "; ".join(amounts)[:200]
+    if amounts or notes:
+        caption += f"\nTo pull this post: GitHub → Actions → hold → item {item['id']}"
     if data.get("names_flagged"):
         caption += "\n👂 Names read differently, listen: " + "; ".join(data["names_flagged"])[:300]
+    if data.get("qa"):
+        caption += f"\n🔎 Review: {data['qa']['summary'][:300]}"
+        if notes:
+            caption += "\n⚠️ Notes:\n• " + "\n• ".join(n[:160] for n in notes)
     if item["kind"] == "carousel":
         notify.send_photos([media(p) for p in data.get("slides", [])], caption)
     elif item["kind"] == "vertical":

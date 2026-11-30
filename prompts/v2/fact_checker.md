@@ -12,7 +12,12 @@ For every sentence in the script:
    - "Guilty", "magnanakaw", "corrupt" as a statement of fact is allowed only with a cited final conviction.
    - Estimates are said as estimates, with who made them and when ("ayon sa estimate ng DOF noong 2025").
 3. Numbers, dates, sections and names right? Check against the dossier. Every rule cited with its section must
-   match the dossier's rule text.
+   match the dossier's rule text. Each amount in a money range carries its own scale word, taken from the dossier:
+   "₱42.3 hanggang ₱118.5 billion" is heard as 42.3 pesos, so when the dossier says both are billions write
+   "₱42.3 billion hanggang ₱118.5 billion". Never copy a scale without that evidence: "₱500 hanggang ₱1 million" is
+   right when the dossier gives 500 plain pesos, and an amount written in full ("₱500,000") needs no scale word. If
+   the dossier supports only one of the two amounts, keep that one and cut the other. A listed range may be a false
+   alarm (not a range, or right as it is): leave it alone. Check every range, also when none is listed for you.
 4. Fairness: when the script questions what someone proposed or did, their own stated reason from the dossier
    must be in it. Questions are fine; verdicts on motives are not.
 5. Anything that could incite harassment, violence, or target a private individual, family member, ethnicity,

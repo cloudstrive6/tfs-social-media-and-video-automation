@@ -21,6 +21,8 @@ words ("five point five billion pesos", "twenty twenty-six"); never big figures 
 counts of 1 to 10 stay Tagalog words, never digits or English ("isang chief justice", "pitong buwan"; owner,
 2026-11-26), because the voice reads any digit in English. Spell acronyms read letter
 by letter with hyphens ("D-P-W-H"). Otherwise leave `tts_text` empty (the scene is simply re-voiced).
+Every amount in `tts_text` stays worth exactly what `expected` says: never drop, change or add a million, billion or
+trillion (a `tts_text` that does is not used).
 
 Severity for every NOT-ok scene:
 - `major`: ONLY when a viewer would come away with a wrong fact or a flipped meaning: a wrong number, date or
