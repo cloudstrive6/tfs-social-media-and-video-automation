@@ -92,14 +92,14 @@ class Picker:
         log.info("no licensed photo for %r; the planner uses a type card", query)
         return None
 
-    def library_photo(self, text: str, t0: float, t1: float) -> dict | None:
+    def library_photo(self, text: str, t0: float, t1: float, generic: bool = True) -> dict | None:
         """A reviewed library photo whose subject phrases match `text` (media/broll_library.py), each used once per
         video, logged like any photo. Returns broll fields with `label`, the photo's own honest caption, which the
         caller shows instead of the narration's word."""
         if self.library is None:
             from .broll_library import Library
             self.library = Library.load()
-        e = self.library.match(text, self.used_library, generic=self.generic_used < GENERIC_MAX)
+        e = self.library.match(text, self.used_library, generic=generic and self.generic_used < GENERIC_MAX)
         if e is None:
             return None
         if e.generic and not any(_t in text.lower() for _t in e.tags):

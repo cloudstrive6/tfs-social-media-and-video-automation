@@ -331,7 +331,8 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
         def _library(s: dict) -> dict | None:
             sc = script.scenes[atlas_plan._scene_of(s["t0"] + 0.01, starts)]
             words = " ".join(str(s.get(k) or "") for k in ("name", "role", "word", "text"))
-            return picker.library_photo(f"{words} {sc.text}", s["t0"], s["t1"])
+            # a generic establishing shot only stands in for a plain map hold, never for a card about one thing
+            return picker.library_photo(f"{words} {sc.text}", s["t0"], s["t1"], generic=s["k"] == "map")
         shots = atlas_plan.fill_photos(shots, total, _library, every)
     assets = {k: v for k, v in picker.assets.items() if k not in bad}
     if any(s.get("src") == "assets/hero.mp4" for s in shots):

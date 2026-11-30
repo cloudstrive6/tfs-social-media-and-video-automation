@@ -25,7 +25,7 @@
     stampBg: "rgba(248,242,228,.94)", chipBg: "rgba(248,242,228,.95)", land: "#E2D3B3", worldLine: "#C3AE86",
     landLine: "#9C8763", grid: "#C9B691", grat: "#B9A47C", sea0: "#F6EFDF", sea1: "#DCCCAA", empty: "#D6C9AA",
     xTint: "#F7D9DD", warnTint: "#FBEFC8", titleBg: "#1B2430", titleFg: "#fff" }, LK.C || {});
-  const F = Object.assign({ disp: "Anton", sans: "Montserrat", serif: "Georgia,serif", ui: "'Segoe UI',sans-serif", cap: "Montserrat", k: 1 }, LK.F || {});   // k: headline size factor
+  const F = Object.assign({ disp: "Anton", sans: "Montserrat", serif: "Georgia,serif", ui: "'Segoe UI',sans-serif", cap: "Montserrat", k: 1, sk: 1 }, LK.F || {});   // sk: law-text size factor   // k: headline size factor
   const stage = document.getElementById("stage");
   const tl = gsap.timeline({ paused: true });
   const esc = (t) => String(t ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
@@ -41,7 +41,8 @@
   // ------------------------------------------------------------------ base: paper, grain, persistent atlas map
   stage.style.background = C.paper;
   if (SAFE) el("style", "",                         // detail inspection, 2026-11-30: no single word left alone on a line,
-    ".ct,.sl,.ltn,.ltr,.bdg,.bx div,.cd div,.dc div,.dp div,.ti div{text-wrap:pretty}.dp{box-sizing:border-box}");   // law page in the safe width
+    ".ct,.sl,.bx div,.cd div,.dc div,.dp div,.ti div{text-wrap:pretty}.dp{box-sizing:border-box}" +
+    ".bdg,.ltn,.ltr,.pnl div,.lt div,.ml{text-wrap:balance}");          // short labels, dates and source lines balance   // law page in the safe width
   if (LK.css) el("style", "", LK.css);              // the look's card, b-roll and caption treatment (class selectors)
   if (LK.bg) LK.bg(el);                             // the look's own backdrop layers
   else {
@@ -177,7 +178,7 @@
         `<div style="text-align:center;margin:${px(12)} 0 ${px(26)}"><span style="position:relative;display:inline-block;font:800 ${px(30)} ${F.sans};color:${C.red};letter-spacing:3px;padding:${px(6)} ${px(18)}">${esc(s.sec)}` +
         `<svg class="ring" viewBox="0 0 100 40" preserveAspectRatio="none" style="position:absolute;left:-6%;top:-30%;width:112%;height:160%;overflow:visible">` +
         `<path d="M 8 22 C 6 6, 70 2, 92 12 C 102 20, 88 36, 50 37 C 18 38, 2 30, 10 14" fill="none" stroke="${C.red}" stroke-width="${px(3.5)}" stroke-linecap="round" vector-effect="non-scaling-stroke" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg></span></div>` +
-        `<div style="font:400 ${px(V ? (vlong ? 25 : long ? 30 : 36) : (long ? 25 : 32))}/1.5 ${F.serif};color:${C.docText}">${body}</div>${badge(s.src)}</div>`;
+        `<div class="db" style="font:400 ${px((V ? (vlong ? 25 : long ? 30 : 36) : (long ? 25 : 32)) * F.sk)}/1.5 ${F.serif};color:${C.docText}">${body}</div>${badge(s.src)}</div>`;
       n.querySelectorAll(".hl").forEach((h) => h.setAttribute("style", `background-image:linear-gradient(${C.yel},${C.yel});background-repeat:no-repeat;background-position:0 70%;background-size:0% 70%;padding:0 ${px(3)}`));
       inOut(n, s, { y: 60 * U, rotation: -4 });
       tl.to(n.querySelector(".ring path"), { attr: { "stroke-dashoffset": 0 }, duration: 0.6, ease: "power1.inOut" }, s.t0 + 0.35);   // hand-drawn circle
@@ -329,7 +330,9 @@
     stage.appendChild(wm);
   }
   for (let t = 0, k = 0; t < S.duration; t += 6, k++) {
-    tl.to(cam, { scale: k % 2 ? 1.0 : 1.035, x: (k % 2 ? 1 : -1) * 6 * U, duration: Math.min(6, S.duration - t), ease: "sine.inOut" }, t);
+    // safe verticals keep 2% overscan: at scale 1.0 the 6 px drift uncovered a bright sliver at the edge (detail
+    // inspection, 2026-11-30); the approved v5 Short keeps its own camera
+    tl.to(cam, { scale: k % 2 ? (SAFE ? 1.02 : 1.0) : 1.035, x: (k % 2 ? 1 : -1) * 6 * U, duration: Math.min(6, S.duration - t), ease: "sine.inOut" }, t);
   }
   if (X && X.ticks()) {                            // per-frame drawing (globe, count-ups) as a pure function of time, driven
     const clock = { v: 0, t(x) { if (x === undefined) return this.v; this.v = x; X.tick(x); } };   // by a setter tween:

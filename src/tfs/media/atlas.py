@@ -205,8 +205,13 @@ def spec(comp_id: str, size: tuple[int, int], shots: list[dict], words: list[dic
     g = geo(round(w / h, 4))
     if any(s.get("k") == "globe" for s in shots):       # the world rings only travel with a globe shot
         g = dict(g, globe=globe_geo())
+    shots = sorted(shots, key=lambda s: s["t0"])
+    if safe and shots:                   # the closing card holds to the last frame (2026-11-30 detail inspection: its exit
+        last = max(s["t1"] for s in shots)    # fade let the opening map show in the final 0.3 s)
+        shots = [dict(s, t1=round(s["t1"] + 1.0, 3)) if s["t1"] >= last - 0.01 and s["t1"] - s["t0"] > 0.01 else s
+                 for s in shots]
     return {"id": comp_id, "width": w, "height": h, "duration": round(duration, 3), "geo": g,
-            "shots": sorted(shots, key=lambda s: s["t0"]), "words": words, "safe": safe,
+            "shots": shots, "words": words, "safe": safe,
             # whole-video look (media/looks.py) and full-screen photos for media shots; left out when default so
             # an older spec (the approved v5 Short) builds the same page
             **({"look": look} if look and look != "paper" else {}), **({"fullMedia": True} if full_media else {})}
