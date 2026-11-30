@@ -183,11 +183,42 @@ def listen_points(script_text: str) -> list[str]:
 
 _LAYER: list | None = None
 
+# Law numbers are cited in pairs, like years (Bryce, 2026-11-30: Republic Act 7160 is "seventy one sixty", not
+# "seven thousand one hundred sixty"): "9184" ninety-one eighty-four, "1177" eleven seventy-seven, "9003" ninety
+# oh three, "386" three eighty-six, "11032" eleven oh thirty-two. Captions keep the digits.
+_LAW = re.compile(r"\b(Republic\s+Act|R\.?A\.?|R-A|Presidential\s+Decree|P\.?D\.?|P-D|Executive\s+Order|E\.?O\.?|"
+                  r"E-O|Batas\s+Pambansa|B\.?P\.?|B-P|Commonwealth\s+Act|C-A|Act\s+No\.?|House\s+Bill|H\.?B\.?|"
+                  r"H-B|Senate\s+Bill|S\.?B\.?|S-B|Administrative\s+Order|A-O)(\s+(?:No\.?|Number|Blg\.?|Bilang))?"
+                  r"(\s+)(\d{3,5})(?!\d|[.,]\d)")
+
+
+def _three(s: str) -> str:
+    """'386' three eighty-six, '032' oh thirty-two, '900' nine hundred, '105' one oh five."""
+    head = "oh" if s[0] == "0" else _ONES[int(s[0])]
+    rest = int(s[1:])
+    if rest == 0:
+        return f"{head} hundred" if s[0] != "0" else "oh oh"
+    return f"{head} oh {_ONES[rest]}" if rest < 10 else f"{head} {cardinal(rest)}"
+
+
+def law_number(s: str) -> str:
+    """A law or bill number read the way it is cited."""
+    if len(s) == 3:
+        return _three(s)
+    if len(s) == 4:
+        hi, lo = divmod(int(s), 100)
+        if lo == 0:
+            return f"{cardinal(hi)} hundred"
+        return f"{cardinal(hi)} oh {_ONES[lo]}" if lo < 10 else f"{cardinal(hi)} {cardinal(lo)}"
+    return f"{cardinal(int(s[:2]))} {_three(s[2:])}"
+
 
 def spoken(text: str) -> str:
-    """The project's spoken-layer respellings, then digits to words the way the narrator should say them."""
+    """The project's spoken-layer respellings, law numbers read in pairs, then digits to words the way the narrator
+    should say them."""
     for pat, say in spoken_layer():
         text = pat.sub(say, text)
+    text = _LAW.sub(lambda m: f"{m.group(1)}{m.group(2) or ''}{m.group(3)}{law_number(m.group(4))}", text)
     return _NUM.sub(_say, text)
 
 

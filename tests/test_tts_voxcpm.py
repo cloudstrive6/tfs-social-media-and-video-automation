@@ -321,3 +321,25 @@ def test_rule_never_met_keeps_the_best_take_flagged(tmp_path, monkeypatch):
     vx.synthesize_scenes(["Nagbukas ang SM Nuvali"], tmp_path, takes=1)
     meta = json.loads((tmp_path / "000.json").read_text(encoding="utf-8"))
     assert meta["below_threshold"] and "Isem" in meta["heard_rule"]
+
+
+def test_law_numbers_are_read_in_pairs():
+    """Bryce, 2026-11-30: Republic Act 7160 is cited "seventy one sixty", not "seven thousand one hundred sixty"."""
+    from tfs.media.tts_voxcpm import letter_match, spoken
+    assert spoken("Ayon sa Republic Act 7160, ang Local Government Code") == \
+        "Ayon sa Republic Act seventy-one sixty, ang Local Government Code"
+    assert spoken("RA 9184") == "RA ninety-one eighty-four"
+    assert spoken("R-A 7160") == "R-A seventy-one sixty"                 # narration editor hyphenates acronyms
+    assert spoken("Presidential Decree No. 1177") == "Presidential Decree No. eleven seventy-seven"
+    assert spoken("R.A. 9003.") == "R.A. ninety oh three."
+    assert spoken("Batas Pambansa Blg. 881") == "Batas Pambansa Blg. eight eighty-one"
+    assert spoken("Republic Act No. 11032") == "Republic Act No. eleven oh thirty-two"
+    assert spoken("EO 1700") == "EO seventeen hundred"
+    # everything else keeps its reading
+    assert spoken("₱7,160 ang bayad") == "seven thousand one hundred sixty pesos ang bayad"
+    assert spoken("7160 na pamilya") == "seven thousand one hundred sixty na pamilya"
+    assert spoken("Republic Act 7160 noong 1991") == "Republic Act seventy-one sixty noong nineteen ninety-one"
+    assert spoken("Section 7 ng Article 11") == "Section seven ng Article eleven"
+    # Whisper writes the heard pairs back as digits after the same prefix, so the letter match holds
+    assert letter_match("Ayon sa Republic Act 7160", "Ayon sa Republic Act 7160") == 1.0
+    assert letter_match("Ayon sa Republic Act 7160", "Ayon sa Republic Act seventy one sixty") > 0.97
