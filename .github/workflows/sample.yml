@@ -12,6 +12,11 @@ on:
         description: optional topic (blank = today's top trend)
         required: false
         default: ""
+      look:
+        description: optional look to try (blank = picked from the topic)
+        type: choice
+        options: ["", paper, case, blueprint, night, film]
+        default: ""
       encrypt_to:
         description: optional base64 PEM public key to attach the result encrypted
         required: false
@@ -24,5 +29,6 @@ jobs:
       needs_claude: true
       needs_media: true
       topic: ${{ inputs.topic }}
+      look: ${{ inputs.look }}
       encrypt_to: ${{ inputs.encrypt_to }}
     secrets: inherit

@@ -179,3 +179,44 @@ def test_the_designer_is_told_the_look_and_its_grammar():
     assert "photo-led" in _look_brief("film")
     assert _look_brief("") == ""
     assert all(lk.grammar for lk in looks.LOOKS.values())
+
+
+def test_a_paused_kind_still_makes_samples_but_nothing_else(tmp_path, monkeypatch):
+    from tfs import pipeline
+    made = []
+    items = {"2026-12-02-vert0": {}, "sample-vertical-1": {"sample": True}}
+    monkeypatch.setattr(pipeline.db, "get_item",
+                        lambda i: {"id": i, "kind": "vertical", "anchor_at": "2026-12-02T07:30:00+08:00", "data": items[i]})
+    monkeypatch.setattr(pipeline, "paused_kinds", lambda: {"vertical"})
+    monkeypatch.setattr(pipeline, "item_dir", lambda i: tmp_path)
+    monkeypatch.setattr(pipeline.writers, "research", lambda item: "dossier")
+    monkeypatch.setattr(pipeline, "_produce_video", lambda item, d, dossier: made.append(item["id"]))
+    assert pipeline.produce("2026-12-02-vert0") is False and made == []
+    assert pipeline.produce("sample-vertical-1") is True and made == ["sample-vertical-1"]
+
+
+def test_a_finished_sample_is_never_queued(monkeypatch):
+    from tfs import pipeline
+    queued, status = [], []
+    monkeypatch.setattr(pipeline.db, "queue_post", lambda *a, **k: queued.append(a))
+    monkeypatch.setattr(pipeline.db, "set_status", lambda i, s, *a, **k: status.append(s))
+    pipeline._schedule({"id": "sample-vertical-1", "kind": "vertical", "data": {"sample": True}}, video="x.mp4")
+    assert queued == [] and status == ["sample"]
+
+
+def test_the_picker_reports_how_many_library_photos_loaded(tmp_path, monkeypatch):
+    from tfs.media import broll_library, broll_pick
+    monkeypatch.setattr(broll_library.Library, "load", classmethod(lambda cls: cls([])))
+    assert broll_pick.Picker(tmp_path, "v").library_size() == 0
+    one = broll_library.Entry(id="a", label="A", tags=["a"], file="a.jpg")
+    assert broll_pick.Picker(tmp_path, "v", library=broll_library.Library([one])).library_size() == 1
+
+
+def test_the_sample_workflow_offers_exactly_the_real_looks():
+    import yaml
+    from tfs.config import ROOT
+    from tfs.media import looks
+    wf = ROOT / ".github" / "workflows"
+    on = yaml.safe_load((wf / "sample.yml").read_text(encoding="utf-8"))[True]      # YAML reads the key `on` as true
+    assert set(on["workflow_dispatch"]["inputs"]["look"]["options"]) == {"", *looks.LOOKS}
+    assert "TFS_SAMPLE_LOOK: ${{ inputs.look }}" in (wf / "_run.yml").read_text(encoding="utf-8")

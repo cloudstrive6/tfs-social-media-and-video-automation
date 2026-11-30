@@ -92,13 +92,23 @@ class Picker:
         log.info("no licensed photo for %r; the planner uses a type card", query)
         return None
 
+    def _load_library(self) -> None:
+        if self.library is None:
+            from .broll_library import Library
+            self.library = Library.load()
+
+    def library_size(self) -> int:
+        """How many reviewed photos are loaded; 0 means the library is missing (reported in atlas_qc.json)."""
+        self._load_library()
+        if not self.library.entries:
+            log.warning("%s: the b-roll library is empty or could not be loaded", self.video_id)
+        return len(self.library.entries)
+
     def library_photo(self, text: str, t0: float, t1: float, generic: bool = True) -> dict | None:
         """A reviewed library photo whose subject phrases match `text` (media/broll_library.py), each used once per
         video, logged like any photo. Returns broll fields with `label`, the photo's own honest caption, which the
         caller shows instead of the narration's word."""
-        if self.library is None:
-            from .broll_library import Library
-            self.library = Library.load()
+        self._load_library()
         e = self.library.match(text, self.used_library, generic=generic and self.generic_used < GENERIC_MAX)
         if e is None:
             return None

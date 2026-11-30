@@ -289,6 +289,11 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     # the look of the piece before; kept through every fix round (look.json in the item folder)
     from .media import looks
     allowed = ((channel()["video"].get("looks") or {}).get("vertical" if vertical else "long_form")) or ["paper"]
+    asked = env("TFS_SAMPLE_LOOK")
+    if asked and (item.get("data") or {}).get("sample"):         # a trial of one look; never a real piece
+        if asked not in looks.LOOKS:
+            raise ValueError(f"unknown sample look {asked!r}")
+        allowed = [asked]
     topic_text = " ".join(str((item.get("data") or {}).get(k) or "") for k in ("title", "working_title", "angle", "topic"))
     look = looks.cached(d, f"{topic_text} {item.get('topic', '')}", db.recent_looks(item["anchor_at"], item["id"]), allowed)
     item.setdefault("data", {})["look"] = look
@@ -371,7 +376,7 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
         "families": atlas_plan.family_runs(shots), "variety_problems": atlas_plan.variety_problems(shots),
         "plan_problems": atlas_plan.plan_problems(shots, words, starts, script.scenes, total=total, photo_every=every),
         "look": look, "photo_gaps": atlas_plan.photo_gaps(shots, total, every or atlas_plan.PHOTO_EVERY),
-        "photo_share": atlas_plan.photo_share(shots, total),
+        "photo_share": atlas_plan.photo_share(shots, total), "library_photos": picker.library_size(),
         "photos_rejected": sorted(bad), "number_tags": tagged,
         "builds": [[s["k"], s["t0"], atlas_plan.builds(s)] for s in shots],
         "key_words": [w["w"] for w in words if w.get("key")]}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -849,7 +854,8 @@ def _alert_once(key: str, text: str, hours: int = 6) -> None:
 def produce(item_id: str) -> bool:
     """Returns False when the item is waiting (local narration, paused kind), so the run moves on to the next one."""
     item = db.get_item(item_id)
-    if item["kind"] in paused_kinds():
+    # a sample is never posted (_schedule checks the same flag), so a new format can be tried while its kind is paused
+    if item["kind"] in paused_kinds() and not item["data"].get("sample"):
         log.info("%s: %s production is paused; left as it is", item_id, item["kind"])
         return False
     d = item_dir(item_id)

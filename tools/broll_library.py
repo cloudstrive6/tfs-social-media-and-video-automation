@@ -131,9 +131,46 @@ def build(out: Path) -> None:
     print(f"{len(manifest)} photos")
 
 
+def upload(out: Path) -> None:
+    """Upload graded/ to the state bucket (broll-library/), photos first and library.json last, then read every
+    file back and compare its SHA-256. Refuses to replace a different file that is already there."""
+    import hashlib
+
+    from botocore.exceptions import ClientError
+
+    from tfs import state
+    from tfs.media.broll_library import PREFIX
+
+    graded = out / "graded"
+    rows = json.loads((graded / "library.json").read_text(encoding="utf-8"))
+    names = [r["file"] for r in rows] + ["library.json"]
+    s3, bucket = state._s3(), state._bucket()
+
+    def remote(name: str) -> str | None:
+        try:
+            return hashlib.sha256(s3.get_object(Bucket=bucket, Key=PREFIX + name)["Body"].read()).hexdigest()
+        except ClientError as e:
+            if e.response["Error"]["Code"] in ("NoSuchKey", "404"):
+                return None
+            raise
+
+    want = {n: hashlib.sha256((graded / n).read_bytes()).hexdigest() for n in names}
+    have = {n: remote(n) for n in names}
+    clash = [n for n in names if have[n] not in (None, want[n])]
+    if clash:
+        raise SystemExit(f"different files are already there, nothing uploaded: {clash}")
+    new = [n for n in names if have[n] is None]
+    for n in new:
+        s3.upload_file(str(graded / n), bucket, PREFIX + n)
+    bad = [n for n in names if remote(n) != want[n]]
+    if bad:
+        raise SystemExit(f"read back wrong: {bad}")
+    print(f"{len(rows)} photos and library.json are in the bucket ({len(new)} files new); every SHA-256 matches")
+
+
 if __name__ == "__main__":
     cmd, where = sys.argv[1], Path(sys.argv[2])
     if cmd == "harvest2":
         harvest(where, topics=TOPICS2)
     else:
-        {"harvest": harvest, "build": build}[cmd](where)
+        {"harvest": harvest, "build": build, "upload": upload}[cmd](where)
