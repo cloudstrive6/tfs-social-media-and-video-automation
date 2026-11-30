@@ -45,7 +45,7 @@ window.TFS_BLOCKS = function (ctx) {
     const fs = Math.min((V ? 66 : 70) * U, ((SAFE ? 0.72 : 0.82) * W - 80 * U) / (Math.max(1, String(st.text).length) * 0.5));
     const n = el("div", "position:absolute;inset:0;pointer-events:none;opacity:0");
     // verticals: in the band between the panels (top 20 to 55%) and the captions (72%), so it never hides the number
-    const top = st.pos === "top" ? (V ? 23 : 15) : st.pos === "mid" ? (V ? 40 : 48) : (V ? (SAFE ? 67.5 : 67) : 15);   // verticals: below source boxes (about 60%), above the captions (72%)
+    const top = st.pos === "top" ? (V ? 23 : 15) : st.pos === "mid" ? (V ? 40 : 48) : (V ? (SAFE ? 66.6 : 67) : 15);   // verticals: below source boxes (about 60%), above the captions (72%)
     n.innerHTML = `<div style="position:absolute;left:${SAFE ? 46 : 50}%;top:${top}%;transform:translate(-50%,-50%) rotate(-6deg)">` +
       `<div class="stp" style="font:400 ${(fs * F.k).toFixed(0)}px/1 ${F.disp};letter-spacing:3px;color:${c};white-space:nowrap;` +
       `border:${px(7)} solid ${c};border-radius:${px(10)};padding:${px(8)} ${px(26)};background:${C.stampBg};` +
@@ -382,7 +382,7 @@ window.TFS_BLOCKS = function (ctx) {
     n.innerHTML = `<div style="position:absolute;left:5%;right:${SAFE ? 14 : 5}%;top:${V ? 24 : 22}%;text-align:center">${kicker(s.head)}` +
       `<div style="display:flex;gap:${px(26)};justify-content:center;flex-wrap:wrap">${cards}</div>${s.src ? `<div style="text-align:center">${badge(s.src)}</div>` : ""}</div>`;
     ctx.show(n, s);
-    tl.to(n, { opacity: 0, duration: 0.25 }, SAFE ? s.t1 + 0.3 : s.t1 - 0.25);
+    ctx.gone(n, s, 0.25, s.t1 - 0.25);
     const at = times(items, s, 0.2, 1.8);
     n.querySelectorAll(".dc").forEach((c, i) => tl.fromTo(c, { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.25, ease: "back.out(2)" }, at[i]));
   };
@@ -420,8 +420,8 @@ window.TFS_BLOCKS = function (ctx) {
       `background:rgba(8,10,16,.55);padding:${px(4)} ${px(10)}">${esc(s.credit.toUpperCase())}</div>` : "";
     n.innerHTML = `<div style="position:absolute;inset:0;background:#111"></div>${media}${LK.brollOver || ""}${shade}${credit}${chips}${lower}${list}`;
     if (s.vid) { const v = document.getElementById(s.vid); if (v) n.querySelector(".vslot").replaceWith(v); }
-    tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: 0.3 }, s.t0);
-    tl.to(n, { opacity: 0, duration: 0.35 }, SAFE ? s.t1 + 0.3 : Math.max(s.t0 + 0.4, s.t1 - 0.35));   // slower: no brightness flash into a light card
+    tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: 0.18 }, s.t0);
+    ctx.gone(n, s, 0.35, Math.max(s.t0 + 0.4, s.t1 - 0.35));   // a slow fade before a map: no brightness flash
     const img = n.querySelector(".mi");
     if (img) tl.fromTo(img, { scale: 1.06, xPercent: 1 }, { scale: 1.16, xPercent: -1, duration: s.t1 - s.t0, ease: "none" }, s.t0);   // overscan: no ungraded edge
     const lt = n.querySelector(".lt");
@@ -465,7 +465,7 @@ window.TFS_BLOCKS = function (ctx) {
     const card = n.querySelector(".mcard");
     tl.set(n, { opacity: 1 }, s.t0);
     tl.fromTo(card, { opacity: 0, x: -36 * U }, { opacity: 1, x: 0, duration: 0.4, ease: "power2.out" }, s.t0);
-    tl.to(n, { opacity: 0, duration: 0.25 }, SAFE ? s.t1 + 0.3 : Math.max(s.t0 + 0.5, s.t1 - 0.25));
+    ctx.gone(n, s, 0.25, Math.max(s.t0 + 0.5, s.t1 - 0.25));
     const img = n.querySelector(".mi");
     if (img) tl.fromTo(img, { scale: 1.0 }, { scale: 1.1, duration: s.t1 - s.t0, ease: "none" }, s.t0);   // slow push inside the frame
     const ic = n.querySelector(".ic");

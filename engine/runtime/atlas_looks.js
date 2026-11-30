@@ -22,10 +22,11 @@
 (function (root) {
   const LOOKS = {
     // paper: nothing changes for the approved v5 Short; safe verticals grade library photos toward the paper palette
-    paper: ({ SAFE }) => (SAFE ? { css: ".brl .bi,.brl .mi{filter:sepia(.22) saturate(.82) contrast(1.04)}" } : {}),
+    paper: ({ SAFE }) => (SAFE ? { css: ".brl .bi,.brl .mi{filter:sepia(.22) saturate(.82) contrast(1.04)}" +
+      "#atlas{-webkit-mask-image:linear-gradient(180deg,#000 52%,rgba(0,0,0,.3) 70%);mask-image:linear-gradient(180deg,#000 52%,rgba(0,0,0,.3) 70%)}" } : {}),
 
     case: ({ U, px }) => ({
-      C: { paper: "#5B3F26", ink: "#1E1A16", red: "#B3121F", teal: "#1F5F5B", yel: "#F2C230", muted: "#5E4A33",
+      C: { paper: "#5B3F26", ink: "#1E1A16", red: "#D9232F", teal: "#1F5F5B", yel: "#F2C230", muted: "#5E4A33",
            sheet: "#F5EFDF", white: "#FFFDF6", onInk: "#F5EFDF", onYel: "#1E1A16", docText: "#1E1A16",
            backdrop: "rgba(96,70,42,.86)", stampBg: "rgba(245,239,223,.92)", chipBg: "rgba(245,239,223,.94)",
            land: "#EADFC2", worldLine: "#B79E70", landLine: "#8E7550", grid: "rgba(255,236,200,.16)", grat: "#B79E70",
@@ -62,7 +63,7 @@
       brollOver: `<div style="position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 55%,rgba(20,10,0,.55))"></div>` +
         `<div style="position:absolute;inset:0;filter:url(#grain);opacity:.4"></div>`,
       enter(tl, node, s) {
-        tl.fromTo(node, { opacity: 0, y: -34 * U }, { opacity: 1, y: 0, x: 0, scale: 1, duration: 0.42, ease: "back.out(1.5)" }, s.t0);
+        tl.fromTo(node, { opacity: 0, y: -34 * U }, { opacity: 1, y: 0, x: 0, scale: 1, duration: 0.2, ease: "back.out(1.5)" }, s.t0);
       },
     }),
 
@@ -74,8 +75,8 @@
            grid: "rgba(234,243,255,.18)", grat: "rgba(234,243,255,.28)", sea0: "#1B5292", sea1: "#0E3A6C",
            empty: "rgba(234,243,255,.14)", xTint: "rgba(255,107,87,.2)", warnTint: "rgba(255,194,71,.18)",
            titleBg: "#0D3361", titleFg: "#EAF3FF" },
-      F: { disp: "Oswald,Anton", sans: "Inter,Montserrat", serif: "'Courier Prime',Inter,monospace", ui: "Inter",
-           mono: "'Courier Prime',Inter,monospace", cap: "Montserrat", k: 0.86, sk: 0.8 },
+      F: { disp: "Oswald,Anton", sans: "Inter,Montserrat", serif: "Inter,Montserrat", ui: "Inter",
+           mono: "'Courier Prime',Inter,monospace", cap: "Montserrat", k: 0.86, sk: 0.92 },
       bg(el) {
         const g = (a, w, step) => `linear-gradient(rgba(234,243,255,${a}) ${w}px,transparent ${w}px) 0 0/${step}px ${step}px,` +
           `linear-gradient(90deg,rgba(234,243,255,${a}) ${w}px,transparent ${w}px) 0 0/${step}px ${step}px`;
@@ -88,7 +89,7 @@
         // drafting cards: a thin white outline, no fill shadow, a dashed dimension frame around each panel
         `.pnl,.bx,.cd,.dc,.dp,.cr,.sl{border:${px(2)} solid rgba(234,243,255,.92)!important;border-radius:0!important;box-shadow:none!important}` +
         `.bx,.cd,.dc{position:relative}` +
-        `.pnl::after,.bx::after,.cd::after,.dc::after,.dp::after{content:"";position:absolute;inset:${px(-12)};border:${px(1)} dashed rgba(234,243,255,.45);pointer-events:none}` +
+        `.pnl::after,.bx::after,.cd::after,.dc::after,.dp::after{content:"";position:absolute;inset:${px(-8)};border:${px(1)} dashed rgba(234,243,255,.4);pointer-events:none}` +
         `.mf{border:${px(3)} solid rgba(234,243,255,.95)!important;border-radius:0!important;box-shadow:0 0 0 ${px(10)} rgba(13,51,97,.6),0 0 0 ${px(11)} rgba(234,243,255,.5)!important}` +
         `.tr{border-radius:0!important}.td{border-radius:0!important}` +
         `.ml{border-radius:0!important;box-shadow:none!important;border:${px(2)} solid #0D3361}` +
@@ -99,7 +100,7 @@
         `linear-gradient(90deg,rgba(234,243,255,.10) 1px,transparent 1px) 0 0/${Math.round(30 * U)}px ${Math.round(30 * U)}px"></div>`,
       enter(tl, node, s) {
         tl.fromTo(node, { opacity: 0, clipPath: "inset(0% 100% 0% 0%)" },
-          { opacity: 1, clipPath: "inset(0% 0% 0% 0%)", x: 0, y: 0, scale: 1, duration: 0.32, ease: "power2.out" }, s.t0);
+          { opacity: 1, clipPath: "inset(0% 0% 0% 0%)", x: 0, y: 0, scale: 1, duration: 0.2, ease: "power2.out" }, s.t0);
       },
     }),
 
@@ -135,7 +136,7 @@
       brollOver: `<div style="position:absolute;inset:0;background:#2A3F7A;mix-blend-mode:color;opacity:.38"></div>` +
         `<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(7,11,22,.45),rgba(7,11,22,0) 28%,rgba(7,11,22,0) 58%,rgba(7,11,22,.6))"></div>`,
       enter(tl, node, s) {
-        tl.fromTo(node, { opacity: 0, scale: 1.035 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.3, ease: "power3.out" }, s.t0);
+        tl.fromTo(node, { opacity: 0, scale: 1.035 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.15, ease: "power3.out" }, s.t0);
       },
     }),
 
@@ -165,7 +166,7 @@
         `<div style="position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 58%,rgba(0,0,0,.5))"></div>` +
         `<div style="position:absolute;inset:0;filter:url(#grain);opacity:.35"></div>`,
       enter(tl, node, s) {
-        tl.fromTo(node, { opacity: 0, scale: 1.015 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.55, ease: "power1.out" }, s.t0);
+        tl.fromTo(node, { opacity: 0, scale: 1.015 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.2, ease: "power1.out" }, s.t0);
       },
     }),
   };

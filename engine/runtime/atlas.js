@@ -86,16 +86,27 @@
     // the opening shot is fully on screen at 0.0 s: the first frame is the Short's thumbnail in the feed
     if (s.instant) tl.set(node, { opacity: 1, y: 0, x: 0, scale: 1 }, s.t0);
     else if (LK.enter) LK.enter(tl, node, s, from);   // the look's own entrance grammar
-    else tl.fromTo(node, Object.assign({ opacity: 0 }, from || { y: 30 * U }), { opacity: 1, y: 0, x: 0, scale: 1, duration: 0.35, ease: "power2.out" }, s.t0);
-    // safe verticals: the outgoing layer stays fully up under the incoming one and goes after it (2026-11-30 detail
-    // inspection: in a crossfade both were half see-through and the map flashed between them)
-    tl.to(node, { opacity: 0, duration: 0.25, ease: "power1.in" }, SAFE ? s.t1 + 0.3 : Math.max(s.t0 + 0.4, s.t1 - 0.25));
+    else tl.fromTo(node, Object.assign({ opacity: 0 }, from || { y: 30 * U }), { opacity: 1, y: 0, x: 0, scale: 1, duration: ENTER, ease: "power2.out" }, s.t0);
+    gone(node, s, 0.25, Math.max(s.t0 + 0.4, s.t1 - 0.25));
   }
   // a layer that builds its own parts: on safe verticals it fades in over 0.2 s instead of appearing at once (2026-11-30
   // review: the hard cut into the closing cards popped); the approved v5 Short keeps its instant set
-  const show = (n, s) => { if (SAFE && !s.instant) tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: 0.2 }, s.t0); else tl.set(n, { opacity: 1 }, s.t0); };
+  // hand-over on safe verticals (2026-11-30 detail inspection, rounds 3 and 4): a dissolve left two cards' text on
+  // screen at once, and a photo dissolving into the map let the map label land on the photo. The incoming layer now
+  // enters fast and the outgoing one drops out once it is covered; before a map shot the outgoing layer fades as before.
+  const SHOTS = (S.shots || []).slice().sort((a, b) => a.t0 - b.t0);
+  const nextK = (s) => { const n = SHOTS.find((x) => x !== s && x.t0 >= s.t1 - 0.01 && x.t1 - x.t0 > 0.01); return n ? n.k : null; };
+  const ENTER = SAFE ? 0.15 : 0.35;
+  const gone = (n, s, d, at) => {
+    const nk = nextK(s);
+    if (SAFE && nk && nk !== "map") tl.set(n, { opacity: 0 }, s.t1 + 0.24);
+    else tl.to(n, { opacity: 0, duration: d }, at);
+  };
+  const show = (n, s) => { if (SAFE && !s.instant) tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: ENTER }, s.t0); else tl.set(n, { opacity: 1 }, s.t0); };
+  // a hyphenated term ("IX-D") never splits across lines on safe verticals
+  const nb = (t) => (SAFE ? esc(t).replace(/(\S*\w-\w\S*)/g, '<span style="white-space:nowrap">$1</span>') : esc(t));
   const badge = (txt) => txt ? `<div class="bdg" style="display:inline-block;margin-top:${px(18)};font:700 ${px(V ? 24 : 27)} ${F.ui};letter-spacing:.5px;color:${C.muted};max-width:${Math.round(W * (SAFE ? 0.74 : V ? 0.84 : 0.62))}px;white-space:normal;line-height:1.3;` +
-    `background:${C.sheet};border:${px(2)} solid ${C.muted};border-radius:${px(8)};padding:${px(6)} ${px(12)}">SOURCE: ${esc(txt)}</div>` : "";
+    `background:${C.sheet};border:${px(2)} solid ${C.muted};border-radius:${px(8)};padding:${px(6)} ${px(12)}">SOURCE: ${nb(txt)}</div>` : "";
   const centerBox = `position:absolute;left:${SAFE ? 46 : 50}%;top:${SAFE ? "40%" : V ? "34%" : "47%"};transform:translate(-50%,-50%);width:${SAFE ? 78 : V ? 88 : 72}%;text-align:center`;
 
   // ------------------------------------------------------------------ shot builders
@@ -159,8 +170,8 @@
         const v = document.getElementById(s.vid);
         if (v) n.querySelector(".vslot").replaceWith(v);
       }
-      if (s.instant) tl.set(n, { opacity: 1 }, s.t0); else tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: 0.25 }, s.t0);
-      tl.to(n, { opacity: 0, duration: 0.2 }, SAFE ? s.t1 + 0.3 : Math.max(s.t0 + 0.3, s.t1 - 0.2));
+      if (s.instant) tl.set(n, { opacity: 1 }, s.t0); else tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: SAFE ? 0.18 : 0.25 }, s.t0);
+      gone(n, s, 0.2, Math.max(s.t0 + 0.3, s.t1 - 0.2));
       const img = n.querySelector(".bi");
       if (img) tl.fromTo(img, { scale: 1.0, xPercent: 0 }, { scale: 1.12, xPercent: s.pan || -2, duration: s.t1 - s.t0, ease: "none" }, s.t0);
       const w = n.querySelector(".bw");
@@ -177,7 +188,7 @@
       n.innerHTML = `<div class="dp" style="position:absolute;left:${SAFE ? 46 : 50}%;top:${SAFE ? 18 : V ? (vlong ? 38 : 34) : (long ? 44 : 48)}%;width:${SAFE ? 72 : V ? 86 : (long ? 62 : 56)}%;transform:translate(-50%,${SAFE ? "0" : "-50%"}) rotate(-1.5deg);background:${C.sheet};` +
         `box-shadow:0 ${px(18)} ${px(40)} rgba(60,40,20,.35);padding:${px(54)} ${px(60)}">` +
         `<div style="font:700 ${px(18)} ${F.ui};letter-spacing:4px;color:${C.muted};text-align:center">${esc(s.head)}</div>` +
-        `<div style="text-align:center;margin:${px(12)} 0 ${px(26)}"><span style="position:relative;display:inline-block;font:800 ${px(30)} ${F.sans};color:${C.red};letter-spacing:3px;padding:${px(6)} ${px(18)}">${esc(s.sec)}` +
+        `<div style="text-align:center;margin:${px(12)} 0 ${px(26)}"><span style="position:relative;display:inline-block;font:800 ${px(30)} ${F.sans};color:${C.red};letter-spacing:3px;padding:${px(6)} ${px(18)}">${nb(s.sec)}` +
         `<svg class="ring" viewBox="0 0 100 40" preserveAspectRatio="none" style="position:absolute;left:-6%;top:-30%;width:112%;height:160%;overflow:visible">` +
         `<path d="M 8 22 C 6 6, 70 2, 92 12 C 102 20, 88 36, 50 37 C 18 38, 2 30, 10 14" fill="none" stroke="${C.red}" stroke-width="${px(3.5)}" stroke-linecap="round" vector-effect="non-scaling-stroke" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg></span></div>` +
         `<div class="db" style="font:400 ${px((V ? (vlong ? 25 : long ? 30 : 36) : (long ? 25 : 32)) * F.sk)}/1.5 ${F.serif};color:${C.docText}">${body}</div>${badge(s.src)}</div>`;
@@ -202,7 +213,7 @@
       show(n, s);
       s.items.forEach((_, i) => tl.fromTo(n.querySelectorAll(".cd")[i], { opacity: 0, y: 50 * U }, { opacity: 1, y: 0, duration: 0.35, ease: "back.out(1.6)" },
         s.t0 + i * Math.max(0.5, (s.t1 - s.t0 - 1) / s.items.length)));
-      tl.to(n, { opacity: 0, duration: 0.25 }, SAFE ? s.t1 + 0.3 : s.t1 - 0.25);
+      gone(n, s, 0.25, s.t1 - 0.25);
     },
     bars(s) {
       const n = layer(true);
@@ -227,7 +238,7 @@
       show(n, s);
       s.items.forEach((_, i) => tl.fromTo(n.querySelectorAll(".ti")[i], { opacity: 0, x: -40 * U }, { opacity: 1, x: 0, duration: 0.35 },
         s.t0 + i * Math.max(0.6, (s.t1 - s.t0 - 1.5) / (s.items.length + (s.foot ? 1 : 0)))));
-      tl.to(n, { opacity: 0, duration: 0.25 }, SAFE ? s.t1 + 0.3 : s.t1 - 0.25);
+      gone(n, s, 0.25, s.t1 - 0.25);
     },
     compare(s) {
       const n = layer(true);
@@ -249,7 +260,7 @@
       show(n, s);
       s.items.forEach((_, i) => tl.fromTo(n.querySelectorAll(".sr")[i], { opacity: 0, y: 30 * U }, { opacity: 1, y: 0, duration: 0.4 },
         s.t0 + i * Math.max(0.8, (s.t1 - s.t0 - 1) / s.items.length)));
-      tl.to(n, { opacity: 0, duration: 0.25 }, SAFE ? s.t1 + 0.3 : s.t1 - 0.25);
+      gone(n, s, 0.25, s.t1 - 0.25);
     },
     split(s) {
       const n = layer();
@@ -262,7 +273,7 @@
       inOut(n, s, { scale: 1.04 });
     },
   };
-  const X = window.TFS_BLOCKS ? window.TFS_BLOCKS({ W, H, V, U, C, F, LK, tl, el, esc, px, layer, inOut, badge, build, show, globe: G.globe, SAFE, fullMedia: SAFE && !!S.fullMedia }) : null;
+  const X = window.TFS_BLOCKS ? window.TFS_BLOCKS({ W, H, V, U, C, F, LK, tl, el, esc, px, layer, inOut, badge, build, show, gone, globe: G.globe, SAFE, fullMedia: SAFE && !!S.fullMedia }) : null;
   window.__atlasErrors = [];
   for (const s of S.shots) {
     // one bad shot must never blank the whole video: the timeline is only registered at the end of this script, so
@@ -291,7 +302,13 @@
       const len = group.reduce((n, x) => n + x.w.length + 1, 0);
       if (group.length && len + w.w.length > MAXC) { groups.push(group); group = []; }
       group.push(w);
-      if (w.brk || i === S.words.length - 1) { groups.push(group); group = []; }
+      if (w.brk || i === S.words.length - 1) {
+        const prev = groups[groups.length - 1];        // a lone last word joins the line before it (safe verticals)
+        if (SAFE && group.length === 1 && prev && !prev[prev.length - 1].brk &&
+            prev.reduce((n, x) => n + x.w.length + 1, 0) + group[0].w.length <= MAXC + 8) prev.push(...group);
+        else groups.push(group);
+        group = [];
+      }
     });
     groups.forEach((g, gi) => {
       // no box (owner, 2026-11-24): white letters with a thin dark outline and a soft shadow around the letters only
@@ -328,7 +345,7 @@
     const wm = document.createElement("div");      // the platform safe zone (y 360 to 1420, clear of the right-side buttons)
     const o = [[2, 0], [-2, 0], [0, 2], [0, -2], [1.4, 1.4], [-1.4, 1.4], [1.4, -1.4], [-1.4, -1.4]].map(([x, y]) => `${x}px ${y}px 0 rgba(15,20,32,.85)`).join(",");
     wm.setAttribute("style", `position:absolute;left:${0.06 * W}px;top:${0.125 * H}px;display:flex;align-items:center;gap:${0.012 * W}px;opacity:.9;pointer-events:none`);
-    if (SAFE) Object.assign(wm.style, { background: "rgba(15,20,32,.38)", padding: `${0.006 * W}px ${0.016 * W}px ${0.006 * W}px ${0.006 * W}px`,
+    if (SAFE) Object.assign(wm.style, { background: "rgba(15,20,32,.55)", padding: `${0.006 * W}px ${0.016 * W}px ${0.006 * W}px ${0.006 * W}px`,
       borderRadius: `${0.04 * W}px` });   // a soft plate: the white handle read light on light over cream paper (2026-11-30)
     wm.innerHTML = `<img src="textures/tfs_logo.png" style="width:${0.058 * W}px;height:${0.058 * W}px;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.45)">` +
       `<div style="font:800 ${0.027 * W}px Montserrat;color:#fff;letter-spacing:.5px;text-shadow:${o},0 3px 8px rgba(0,0,0,.4)">@thefilipinostandard</div>`;
