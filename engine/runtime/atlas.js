@@ -91,20 +91,22 @@
   }
   // a layer that builds its own parts: on safe verticals it fades in over 0.2 s instead of appearing at once (2026-11-30
   // review: the hard cut into the closing cards popped); the approved v5 Short keeps its instant set
-  // hand-over on safe verticals (2026-11-30 detail inspection, rounds 3 and 4): a dissolve left two cards' text on
-  // screen at once, and a photo dissolving into the map let the map label land on the photo. The incoming layer now
-  // enters fast and the outgoing one drops out once it is covered; before a map shot the outgoing layer fades as before.
+  // hand-over on safe verticals (2026-11-30 detail inspection, rounds 3 to 5): a dissolve left two cards' text on
+  // screen at once, and dropping a covered layer later popped through the see-through backdrops. Now a short dip:
+  // the outgoing layer is gone 0.08 s before the change and the incoming one fades in over 0.1 s, so two texts are
+  // never on screen together; before a map shot the outgoing layer fades as before.
   const SHOTS = (S.shots || []).slice().sort((a, b) => a.t0 - b.t0);
   const nextK = (s) => { const n = SHOTS.find((x) => x !== s && x.t0 >= s.t1 - 0.01 && x.t1 - x.t0 > 0.01); return n ? n.k : null; };
-  const ENTER = SAFE ? 0.15 : 0.35;
+  const ENTER = SAFE ? 0.1 : 0.35;
   const gone = (n, s, d, at) => {
     const nk = nextK(s);
-    if (SAFE && nk && nk !== "map") tl.set(n, { opacity: 0 }, s.t1 + 0.24);
+    if (SAFE && nk && nk !== "map") tl.to(n, { opacity: 0, duration: 0.08, ease: "none" }, Math.max(s.t0 + 0.2, s.t1 - 0.08));
     else tl.to(n, { opacity: 0, duration: d }, at);
   };
   const show = (n, s) => { if (SAFE && !s.instant) tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: ENTER }, s.t0); else tl.set(n, { opacity: 1 }, s.t0); };
   // a hyphenated term ("IX-D") never splits across lines on safe verticals
-  const nb = (t) => (SAFE ? esc(t).replace(/(\S*\w-\w\S*)/g, '<span style="white-space:nowrap">$1</span>') : esc(t));
+  const nb = (t) => (SAFE ? esc(t).replace(/\b(Article|Art\.|Section|Sec\.|Republic Act|RA|No\.)\s+/g, "$1\u00a0")
+    .replace(/(\S*\w-\w\S*)/g, '<span style="white-space:nowrap">$1</span>') : esc(t));
   const badge = (txt) => txt ? `<div class="bdg" style="display:inline-block;margin-top:${px(18)};font:700 ${px(V ? 24 : 27)} ${F.ui};letter-spacing:.5px;color:${C.muted};max-width:${Math.round(W * (SAFE ? 0.74 : V ? 0.84 : 0.62))}px;white-space:normal;line-height:1.3;` +
     `background:${C.sheet};border:${px(2)} solid ${C.muted};border-radius:${px(8)};padding:${px(6)} ${px(12)}">SOURCE: ${nb(txt)}</div>` : "";
   const centerBox = `position:absolute;left:${SAFE ? 46 : 50}%;top:${SAFE ? "40%" : V ? "34%" : "47%"};transform:translate(-50%,-50%);width:${SAFE ? 78 : V ? 88 : 72}%;text-align:center`;
@@ -170,7 +172,7 @@
         const v = document.getElementById(s.vid);
         if (v) n.querySelector(".vslot").replaceWith(v);
       }
-      if (s.instant) tl.set(n, { opacity: 1 }, s.t0); else tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: SAFE ? 0.18 : 0.25 }, s.t0);
+      if (s.instant) tl.set(n, { opacity: 1 }, s.t0); else tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: SAFE ? 0.12 : 0.25 }, s.t0);
       gone(n, s, 0.2, Math.max(s.t0 + 0.3, s.t1 - 0.2));
       const img = n.querySelector(".bi");
       if (img) tl.fromTo(img, { scale: 1.0, xPercent: 0 }, { scale: 1.12, xPercent: s.pan || -2, duration: s.t1 - s.t0, ease: "none" }, s.t0);

@@ -42,10 +42,10 @@ window.TFS_BLOCKS = function (ctx) {
     const at = typeof st.at === "number" ? st.at : s.t0 + 0.5;
     const c = col(st.color, C.red);
     // long stamps shrink to fit about 82% of the width (Anton caps advance about 0.5 em; dry run 3 ran edge to edge)
-    const fs = Math.min((V ? 66 : 70) * U, ((SAFE ? 0.72 : 0.82) * W - 80 * U) / (Math.max(1, String(st.text).length) * 0.5));
+    const fs = Math.min((V ? (SAFE ? 54 : 66) : 70) * U, ((SAFE ? 0.72 : 0.82) * W - 80 * U) / (Math.max(1, String(st.text).length) * 0.5));
     const n = el("div", "position:absolute;inset:0;pointer-events:none;opacity:0");
     // verticals: in the band between the panels (top 20 to 55%) and the captions (72%), so it never hides the number
-    const top = st.pos === "top" ? (V ? 23 : 15) : st.pos === "mid" ? (V ? 40 : 48) : (V ? (SAFE ? 66.6 : 67) : 15);   // verticals: below source boxes (about 60%), above the captions (72%)
+    const top = st.pos === "top" ? (V ? 23 : 15) : st.pos === "mid" ? (V ? 40 : 48) : (V ? (SAFE ? 67.4 : 67) : 15);   // verticals: below source boxes (about 60%), above the captions (72%)
     n.innerHTML = `<div style="position:absolute;left:${SAFE ? 46 : 50}%;top:${top}%;transform:translate(-50%,-50%) rotate(-6deg)">` +
       `<div class="stp" style="font:400 ${(fs * F.k).toFixed(0)}px/1 ${F.disp};letter-spacing:3px;color:${c};white-space:nowrap;` +
       `border:${px(7)} solid ${c};border-radius:${px(10)};padding:${px(8)} ${px(26)};background:${C.stampBg};` +
@@ -420,7 +420,7 @@ window.TFS_BLOCKS = function (ctx) {
       `background:rgba(8,10,16,.55);padding:${px(4)} ${px(10)}">${esc(s.credit.toUpperCase())}</div>` : "";
     n.innerHTML = `<div style="position:absolute;inset:0;background:#111"></div>${media}${LK.brollOver || ""}${shade}${credit}${chips}${lower}${list}`;
     if (s.vid) { const v = document.getElementById(s.vid); if (v) n.querySelector(".vslot").replaceWith(v); }
-    tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: 0.18 }, s.t0);
+    tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: 0.12 }, s.t0);
     ctx.gone(n, s, 0.35, Math.max(s.t0 + 0.4, s.t1 - 0.35));   // a slow fade before a map: no brightness flash
     const img = n.querySelector(".mi");
     if (img) tl.fromTo(img, { scale: 1.06, xPercent: 1 }, { scale: 1.16, xPercent: -1, duration: s.t1 - s.t0, ease: "none" }, s.t0);   // overscan: no ungraded edge

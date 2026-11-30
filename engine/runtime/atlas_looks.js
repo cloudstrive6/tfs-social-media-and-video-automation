@@ -63,7 +63,7 @@
       brollOver: `<div style="position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 55%,rgba(20,10,0,.55))"></div>` +
         `<div style="position:absolute;inset:0;filter:url(#grain);opacity:.4"></div>`,
       enter(tl, node, s) {
-        tl.fromTo(node, { opacity: 0, y: -34 * U }, { opacity: 1, y: 0, x: 0, scale: 1, duration: 0.2, ease: "back.out(1.5)" }, s.t0);
+        tl.fromTo(node, { opacity: 0, y: -34 * U }, { opacity: 1, y: 0, x: 0, scale: 1, duration: 0.14, ease: "back.out(1.5)" }, s.t0);
       },
     }),
 
@@ -100,7 +100,7 @@
         `linear-gradient(90deg,rgba(234,243,255,.10) 1px,transparent 1px) 0 0/${Math.round(30 * U)}px ${Math.round(30 * U)}px"></div>`,
       enter(tl, node, s) {
         tl.fromTo(node, { opacity: 0, clipPath: "inset(0% 100% 0% 0%)" },
-          { opacity: 1, clipPath: "inset(0% 0% 0% 0%)", x: 0, y: 0, scale: 1, duration: 0.2, ease: "power2.out" }, s.t0);
+          { opacity: 1, clipPath: "inset(0% 0% 0% 0%)", x: 0, y: 0, scale: 1, duration: 0.14, ease: "power2.out" }, s.t0);
       },
     }),
 
@@ -136,14 +136,14 @@
       brollOver: `<div style="position:absolute;inset:0;background:#2A3F7A;mix-blend-mode:color;opacity:.38"></div>` +
         `<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(7,11,22,.45),rgba(7,11,22,0) 28%,rgba(7,11,22,0) 58%,rgba(7,11,22,.6))"></div>`,
       enter(tl, node, s) {
-        tl.fromTo(node, { opacity: 0, scale: 1.035 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.15, ease: "power3.out" }, s.t0);
+        tl.fromTo(node, { opacity: 0, scale: 1.035 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.1, ease: "power3.out" }, s.t0);
       },
     }),
 
     film: ({ U, px }) => ({
       C: { paper: "#0E0D0C", ink: "#F4EFE6", red: "#E4572E", teal: "#79B4B7", yel: "#F2C14E", muted: "#BDB3A1",
            sheet: "rgba(20,18,16,.97)", white: "rgba(255,255,255,.06)", onInk: "#0E0D0C", onYel: "#0E0D0C",
-           docText: "#EDE6DA", backdrop: "rgba(14,13,12,.9)", stampBg: "rgba(14,13,12,.88)", chipBg: "rgba(14,13,12,.88)",
+           docText: "#EDE6DA", backdrop: "rgba(14,13,12,.96)", stampBg: "rgba(14,13,12,.88)", chipBg: "rgba(14,13,12,.88)",
            land: "#2A2622", worldLine: "#4A433C", landLine: "#5C534A", grid: "rgba(244,239,230,.08)",
            grat: "rgba(244,239,230,.16)", sea0: "#1F1C19", sea1: "#0E0D0C", empty: "#2F2A25",
            xTint: "rgba(228,87,46,.18)", warnTint: "rgba(242,193,78,.16)", titleBg: "#0E0D0C", titleFg: "#F4EFE6" },
@@ -166,7 +166,7 @@
         `<div style="position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 58%,rgba(0,0,0,.5))"></div>` +
         `<div style="position:absolute;inset:0;filter:url(#grain);opacity:.35"></div>`,
       enter(tl, node, s) {
-        tl.fromTo(node, { opacity: 0, scale: 1.015 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.2, ease: "power1.out" }, s.t0);
+        tl.fromTo(node, { opacity: 0, scale: 1.015 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.12, ease: "power1.out" }, s.t0);
       },
     }),
   };
