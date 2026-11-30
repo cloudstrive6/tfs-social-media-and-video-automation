@@ -738,42 +738,6 @@ photos:
   focus: 45% 50%
   specific: false
   source: https://commons.wikimedia.org/wiki/File:9911Commission_on_Audit_of_the_Philippines_01.jpg
-- id: peso-coin
-  file: raw/peso/1-philippinischer-peso-2018.jpg
-  label: A ONE-PESO COIN (FILE)
-  tags:
-  - piso
-  - peso
-  - coin
-  - barya
-  - pera
-  - money
-  focus: 24% 50%
-  specific: false
-  source: https://commons.wikimedia.org/wiki/File:1_philippinischer_Peso_2018.jpg
-- id: peso-notes
-  file: raw/peso/08-philippine-peso-php-currency-banknotes-and-coins-of-philippine-money.jpg
-  label: PHILIPPINE PESO NOTES AND COINS (FILE)
-  tags:
-  - peso
-  - pera
-  - money
-  - budget
-  - pondo
-  - funds
-  - public funds
-  - taxes
-  - buwis
-  - salary
-  - sahod
-  - utang
-  - debt
-  - remittance
-  - padala
-  focus: 50% 50%
-  specific: false
-  source: https://commons.wikimedia.org/wiki/File:08_Philippine_peso_PHP_currency_-_banknotes_and_coins_of_Philippine_money.jpg
-  generic: true
 - id: cta-building
   file: raw/court-of-appeals/fvfctabuilding0260-03.jpg
   label: COURT OF TAX APPEALS, QUEZON CITY (FILE)

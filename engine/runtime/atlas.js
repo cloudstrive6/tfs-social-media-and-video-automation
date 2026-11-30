@@ -40,6 +40,8 @@
 
   // ------------------------------------------------------------------ base: paper, grain, persistent atlas map
   stage.style.background = C.paper;
+  if (SAFE) el("style", "",                         // detail inspection, 2026-11-30: no single word left alone on a line,
+    ".ct,.sl,.ltn,.ltr,.bdg,.bx div,.cd div,.dc div,.dp div,.ti div{text-wrap:pretty}.dp{box-sizing:border-box}");   // law page in the safe width
   if (LK.css) el("style", "", LK.css);              // the look's card, b-roll and caption treatment (class selectors)
   if (LK.bg) LK.bg(el);                             // the look's own backdrop layers
   else {
@@ -86,7 +88,10 @@
     else tl.fromTo(node, Object.assign({ opacity: 0 }, from || { y: 30 * U }), { opacity: 1, y: 0, x: 0, scale: 1, duration: 0.35, ease: "power2.out" }, s.t0);
     tl.to(node, { opacity: 0, duration: 0.25, ease: "power1.in" }, Math.max(s.t0 + 0.4, s.t1 - 0.25));
   }
-  const badge = (txt) => txt ? `<div style="display:inline-block;margin-top:${px(18)};font:700 ${px(V ? 24 : 27)} ${F.ui};letter-spacing:.5px;color:${C.muted};max-width:${Math.round(W * (SAFE ? 0.74 : V ? 0.84 : 0.62))}px;white-space:normal;line-height:1.3;` +
+  // a layer that builds its own parts: on safe verticals it fades in over 0.2 s instead of appearing at once (2026-11-30
+  // review: the hard cut into the closing cards popped); the approved v5 Short keeps its instant set
+  const show = (n, s) => { if (SAFE && !s.instant) tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: 0.2 }, s.t0); else tl.set(n, { opacity: 1 }, s.t0); };
+  const badge = (txt) => txt ? `<div class="bdg" style="display:inline-block;margin-top:${px(18)};font:700 ${px(V ? 24 : 27)} ${F.ui};letter-spacing:.5px;color:${C.muted};max-width:${Math.round(W * (SAFE ? 0.74 : V ? 0.84 : 0.62))}px;white-space:normal;line-height:1.3;` +
     `background:${C.sheet};border:${px(2)} solid ${C.muted};border-radius:${px(8)};padding:${px(6)} ${px(12)}">SOURCE: ${esc(txt)}</div>` : "";
   const centerBox = `position:absolute;left:${SAFE ? 46 : 50}%;top:${SAFE ? "40%" : V ? "34%" : "47%"};transform:translate(-50%,-50%);width:${SAFE ? 78 : V ? 88 : 72}%;text-align:center`;
 
@@ -190,7 +195,7 @@
         ? `<div style="position:absolute;left:6%;right:14%;top:20%;display:flex;flex-direction:column;gap:${px(28)}">${items}<div>${badge(s.src)}</div></div>`
         : `<div style="position:absolute;left:6%;right:${RIGHT(6)}%;top:${V ? 22 : 30}%;display:flex;flex-direction:${V ? "column" : "row"};gap:${px(28)}">${items}</div>` +
           `<div style="position:absolute;left:6%;top:${V ? 60 : 70}%">${badge(s.src)}</div>`;
-      tl.set(n, { opacity: 1 }, s.t0);
+      show(n, s);
       s.items.forEach((_, i) => tl.fromTo(n.querySelectorAll(".cd")[i], { opacity: 0, y: 50 * U }, { opacity: 1, y: 0, duration: 0.35, ease: "back.out(1.6)" },
         s.t0 + i * Math.max(0.5, (s.t1 - s.t0 - 1) / s.items.length)));
       tl.to(n, { opacity: 0, duration: 0.25 }, s.t1 - 0.25);
@@ -215,7 +220,7 @@
         `<div style="font:800 ${px(30)}/1.25 ${F.sans};color:${C.ink};padding-top:${px(4)}">${esc(x.text)}</div></div>`).join("");
       n.innerHTML = `<div style="position:absolute;left:${SAFE ? 6 : 8}%;right:${RIGHT(8)}%;top:${V ? 20 : 20}%"><div style="border-left:${px(6)} solid ${C.red};padding-left:${px(30)}">${it}</div>` +
         (s.foot ? `<div style="font:400 ${px((54) * F.k)}/1.1 ${F.disp};color:${C.red};margin-top:${px(20)}">${esc(s.foot).split("\n").join("<br>")}</div>` : "") + `${badge(s.src)}</div>`;
-      tl.set(n, { opacity: 1 }, s.t0);
+      show(n, s);
       s.items.forEach((_, i) => tl.fromTo(n.querySelectorAll(".ti")[i], { opacity: 0, x: -40 * U }, { opacity: 1, x: 0, duration: 0.35 },
         s.t0 + i * Math.max(0.6, (s.t1 - s.t0 - 1.5) / (s.items.length + (s.foot ? 1 : 0)))));
       tl.to(n, { opacity: 0, duration: 0.25 }, s.t1 - 0.25);
@@ -237,7 +242,7 @@
       const rows = s.items.map((it, i) => `<div class="sr sr${i}" style="margin-bottom:${px(30)}"><div style="font:800 ${px(30)} ${F.sans};color:${C.ink};margin-bottom:${px(8)}">${esc(it.label)}</div>` +
         `<div style="width:${SAFE ? Math.round(W * 0.78) + "px" : px(V ? 900 : 1000)};line-height:0">${dots(it.value, it.of, it.color === "ink" ? C.ink : it.color === "teal" ? C.teal : C.red)}</div></div>`).join("");
       n.innerHTML = `<div style="position:absolute;left:7%;top:${V ? 20 : 18}%">${rows}${badge(s.src)}</div>`;
-      tl.set(n, { opacity: 1 }, s.t0);
+      show(n, s);
       s.items.forEach((_, i) => tl.fromTo(n.querySelectorAll(".sr")[i], { opacity: 0, y: 30 * U }, { opacity: 1, y: 0, duration: 0.4 },
         s.t0 + i * Math.max(0.8, (s.t1 - s.t0 - 1) / s.items.length)));
       tl.to(n, { opacity: 0, duration: 0.25 }, s.t1 - 0.25);
@@ -253,7 +258,7 @@
       inOut(n, s, { scale: 1.04 });
     },
   };
-  const X = window.TFS_BLOCKS ? window.TFS_BLOCKS({ W, H, V, U, C, F, LK, tl, el, esc, px, layer, inOut, badge, build, globe: G.globe, SAFE, fullMedia: SAFE && !!S.fullMedia }) : null;
+  const X = window.TFS_BLOCKS ? window.TFS_BLOCKS({ W, H, V, U, C, F, LK, tl, el, esc, px, layer, inOut, badge, build, show, globe: G.globe, SAFE, fullMedia: SAFE && !!S.fullMedia }) : null;
   window.__atlasErrors = [];
   for (const s of S.shots) {
     // one bad shot must never blank the whole video: the timeline is only registered at the end of this script, so

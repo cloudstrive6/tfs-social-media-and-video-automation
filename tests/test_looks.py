@@ -90,7 +90,7 @@ def test_fill_swaps_pictograms_then_plain_maps_and_shows_the_library_label():
     shots = [_shot("map", 0, 0, instant=True), _shot("bigtext", 0, 2.6, hook=True, instant=True),
              _shot("map", 2.6, 5.3), _shot("barchart", 5.3, 11.6),
              _shot("media", 11.6, 15.6, icon="building", name="PAYMENT LEAVES FIRST", role="DPWH OFFICE",
-                   rows=[{"text": "2 auditors"}], stamp={"text": "AUDIT"}),
+                   rows=[{"text": "2 auditors"}], stamp={"text": "AUDIT"}, chips=[{"text": "NOT A FINDING OF GUILT"}]),
              _shot("map", 15.6, 19.6, label="BULACAN"), _shot("cards", 19.6, 30)]
     calls = []
 
@@ -103,6 +103,7 @@ def test_fill_swaps_pictograms_then_plain_maps_and_shows_the_library_label():
     m = out[4]
     assert m["k"] == "media" and m["src"] == "assets/lib-1.jpg" and m["name"] == "A FLOODED STREET IN MANILA (FILE)"
     assert "role" not in m and m["rows"] == [{"text": "2 auditors"}] and m["stamp"] == {"text": "AUDIT"}
+    assert "chips" not in m
     assert out[5]["k"] == "map" and not out[5].get("src")          # a labelled map is never swapped
     assert out[2]["k"] == "broll" and out[2]["word"] == "A FLOODED STREET IN MANILA (FILE)"
     assert out[0]["k"] == "map" and out[1].get("hook")             # the opener and the hook card stay

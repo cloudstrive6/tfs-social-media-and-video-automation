@@ -924,8 +924,9 @@ def fill_photos(shots: list[dict], total: float, find: Callable[[dict], dict | N
         s = out[i]
         keep = {k: v for k, v in s.items() if k in ("t0", "t1", "stamp", "keyAt", "tags")}
         label = got.get("label", "")
-        if s["k"] == "media":              # the side rows and chips are narration points: they stay
-            new = {"k": "media", **keep, "name": label, "rows": s.get("rows", []), "chips": s.get("chips", [])}
+        if s["k"] == "media":              # the side rows are narration points: they stay; honesty chips ("NOT A
+            # FINDING OF GUILT") were about the original subject and never move onto a library photo (2026-11-30 review)
+            new = {"k": "media", **keep, "name": label, "rows": s.get("rows", [])}
             new = {k: v for k, v in new.items() if v not in ([], "", None)}
         else:
             new = {"k": "broll", **keep, "word": label}

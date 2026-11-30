@@ -46,7 +46,7 @@ LOOKS: dict[str, Look] = {l.name: l for l in (
          ("price", "inflation", "scam", "hack", "crime", "drug", "security", "china", "west philippine sea", "oil",
           "electric", "rate", "icc", "war", "breaking", "warning", "fake", "online", "cyber", "rice")),
     Look("film", "Documentary", "24 Museum Gallery, editorial photo-led", (("Playfair Display", "PlayfairDisplay-ExtraBold.ttf"),
-                                                                           ("Inter", "Inter-ExtraBold.otf")),
+                                                                           ("Inter", "Inter-ExtraBold.otf"), ("Oswald", "Oswald-Bold.ttf")),
          ("ofw", "remittance", "abroad", "migrant", "history", "heritage", "culture", "typhoon", "disaster",
           "earthquake", "island", "province", "family", "poverty", "farmer", "fisher", "school", "teacher",
           "health", "hospital", "life", "people"), broll_every=7.0),

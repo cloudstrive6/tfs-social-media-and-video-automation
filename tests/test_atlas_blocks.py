@@ -399,7 +399,7 @@ def test_short_shots_still_land_every_step_and_review_frames_wait_for_the_build(
 
 def test_vertical_panels_stay_inside_the_safe_area():
     js = BLOCKS.read_text(encoding="utf-8")
-    assert 'right:${V ? "12%" : "8%"}' in js                          # side list clear of the button strip
+    assert 'right:${SAFE ? "14%" : V ? "12%" : "8%"}' in js           # side list inside 86% on safe verticals (2026-11-30)
     for line in ('W * (V ? 0.7 : 0.66)', 'W * (V ? 0.7 : 0.6)'):    # chart panels within about 88% of the width
         assert line in js
 

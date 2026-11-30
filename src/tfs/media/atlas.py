@@ -216,7 +216,9 @@ def _css(look: str = "paper") -> str:
     from .looks import font_css
     return ("@font-face{font-family:Anton;src:url(Anton-Regular.ttf)}"
             "@font-face{font-family:Montserrat;font-weight:800;src:url(Montserrat-ExtraBold.ttf)}"
-            + font_css(look) + "html,body{margin:0;padding:0}#stage{position:relative;overflow:hidden}")
+            # overflow hidden: a scrollbar was captured as an 8 px black column at the right edge of every frame
+            # (detail inspection, 2026-11-30)
+            + font_css(look) + "html,body{margin:0;padding:0;overflow:hidden}#stage{position:relative;overflow:hidden}")
 
 
 def build_project(sp: dict, out_dir: Path, assets: dict[str, Path] | None = None) -> Path:

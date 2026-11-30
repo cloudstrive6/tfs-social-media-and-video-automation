@@ -45,7 +45,7 @@ window.TFS_BLOCKS = function (ctx) {
     const fs = Math.min((V ? 66 : 70) * U, ((SAFE ? 0.72 : 0.82) * W - 80 * U) / (Math.max(1, String(st.text).length) * 0.5));
     const n = el("div", "position:absolute;inset:0;pointer-events:none;opacity:0");
     // verticals: in the band between the panels (top 20 to 55%) and the captions (72%), so it never hides the number
-    const top = st.pos === "top" ? (V ? 23 : 15) : st.pos === "mid" ? (V ? 40 : 48) : (V ? 67 : 15);   // verticals: below source boxes (about 60%), above the captions (72%)
+    const top = st.pos === "top" ? (V ? 23 : 15) : st.pos === "mid" ? (V ? 40 : 48) : (V ? (SAFE ? 64 : 67) : 15);   // safe: clear of the captions   // verticals: below source boxes (about 60%), above the captions (72%)
     n.innerHTML = `<div style="position:absolute;left:${SAFE ? 46 : 50}%;top:${top}%;transform:translate(-50%,-50%) rotate(-6deg)">` +
       `<div class="stp" style="font:400 ${(fs * F.k).toFixed(0)}px/1 ${F.disp};letter-spacing:3px;color:${c};white-space:nowrap;` +
       `border:${px(7)} solid ${c};border-radius:${px(10)};padding:${px(8)} ${px(26)};background:${C.stampBg};` +
@@ -381,7 +381,7 @@ window.TFS_BLOCKS = function (ctx) {
     }).join("");
     n.innerHTML = `<div style="position:absolute;left:5%;right:${SAFE ? 14 : 5}%;top:${V ? 24 : 22}%;text-align:center">${kicker(s.head)}` +
       `<div style="display:flex;gap:${px(26)};justify-content:center;flex-wrap:wrap">${cards}</div>${s.src ? `<div style="text-align:center">${badge(s.src)}</div>` : ""}</div>`;
-    tl.set(n, { opacity: 1 }, s.t0);
+    ctx.show(n, s);
     tl.to(n, { opacity: 0, duration: 0.25 }, s.t1 - 0.25);
     const at = times(items, s, 0.2, 1.8);
     n.querySelectorAll(".dc").forEach((c, i) => tl.fromTo(c, { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.25, ease: "back.out(2)" }, at[i]));
@@ -407,23 +407,23 @@ window.TFS_BLOCKS = function (ctx) {
     const rows = (s.rows || []).slice(0, 3);
     const media = s.kind === "video" ? `<div class="vslot"></div>`
       : `<img class="mi" src="${s.src}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:${s.focusPos || "50% 50%"}">`;
-    const shade = `<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,10,16,.55) 0%,rgba(8,10,16,0) 26%,rgba(8,10,16,0) 38%,rgba(8,10,16,.78) 60%,rgba(8,10,16,.86) 100%)"></div>`;
-    const lower = s.name ? `<div class="lt" style="position:absolute;left:6%;right:14%;top:44%;opacity:0">` +
+    const shade = `<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,10,16,.72) 0%,rgba(8,10,16,.6) 40%,rgba(8,10,16,0) 56%,rgba(8,10,16,0) 64%,rgba(8,10,16,.55) 100%)"></div>`;
+    const lower = s.name ? `<div class="lt" style="position:absolute;left:6%;right:14%;top:23.5%;opacity:0">` +
       `<div class="ltn" style="display:inline-block;font:800 ${px(38)}/1.15 ${F.sans};color:${C.onInk};background:${C.ink};padding:${px(8)} ${px(16)}">${esc(s.name)}</div>` +
       (s.role ? `<div><div class="ltr" style="display:inline-block;font:700 ${px(21)} ${MONO};letter-spacing:1px;color:${C.onYel};background:${C.yel};padding:${px(5)} ${px(12)}">${esc(s.role)}</div></div>` : "") + `</div>` : "";
-    const list = rows.length ? `<div style="position:absolute;left:6%;right:14%;top:${s.name ? 54 : 46}%">` +
+    const list = rows.length ? `<div style="position:absolute;left:6%;right:14%;top:${s.name ? 32 : 24}%">` +
       rows.map((r) => `<div class="sl" style="margin-bottom:${px(12)};border-left:${px(10)} solid ${col(r.color, C.yel)};padding:${px(6)} ${px(14)};` +
         `font:800 ${px(28)}/1.22 ${F.sans};color:#fff;background:rgba(8,10,16,.55);opacity:0">${esc(r.text)}</div>`).join("") + `</div>` : "";
-    const chips = (s.chips || []).map((c, i) => `<div class="mc" style="position:absolute;left:6%;top:${(24 + i * 4.2).toFixed(1)}%;max-width:74%;font:700 ${px(21)} ${MONO};letter-spacing:2px;` +
+    const chips = (s.chips || []).map((c, i) => `<div class="mc" style="position:absolute;left:6%;top:${(48 + i * 4.2).toFixed(1)}%;max-width:74%;font:700 ${px(21)} ${MONO};letter-spacing:2px;` +
       `color:${C.red};background:${C.chipBg};border:${px(3)} solid ${C.red};border-radius:${px(6)};padding:${px(4)} ${px(10)};opacity:0">${esc(c.text)}</div>`).join("");
     const credit = s.credit ? `<div style="position:absolute;left:6%;top:19.5%;max-width:74%;font:700 ${px(17)}/1.3 ${MONO};color:rgba(255,255,255,.86);` +
       `background:rgba(8,10,16,.55);padding:${px(4)} ${px(10)}">${esc(s.credit.toUpperCase())}</div>` : "";
     n.innerHTML = `<div style="position:absolute;inset:0;background:#111"></div>${media}${LK.brollOver || ""}${shade}${credit}${chips}${lower}${list}`;
     if (s.vid) { const v = document.getElementById(s.vid); if (v) n.querySelector(".vslot").replaceWith(v); }
-    tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: 0.25 }, s.t0);
-    tl.to(n, { opacity: 0, duration: 0.2 }, Math.max(s.t0 + 0.3, s.t1 - 0.2));
+    tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: 0.3 }, s.t0);
+    tl.to(n, { opacity: 0, duration: 0.35 }, Math.max(s.t0 + 0.4, s.t1 - 0.35));   // slower: no brightness flash into a light card
     const img = n.querySelector(".mi");
-    if (img) tl.fromTo(img, { scale: 1.02, xPercent: 1.5 }, { scale: 1.14, xPercent: -1.5, duration: s.t1 - s.t0, ease: "none" }, s.t0);
+    if (img) tl.fromTo(img, { scale: 1.06, xPercent: 1 }, { scale: 1.16, xPercent: -1, duration: s.t1 - s.t0, ease: "none" }, s.t0);   // overscan: no ungraded edge
     const lt = n.querySelector(".lt");
     if (lt) tl.fromTo(lt, { opacity: 0, x: -30 * U }, { opacity: 1, x: 0, duration: 0.3, ease: "power2.out" }, s.t0 + 0.35);
     const rAt = times(rows, s, 0.9, 1.2);
@@ -453,7 +453,7 @@ window.TFS_BLOCKS = function (ctx) {
       `color:${C.red};background:${C.chipBg};border:${px(3)} solid ${C.red};border-radius:${px(6)};padding:${px(4)} ${px(10)};` +
       `max-width:calc(100% - ${px(52)});white-space:normal;line-height:1.25;opacity:0">${esc(c.text)}</div>`).join("");
     const credit = s.credit ? `<div style="font:700 ${px(15)}/1.3 ${MONO};letter-spacing:.5px;color:${C.muted};margin-top:${px(8)};max-width:${cardW}px">${esc(s.credit.toUpperCase())}</div>` : "";
-    const list = side ? `<div style="position:absolute;left:${V ? (left + cardW + W * 0.04).toFixed(0) : (left + cardW + W * 0.04).toFixed(0)}px;right:${V ? "12%" : "8%"};top:${(top + 10 * U).toFixed(0)}px">` +
+    const list = side ? `<div style="position:absolute;left:${V ? (left + cardW + W * 0.04).toFixed(0) : (left + cardW + W * 0.04).toFixed(0)}px;right:${SAFE ? "14%" : V ? "12%" : "8%"};top:${(top + 10 * U).toFixed(0)}px">` +
       rows.map((r) => `<div class="sl" style="margin-bottom:${px(16)};background:${C.sheet};border:${px(3)} solid ${r.color === "red" ? C.red : C.ink};` +
         `border-left:${px(12)} solid ${col(r.color, C.ink)};border-radius:${px(10)};padding:${px(12)} ${px(14)};font:800 ${px(V ? 27 : 27)}/1.22 ${F.sans};` +
         `color:${r.color === "red" ? C.red : C.ink};box-shadow:${px(5)} ${px(5)} 0 ${C.ink};opacity:0">${esc(r.text)}</div>`).join("") + `</div>` : "";
