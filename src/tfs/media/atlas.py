@@ -214,9 +214,12 @@ def _css() -> str:
             "html,body{margin:0;padding:0}#stage{position:relative;overflow:hidden}")
 
 
-def build_project(sp: dict, out_dir: Path, assets: dict[str, Path] | None = None) -> Path:
+def build_project(sp: dict, out_dir: Path, assets: dict[str, Path] | None = None,
+                  capture: tuple[int, int] | None = None) -> Path:
     """Write index.html plus gsap, fonts, textures and the shot media. `assets` maps the relative src used in
-    shots (for example "assets/L3-01.jpg") to a local file; each is copied next to the page."""
+    shots (for example "assets/L3-01.jpg") to a local file; each is copied next to the page. `capture` is the page
+    size HyperFrames captures when it differs from the stage (render() pads it to a multiple of 16); the stage and
+    every layout stay at the spec's own size."""
     out_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ENGINE / "node_modules" / "gsap" / "dist" / "gsap.min.js", out_dir / "gsap.min.js")
     for f in FONTS:
@@ -237,9 +240,10 @@ def build_project(sp: dict, out_dir: Path, assets: dict[str, Path] | None = None
     runtime = "\n".join((ENGINE / "runtime" / f).read_text(encoding="utf-8")
                         for f in ("atlas_lib.js", "atlas_blocks.js", "atlas.js"))
     spec_json = json.dumps(sp, ensure_ascii=False).replace("</", "<\\/")
+    cw, ch = capture or (sp["width"], sp["height"])
     html = (f'<!doctype html><html><head><meta charset="utf-8"><style>{_css()}</style></head><body>'
             f'<div id="stage" data-composition-id="{sp["id"]}" data-start="0" data-duration="{sp["duration"]}" '
-            f'data-width="{sp["width"]}" data-height="{sp["height"]}" style="width:{sp["width"]}px;height:{sp["height"]}px">'
+            f'data-width="{cw}" data-height="{ch}" style="width:{sp["width"]}px;height:{sp["height"]}px">'
             f'{"".join(videos)}<script src="gsap.min.js"></script><script>\nwindow.SPEC = {spec_json};\n{runtime}\n'
             '</script></div></body></html>')
     (out_dir / "index.html").write_text(html, encoding="utf-8")
@@ -259,15 +263,68 @@ def lint(project: Path) -> None:
     _hyperframes(["lint"], cwd=project, timeout=300)
 
 
+def _pad16(n: int) -> int:
+    return -(-n // 16) * 16
+
+
 def render(sp: dict, work: Path, out: Path, assets: dict[str, Path] | None = None) -> Path:
-    """Silent MP4 at the configured fps (60)."""
+    """Silent MP4 at the configured fps (60).
+
+    HyperFrames' MP4 path captures JPEG frames through Chrome's fast screenshot mode, which lost the right 8 px of a
+    1080 px wide page: every vertical had a black column at x 1072 to 1079 (found by the detail inspector,
+    2026-11-30; PNG snapshots were clean). So the page is captured at the next multiple of 16 (1088) with the stage
+    unchanged, and the extra pixels are cropped in the H.264 stream itself (the h264_metadata crop field, which every
+    1080p video uses): no re-encode, no quality loss."""
     project = work / "atlas"
-    build_project(sp, project, assets)
+    w, h = sp["width"], sp["height"]
+    cw, ch = _pad16(w), _pad16(h)
+    build_project(sp, project, assets, capture=(cw, ch))
     vcfg = channel()["video"]
     workers = str(vcfg.get("render_workers", max(1, min(4, (os.cpu_count() or 2)))))
+    raw = out.with_name(out.stem + "_capture" + out.suffix) if (cw, ch) != (w, h) else out
     _hyperframes(["render", "--fps", str(vcfg.get("fps_vector", 60)), "--quality", "standard", "--workers", workers,
-                  "-o", str(out.resolve())], cwd=project)
+                  "-o", str(raw.resolve())], cwd=project)
+    if raw != out:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-map", "0", "-c", "copy", "-bsf:v",
+                        f"h264_metadata=crop_right={cw - w}:crop_bottom={ch - h}", str(out)], check=True)
+        raw.unlink(missing_ok=True)
+    try:
+        bars = edge_bars(out)
+    except Exception:                                  # the check never stops a render
+        log.exception("edge check skipped")
+        bars = []
+    if bars:
+        log.error("atlas render %s has black edge bars: %s", out.name, bars)
     return out
+
+
+def edge_bars(video: Path, n: int = 3) -> list[str]:
+    """Edges of the frame that are a near-black bar (4 px) next to visible picture, on every sampled frame: the
+    capture fault that put an 8 px black column on every vertical (2026-11-30). Returns e.g. ["right"]."""
+    import tempfile
+
+    from PIL import Image
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                str(video)], capture_output=True, text=True).stdout.strip() or 0)
+    hits: dict[str, int] = {}
+    with tempfile.TemporaryDirectory() as td:
+        for i in range(n):
+            png = Path(td) / f"f{i}.png"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{dur * (i + 1) / (n + 1):.3f}", "-i", str(video),
+                            "-frames:v", "1", str(png)], check=True)
+            im = Image.open(png).convert("L")
+            W, H = im.size
+
+            def mean(box):
+                c = im.crop(box)
+                return sum(c.getdata()) / (c.width * c.height)
+
+            bands = {"right": ((W - 4, 0, W, H), (W - 16, 0, W - 8, H)), "left": ((0, 0, 4, H), (8, 0, 16, H)),
+                     "bottom": ((0, H - 4, W, H), (0, H - 16, W, H - 8)), "top": ((0, 0, W, 4), (0, 8, W, 16))}
+            for edge, (bar, inner) in bands.items():
+                if mean(bar) < 10 and mean(inner) > 30:
+                    hits[edge] = hits.get(edge, 0) + 1
+    return [e for e, k in hits.items() if k == n]
 
 
 def snapshot(sp: dict, work: Path, times: list[float], out_dir: Path, assets: dict[str, Path] | None = None) -> list[Path]:
