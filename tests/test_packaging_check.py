@@ -161,6 +161,7 @@ def test_a_failed_check_fails_the_piece_and_nothing_is_booked(data_dir, monkeypa
     def broken(*a):
         raise RuntimeError("model unavailable")
 
+    monkeypatch.setattr(pipeline, "paused_kinds", set)           # whatever the live schedule has on pause
     monkeypatch.setattr(llm, "structured", broken)
     monkeypatch.setattr(pipeline.writers, "research", lambda item: "dossier")
     monkeypatch.setattr(pipeline, "_produce_video",

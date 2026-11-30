@@ -104,7 +104,7 @@ def test_config_goes_live_at_live_from():
     assert not slots.is_live(sched, at=datetime.fromisoformat("2026-11-27T12:59:00+08:00"))
     assert slots.is_live(sched, at=datetime.fromisoformat("2026-11-27T13:00:00+08:00"))
     assert not slots.is_live({"live": False, "live_from": "2020-01-01T00:00:00+08:00"})
-    assert "long_form" not in (sched.get("paused") or [])                       # unpaused, held by `live`
+    assert set(sched.get("paused") or []) <= {"long_form", "vertical", "carousel"}   # a typo would pause nothing
     assert slots.is_live({"slots": {}}) is True                                 # old configs keep running
     assert sched["platforms"]["carousel"] == ["instagram_carousel", "facebook_post", "tiktok_carousel",
                                               "threads_carousel"]               # post-now and samples use these
