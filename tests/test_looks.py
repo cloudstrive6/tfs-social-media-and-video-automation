@@ -5,12 +5,20 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from tfs.media import atlas, atlas_plan, looks
 from tfs.media.broll_library import Library
 from tfs.media.broll_pick import Picker
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "engine" / "runtime"
+
+
+@pytest.fixture()
+def data_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("TFS_DATA_DIR", str(tmp_path))
+    yield tmp_path
 
 
 # ---------------------------------------------------------------- looks
@@ -181,18 +189,54 @@ def test_the_designer_is_told_the_look_and_its_grammar():
     assert all(lk.grammar for lk in looks.LOOKS.values())
 
 
-def test_a_paused_kind_still_makes_samples_but_nothing_else(tmp_path, monkeypatch):
-    from tfs import pipeline
-    made = []
-    items = {"2026-12-02-vert0": {}, "sample-vertical-1": {"sample": True}}
-    monkeypatch.setattr(pipeline.db, "get_item",
-                        lambda i: {"id": i, "kind": "vertical", "anchor_at": "2026-12-02T07:30:00+08:00", "data": items[i]})
+@pytest.mark.parametrize("item_id, data, status, made", [
+    ("sample-vertical-1", {"sample": True}, "planned", True),
+    ("sample-vertical-1", {}, "planned", False),                       # the id alone: _schedule would book it
+    ("2026-12-02-vert0", {"sample": True}, "planned", False),          # the marker alone
+    ("sample-vertical-1", {"sample": "true"}, "planned", False),       # a marker that is not exactly True
+    ("sample-vertical-1", {"sample": 1}, "planned", False),
+    ("2026-12-02-vert0", {}, "planned", False),
+    ("2026-12-02-vert0", {}, "approved", False),
+])
+def test_while_a_kind_is_paused_only_a_real_sample_is_made_and_it_is_never_booked(
+        item_id, data, status, made, data_dir, monkeypatch):
+    from tfs import db, pipeline
+    db.upsert_item(item_id, "vertical", "2026-12-02T07:30:00+08:00", status, data)
+    built = []
     monkeypatch.setattr(pipeline, "paused_kinds", lambda: {"vertical"})
-    monkeypatch.setattr(pipeline, "item_dir", lambda i: tmp_path)
     monkeypatch.setattr(pipeline.writers, "research", lambda item: "dossier")
-    monkeypatch.setattr(pipeline, "_produce_video", lambda item, d, dossier: made.append(item["id"]))
-    assert pipeline.produce("2026-12-02-vert0") is False and made == []
-    assert pipeline.produce("sample-vertical-1") is True and made == ["sample-vertical-1"]
+
+    def finish(item, d, dossier):                    # the real _schedule decides what happens to a finished piece
+        built.append(item["id"])
+        pipeline._schedule(item, video="video.mp4")
+
+    monkeypatch.setattr(pipeline, "_produce_video", finish)
+    assert pipeline.produce(item_id) is made
+    assert built == ([item_id] if made else [])
+    assert db.posts_for_item(item_id) == []
+    assert db.get_item(item_id)["status"] == ("sample" if made else status)
+
+
+def test_post_now_stays_refused_while_its_kind_is_paused(data_dir, monkeypatch):
+    from tfs import post_now
+    monkeypatch.setattr(post_now, "paused_kinds", lambda: {"vertical"})
+    monkeypatch.setattr(post_now.notify, "send", lambda *a, **k: None)
+    planned = []
+    monkeypatch.setattr(post_now.editor, "plan", lambda *a, **k: planned.append(a))
+    assert "paused" in post_now.make("vertical", "a topic", "") and planned == []
+
+
+def test_a_lost_look_file_keeps_the_saved_look_and_an_unknown_one_is_picked_again(tmp_path):
+    from tfs.media import looks
+    text, recent = "presyo ng bigas", ["paper"]
+    for name in looks.LOOKS:
+        d = tmp_path / name
+        d.mkdir()
+        assert looks.cached(d, text, recent, saved=name) == name
+        assert looks.cached(d, text, [name]) == name                   # and it is written back for the next resume
+    d = tmp_path / "mixed"
+    d.mkdir()
+    assert looks.cached(d, text, recent, saved="mixed") == looks.pick(text, recent)
 
 
 def test_a_finished_sample_is_never_queued(monkeypatch):

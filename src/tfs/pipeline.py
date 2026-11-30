@@ -290,12 +290,13 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     from .media import looks
     allowed = ((channel()["video"].get("looks") or {}).get("vertical" if vertical else "long_form")) or ["paper"]
     asked = env("TFS_SAMPLE_LOOK")
-    if asked and (item.get("data") or {}).get("sample"):         # a trial of one look; never a real piece
+    if asked and _is_sample(item):                   # a trial of one look; never a real piece
         if asked not in looks.LOOKS:
             raise ValueError(f"unknown sample look {asked!r}")
         allowed = [asked]
     topic_text = " ".join(str((item.get("data") or {}).get(k) or "") for k in ("title", "working_title", "angle", "topic"))
-    look = looks.cached(d, f"{topic_text} {item.get('topic', '')}", db.recent_looks(item["anchor_at"], item["id"]), allowed)
+    look = looks.cached(d, f"{topic_text} {item.get('topic', '')}", db.recent_looks(item["anchor_at"], item["id"]), allowed,
+                        saved=(item.get("data") or {}).get("look") or "")
     item.setdefault("data", {})["look"] = look
     cur = db.get_item(item["id"])                    # saved now, so the next piece can avoid it
     if cur and cur["data"].get("look") != look:
@@ -851,11 +852,16 @@ def _alert_once(key: str, text: str, hours: int = 6) -> None:
     marker.write_text(now().isoformat(timespec="seconds"))
 
 
+def _is_sample(item: dict) -> bool:
+    """A `tfs sample` piece: its id AND the marker _schedule checks before booking. Either one alone is not enough."""
+    return item["id"].startswith("sample-") and (item.get("data") or {}).get("sample") is True
+
+
 def produce(item_id: str) -> bool:
     """Returns False when the item is waiting (local narration, paused kind), so the run moves on to the next one."""
     item = db.get_item(item_id)
-    # a sample is never posted (_schedule checks the same flag), so a new format can be tried while its kind is paused
-    if item["kind"] in paused_kinds() and not item["data"].get("sample"):
+    # a sample is never booked (_schedule), so a new format can be tried while its kind is paused
+    if item["kind"] in paused_kinds() and not _is_sample(item):
         log.info("%s: %s production is paused; left as it is", item_id, item["kind"])
         return False
     d = item_dir(item_id)

@@ -94,8 +94,9 @@ def font_files(name: str) -> list[str]:
     return [f for _, f in look(name).fonts]
 
 
-def cached(d: Path, text: str, recent: list[str], allowed: list[str] | None = None) -> str:
-    """The piece's look, picked once and kept in <item>/look.json so every fix round and re-render keeps it."""
+def cached(d: Path, text: str, recent: list[str], allowed: list[str] | None = None, saved: str = "") -> str:
+    """The piece's look, picked once and kept in <item>/look.json so every fix round and re-render keeps it. If that
+    file is lost or unreadable, the look saved with the item (`saved`) is kept rather than picking a new one."""
     p = d / "look.json"
     if p.exists():
         try:
@@ -104,6 +105,6 @@ def cached(d: Path, text: str, recent: list[str], allowed: list[str] | None = No
                 return name
         except ValueError:
             pass
-    name = pick(text, recent, allowed)
+    name = saved if saved in LOOKS else pick(text, recent, allowed)
     p.write_text(json.dumps({"look": name, "after": recent[:3]}, ensure_ascii=False), encoding="utf-8")
     return name
