@@ -296,7 +296,7 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
         done.update({k: fixes["attempts"][k] for k in pending})
         (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
     plan = cached(d / "atlas.json", AtlasPlan,
-                  lambda: packaging.atlas_plan(item, script, _dossier(d), vertical, notes=notes))
+                  lambda: packaging.atlas_plan(item, script, _dossier(d), vertical, notes=notes, look=look))
     if old_plan is not None:                         # fix rounds converge: scenes that passed keep their plan
         plan = atlas_plan.merge_plans(old_plan, plan, {int(k) for k in pending})
         (d / "atlas.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
@@ -317,7 +317,7 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
         (d / "atlas.json").unlink(missing_ok=True)
         pnotes = notes + "".join(f"\n- scene {sid}: {p}" for sid, ps in sorted(probs.items()) for p in ps)
         fresh = cached(d / "atlas.json", AtlasPlan,
-                       lambda: packaging.atlas_plan(item, script, _dossier(d), vertical, notes=pnotes))
+                       lambda: packaging.atlas_plan(item, script, _dossier(d), vertical, notes=pnotes, look=look))
         plan = atlas_plan.merge_plans(prev, fresh, set(probs))
         (d / "atlas.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
     picker = broll_pick.Picker(d, item["id"])

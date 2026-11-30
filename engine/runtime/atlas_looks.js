@@ -21,12 +21,13 @@
  */
 (function (root) {
   const LOOKS = {
-    paper: () => ({}),
+    // paper: nothing changes for the approved v5 Short; safe verticals grade library photos toward the paper palette
+    paper: ({ SAFE }) => (SAFE ? { css: ".brl .bi,.brl .mi{filter:sepia(.22) saturate(.82) contrast(1.04)}" } : {}),
 
     case: ({ U, px }) => ({
       C: { paper: "#5B3F26", ink: "#1E1A16", red: "#B3121F", teal: "#1F5F5B", yel: "#F2C230", muted: "#5E4A33",
            sheet: "#F5EFDF", white: "#FFFDF6", onInk: "#F5EFDF", onYel: "#1E1A16", docText: "#1E1A16",
-           backdrop: "rgba(74,50,29,.86)", stampBg: "rgba(245,239,223,.92)", chipBg: "rgba(245,239,223,.94)",
+           backdrop: "rgba(96,70,42,.86)", stampBg: "rgba(245,239,223,.92)", chipBg: "rgba(245,239,223,.94)",
            land: "#EADFC2", worldLine: "#B79E70", landLine: "#8E7550", grid: "rgba(255,236,200,.16)", grat: "#B79E70",
            sea0: "#F4ECD8", sea1: "#D9C9A3", empty: "#D8CBAA", xTint: "#F3D3D3", warnTint: "#F7E7B8",
            titleBg: "#1E1A16", titleFg: "#F5EFDF" },
@@ -34,14 +35,14 @@
            ui: "'Courier Prime',Inter,monospace", mono: "'Courier Prime',Inter,monospace", cap: "Montserrat", k: 1, sk: 0.8 },
       bg(el) {
         // cork: two seeded noise layers (fine grain and darker blotches) over a warm brown, then a vignette
-        el("div", "position:absolute;inset:0;background:#7A5734");
+        el("div", "position:absolute;inset:0;background:#93704A");
         el("div", "position:absolute;inset:0", `<svg width="100%" height="100%" style="position:absolute;inset:0"><filter id="cork">` +
           `<feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="3" seed="11" stitchTiles="stitch"/>` +
           `<feColorMatrix values="0 0 0 0 .30 0 0 0 0 .19 0 0 0 0 .09 0 0 0 1.4 -.35"/></filter>` +
           `<filter id="corkb"><feTurbulence type="fractalNoise" baseFrequency=".018" numOctaves="2" seed="5"/>` +
           `<feColorMatrix values="0 0 0 0 .22 0 0 0 0 .13 0 0 0 0 .05 0 0 0 1.2 -.45"/></filter>` +
           `<rect width="100%" height="100%" filter="url(#corkb)"/><rect width="100%" height="100%" filter="url(#cork)"/></svg>`);
-        el("div", "position:absolute;inset:0;background:radial-gradient(ellipse at 50% 42%,rgba(255,220,170,.10),rgba(20,10,0,.55))");
+        el("div", "position:absolute;inset:0;background:radial-gradient(ellipse at 50% 42%,rgba(255,226,180,.16),rgba(20,10,0,.42))");
       },
       grain: "0 0 0 0 .20 0 0 0 0 .13 0 0 0 0 .06 0 0 0 .6 0", grainOpacity: ".28",
       css:
@@ -67,14 +68,14 @@
 
     blueprint: ({ U, px }) => ({
       C: { paper: "#0D3361", ink: "#EAF3FF", red: "#FF6B57", teal: "#5ED6E8", yel: "#FFC247", muted: "#A9C4E6",
-           sheet: "rgba(11,44,86,.86)", white: "rgba(255,255,255,.07)", onInk: "#0D3361", onYel: "#0D3361",
-           docText: "#EAF3FF", backdrop: "rgba(11,42,80,.86)", stampBg: "rgba(11,44,86,.92)", chipBg: "rgba(11,44,86,.92)",
+           sheet: "rgba(11,44,86,.97)", white: "rgba(255,255,255,.07)", onInk: "#0D3361", onYel: "#0D3361",
+           docText: "#EAF3FF", backdrop: "rgba(11,42,80,.95)", stampBg: "rgba(11,44,86,.92)", chipBg: "rgba(11,44,86,.92)",
            land: "rgba(234,243,255,.08)", worldLine: "rgba(234,243,255,.5)", landLine: "rgba(234,243,255,.7)",
            grid: "rgba(234,243,255,.18)", grat: "rgba(234,243,255,.28)", sea0: "#1B5292", sea1: "#0E3A6C",
            empty: "rgba(234,243,255,.14)", xTint: "rgba(255,107,87,.2)", warnTint: "rgba(255,194,71,.18)",
            titleBg: "#0D3361", titleFg: "#EAF3FF" },
       F: { disp: "Oswald,Anton", sans: "Inter,Montserrat", serif: "'Courier Prime',Inter,monospace", ui: "Inter",
-           mono: "'Courier Prime',Inter,monospace", cap: "Montserrat", k: 0.94, sk: 0.8 },
+           mono: "'Courier Prime',Inter,monospace", cap: "Montserrat", k: 0.86, sk: 0.8 },
       bg(el) {
         const g = (a, w, step) => `linear-gradient(rgba(234,243,255,${a}) ${w}px,transparent ${w}px) 0 0/${step}px ${step}px,` +
           `linear-gradient(90deg,rgba(234,243,255,${a}) ${w}px,transparent ${w}px) 0 0/${step}px ${step}px`;
@@ -91,14 +92,14 @@
         `.mf{border:${px(3)} solid rgba(234,243,255,.95)!important;border-radius:0!important;box-shadow:0 0 0 ${px(10)} rgba(13,51,97,.6),0 0 0 ${px(11)} rgba(234,243,255,.5)!important}` +
         `.tr{border-radius:0!important}.td{border-radius:0!important}` +
         `.ml{border-radius:0!important;box-shadow:none!important;border:${px(2)} solid #0D3361}` +
-        `img[src*="tfs_logo"]{box-shadow:0 0 0 ${px(2.5)} rgba(255,255,255,.9),0 2px 8px rgba(0,0,0,.45)!important}` + `.hl{color:#0D3361}.brl .bi,.brl .mi{filter:grayscale(1) contrast(1.1) brightness(1.3)}` + `#atlas{-webkit-mask-image:linear-gradient(180deg,#000 52%,rgba(0,0,0,.28) 70%,rgba(0,0,0,.28) 100%);mask-image:linear-gradient(180deg,#000 52%,rgba(0,0,0,.28) 70%,rgba(0,0,0,.28) 100%)}` + `.bx>div:first-child,.cd>div,.big,.bn{text-wrap:balance}` +
+        `img[src*="tfs_logo"]{box-shadow:0 0 0 ${px(2.5)} rgba(255,255,255,.9),0 2px 8px rgba(0,0,0,.45)!important}` + `.hl{color:#0D3361}.brl .bi,.brl .mi{filter:grayscale(1) contrast(1) brightness(1.14)}` + `#atlas{-webkit-mask-image:linear-gradient(180deg,#000 52%,rgba(0,0,0,.28) 70%,rgba(0,0,0,.28) 100%);mask-image:linear-gradient(180deg,#000 52%,rgba(0,0,0,.28) 70%,rgba(0,0,0,.28) 100%)}` + `.bx>div:first-child,.cd>div,.big,.bn{text-wrap:balance}` +
         `.bw{border-radius:0!important;background:#FFC247!important;color:#0D3361!important;box-shadow:none!important}`,
       brollOver: `<div style="position:absolute;inset:0;background:#2F7BD6;mix-blend-mode:multiply;opacity:.5"></div>` +
         `<div style="position:absolute;inset:0;background:linear-gradient(rgba(234,243,255,.10) 1px,transparent 1px) 0 0/${Math.round(30 * U)}px ${Math.round(30 * U)}px,` +
         `linear-gradient(90deg,rgba(234,243,255,.10) 1px,transparent 1px) 0 0/${Math.round(30 * U)}px ${Math.round(30 * U)}px"></div>`,
       enter(tl, node, s) {
         tl.fromTo(node, { opacity: 0, clipPath: "inset(0% 100% 0% 0%)" },
-          { opacity: 1, clipPath: "inset(0% 0% 0% 0%)", x: 0, y: 0, scale: 1, duration: 0.5, ease: "power2.inOut" }, s.t0);
+          { opacity: 1, clipPath: "inset(0% 0% 0% 0%)", x: 0, y: 0, scale: 1, duration: 0.32, ease: "power2.out" }, s.t0);
       },
     }),
 
@@ -157,7 +158,7 @@
         `.cr,.sl{border:none!important;border-left:${px(6)} solid rgba(244,239,230,.5)!important;border-radius:0!important;box-shadow:none!important}` +
         `.mf{border:none!important;border-radius:0!important;box-shadow:0 ${px(30)} ${px(60)} rgba(0,0,0,.6)!important}` +
         `.tr,.td,.ml{border-radius:0!important;box-shadow:none!important}` +
-        `img[src*="tfs_logo"]{box-shadow:0 0 0 ${px(2.5)} rgba(255,255,255,.9),0 2px 8px rgba(0,0,0,.45)!important}` + `.hl{color:#0E0D0C}.brl .bi,.brl .mi{filter:contrast(1.08) saturate(1.05) sepia(.08)}` + `#atlas{-webkit-mask-image:linear-gradient(180deg,#000 52%,rgba(0,0,0,.28) 70%,rgba(0,0,0,.28) 100%);mask-image:linear-gradient(180deg,#000 52%,rgba(0,0,0,.28) 70%,rgba(0,0,0,.28) 100%)}` + `.bx>div:first-child,.cd>div,.big,.bn{text-wrap:balance}` + `.big,.bn,.wb,.bv,.stp,.cd>div:first-child,.dc>div:nth-child(2){font-family:Oswald,Anton!important}` +
+        `img[src*="tfs_logo"]{box-shadow:0 0 0 ${px(2.5)} rgba(255,255,255,.9),0 2px 8px rgba(0,0,0,.45)!important}` + `.bx{background:#F4EFE6!important}.bx>div{color:#16130F!important}.bx>div+div{color:#E4572E!important}` + `.hl{color:#0E0D0C}.brl .bi,.brl .mi{filter:contrast(1.08) saturate(1.05) sepia(.08)}` + `#atlas{-webkit-mask-image:linear-gradient(180deg,#000 52%,rgba(0,0,0,.28) 70%,rgba(0,0,0,.28) 100%);mask-image:linear-gradient(180deg,#000 52%,rgba(0,0,0,.28) 70%,rgba(0,0,0,.28) 100%)}` + `.bx>div:first-child,.cd>div,.big,.bn{text-wrap:balance}` + `.big,.bn,.wb,.bv,.stp,.cd>div:first-child,.dc>div:nth-child(2){font-family:Oswald,Anton!important}` +
         `.bw{font-family:'Playfair Display',Georgia,serif!important;background:rgba(14,13,12,.7)!important;color:#F4EFE6!important;` +
         `border-left:${px(6)} solid #E4572E;border-radius:0!important;box-shadow:none!important}`,
       brollOver: `<div style="position:absolute;inset:0;background:#8A5A2B;mix-blend-mode:color;opacity:.28"></div>` +

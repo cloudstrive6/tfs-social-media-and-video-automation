@@ -42,7 +42,7 @@
   stage.style.background = C.paper;
   if (SAFE) el("style", "",                         // detail inspection, 2026-11-30: no single word left alone on a line,
     ".ct,.sl,.bx div,.cd div,.dc div,.dp div,.ti div{text-wrap:pretty}.dp{box-sizing:border-box}" +
-    ".bdg,.ltn,.ltr,.pnl div,.lt div,.ml{text-wrap:balance}");          // short labels, dates and source lines balance   // law page in the safe width
+    ".bdg,.ltn,.ltr,.pnl div,.lt div,.ml,.cd div,.dp div span{text-wrap:balance}");          // short labels, dates and source lines balance   // law page in the safe width
   if (LK.css) el("style", "", LK.css);              // the look's card, b-roll and caption treatment (class selectors)
   if (LK.bg) LK.bg(el);                             // the look's own backdrop layers
   else {
@@ -87,7 +87,9 @@
     if (s.instant) tl.set(node, { opacity: 1, y: 0, x: 0, scale: 1 }, s.t0);
     else if (LK.enter) LK.enter(tl, node, s, from);   // the look's own entrance grammar
     else tl.fromTo(node, Object.assign({ opacity: 0 }, from || { y: 30 * U }), { opacity: 1, y: 0, x: 0, scale: 1, duration: 0.35, ease: "power2.out" }, s.t0);
-    tl.to(node, { opacity: 0, duration: 0.25, ease: "power1.in" }, Math.max(s.t0 + 0.4, s.t1 - 0.25));
+    // safe verticals: the outgoing layer stays fully up under the incoming one and goes after it (2026-11-30 detail
+    // inspection: in a crossfade both were half see-through and the map flashed between them)
+    tl.to(node, { opacity: 0, duration: 0.25, ease: "power1.in" }, SAFE ? s.t1 + 0.3 : Math.max(s.t0 + 0.4, s.t1 - 0.25));
   }
   // a layer that builds its own parts: on safe verticals it fades in over 0.2 s instead of appearing at once (2026-11-30
   // review: the hard cut into the closing cards popped); the approved v5 Short keeps its instant set
@@ -158,7 +160,7 @@
         if (v) n.querySelector(".vslot").replaceWith(v);
       }
       if (s.instant) tl.set(n, { opacity: 1 }, s.t0); else tl.fromTo(n, { opacity: 0 }, { opacity: 1, duration: 0.25 }, s.t0);
-      tl.to(n, { opacity: 0, duration: 0.2 }, Math.max(s.t0 + 0.3, s.t1 - 0.2));
+      tl.to(n, { opacity: 0, duration: 0.2 }, SAFE ? s.t1 + 0.3 : Math.max(s.t0 + 0.3, s.t1 - 0.2));
       const img = n.querySelector(".bi");
       if (img) tl.fromTo(img, { scale: 1.0, xPercent: 0 }, { scale: 1.12, xPercent: s.pan || -2, duration: s.t1 - s.t0, ease: "none" }, s.t0);
       const w = n.querySelector(".bw");
@@ -179,7 +181,8 @@
         `<svg class="ring" viewBox="0 0 100 40" preserveAspectRatio="none" style="position:absolute;left:-6%;top:-30%;width:112%;height:160%;overflow:visible">` +
         `<path d="M 8 22 C 6 6, 70 2, 92 12 C 102 20, 88 36, 50 37 C 18 38, 2 30, 10 14" fill="none" stroke="${C.red}" stroke-width="${px(3.5)}" stroke-linecap="round" vector-effect="non-scaling-stroke" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg></span></div>` +
         `<div class="db" style="font:400 ${px((V ? (vlong ? 25 : long ? 30 : 36) : (long ? 25 : 32)) * F.sk)}/1.5 ${F.serif};color:${C.docText}">${body}</div>${badge(s.src)}</div>`;
-      n.querySelectorAll(".hl").forEach((h) => h.setAttribute("style", `background-image:linear-gradient(${C.yel},${C.yel});background-repeat:no-repeat;background-position:0 70%;background-size:0% 70%;padding:0 ${px(3)}`));
+      n.querySelectorAll(".hl").forEach((h) => h.setAttribute("style", `background-image:linear-gradient(${C.yel},${C.yel});background-repeat:no-repeat;background-position:0 70%;background-size:0% 70%;padding:0 ${px(3)}` +
+        (SAFE && h.textContent.length <= 28 ? ";white-space:nowrap" : "")));   // a short highlight never splits (2026-11-30)
       inOut(n, s, { y: 60 * U, rotation: -4 });
       tl.to(n.querySelector(".ring path"), { attr: { "stroke-dashoffset": 0 }, duration: 0.6, ease: "power1.inOut" }, s.t0 + 0.35);   // hand-drawn circle
       (s.hl || []).forEach((h, i) => tl.to(n.querySelectorAll(".hl")[i], { backgroundSize: "100% 70%", duration: 0.7, ease: "power1.inOut" },
@@ -199,7 +202,7 @@
       show(n, s);
       s.items.forEach((_, i) => tl.fromTo(n.querySelectorAll(".cd")[i], { opacity: 0, y: 50 * U }, { opacity: 1, y: 0, duration: 0.35, ease: "back.out(1.6)" },
         s.t0 + i * Math.max(0.5, (s.t1 - s.t0 - 1) / s.items.length)));
-      tl.to(n, { opacity: 0, duration: 0.25 }, s.t1 - 0.25);
+      tl.to(n, { opacity: 0, duration: 0.25 }, SAFE ? s.t1 + 0.3 : s.t1 - 0.25);
     },
     bars(s) {
       const n = layer(true);
@@ -224,7 +227,7 @@
       show(n, s);
       s.items.forEach((_, i) => tl.fromTo(n.querySelectorAll(".ti")[i], { opacity: 0, x: -40 * U }, { opacity: 1, x: 0, duration: 0.35 },
         s.t0 + i * Math.max(0.6, (s.t1 - s.t0 - 1.5) / (s.items.length + (s.foot ? 1 : 0)))));
-      tl.to(n, { opacity: 0, duration: 0.25 }, s.t1 - 0.25);
+      tl.to(n, { opacity: 0, duration: 0.25 }, SAFE ? s.t1 + 0.3 : s.t1 - 0.25);
     },
     compare(s) {
       const n = layer(true);
@@ -246,7 +249,7 @@
       show(n, s);
       s.items.forEach((_, i) => tl.fromTo(n.querySelectorAll(".sr")[i], { opacity: 0, y: 30 * U }, { opacity: 1, y: 0, duration: 0.4 },
         s.t0 + i * Math.max(0.8, (s.t1 - s.t0 - 1) / s.items.length)));
-      tl.to(n, { opacity: 0, duration: 0.25 }, s.t1 - 0.25);
+      tl.to(n, { opacity: 0, duration: 0.25 }, SAFE ? s.t1 + 0.3 : s.t1 - 0.25);
     },
     split(s) {
       const n = layer();
@@ -325,6 +328,8 @@
     const wm = document.createElement("div");      // the platform safe zone (y 360 to 1420, clear of the right-side buttons)
     const o = [[2, 0], [-2, 0], [0, 2], [0, -2], [1.4, 1.4], [-1.4, 1.4], [1.4, -1.4], [-1.4, -1.4]].map(([x, y]) => `${x}px ${y}px 0 rgba(15,20,32,.85)`).join(",");
     wm.setAttribute("style", `position:absolute;left:${0.06 * W}px;top:${0.125 * H}px;display:flex;align-items:center;gap:${0.012 * W}px;opacity:.9;pointer-events:none`);
+    if (SAFE) Object.assign(wm.style, { background: "rgba(15,20,32,.38)", padding: `${0.006 * W}px ${0.016 * W}px ${0.006 * W}px ${0.006 * W}px`,
+      borderRadius: `${0.04 * W}px` });   // a soft plate: the white handle read light on light over cream paper (2026-11-30)
     wm.innerHTML = `<img src="textures/tfs_logo.png" style="width:${0.058 * W}px;height:${0.058 * W}px;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.45)">` +
       `<div style="font:800 ${0.027 * W}px Montserrat;color:#fff;letter-spacing:.5px;text-shadow:${o},0 3px 8px rgba(0,0,0,.4)">@thefilipinostandard</div>`;
     stage.appendChild(wm);

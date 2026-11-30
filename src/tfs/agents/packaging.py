@@ -87,7 +87,17 @@ def _lost_lines(before: SeoPack, after: SeoPack) -> list[str]:
     return sorted(urls(before) - urls(after)) + sorted(chapters(before) - chapters(after))
 
 
-def atlas_plan(item: dict, script: Script, dossier: str, vertical: bool, notes: str = "") -> "AtlasPlan":
+def _look_brief(look: str) -> str:
+    """The piece's whole-video look and what to plan differently in it (media/looks.py; owner, 2026-11-30: "different
+    styles/designs of the video as whole"), so the looks differ in layout and pacing, not only in colour."""
+    if not look:
+        return ""
+    from ..media.looks import look as _look
+    lk = _look(look)
+    return f"# Look of this piece: {lk.label}\n{lk.grammar}\n\n" if lk.grammar else ""
+
+
+def atlas_plan(item: dict, script: Script, dossier: str, vertical: bool, notes: str = "", look: str = "") -> "AtlasPlan":
     """Atlas Designer (style v2): maps, real photos, documents, cards and charts for every scene, each cutaway
     anchored on the word it shows."""
     from ..models import AtlasPlan
@@ -97,7 +107,7 @@ def atlas_plan(item: dict, script: Script, dossier: str, vertical: bool, notes: 
            if vertical else "Format: 16:9 long-form. At least one real photo every 20 s; one hero shot at most.")
     plan = llm.structured(
         "atlas_designer",
-        f"{fmt}\n\n{_ctx(item)}\n\n"
+        f"{fmt}\n\n{_look_brief(look)}{_ctx(item)}\n\n"
         f"# Script (final, fact-checked; one AtlasScene per scene id, at_word copied from that scene's text)\n"
         f"{script.model_dump_json()}\n\n# Dossier (exact law text for doc shots, facts for cards)\n{dossier[:30000]}"
         + (f"\n\n# Review team notes on the last render: fix these scenes{notes}" if notes else ""),

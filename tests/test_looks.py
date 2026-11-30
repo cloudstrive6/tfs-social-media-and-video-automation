@@ -171,3 +171,11 @@ def test_specific_photos_never_appear_in_a_piece_about_wrongdoing_and_generic_on
     (tmp_path / "item").mkdir()
     got = [p.library_photo("walang tugma", i, i + 2) for i in range(4)]
     assert [g["library"] if g else None for g in got] == ["sky1", "sky2", None, None]   # at most two per video
+
+
+def test_the_designer_is_told_the_look_and_its_grammar():
+    from tfs.agents.packaging import _look_brief
+    assert "Case File" in _look_brief("case") and "doc" in _look_brief("case")
+    assert "photo-led" in _look_brief("film")
+    assert _look_brief("") == ""
+    assert all(lk.grammar for lk in looks.LOOKS.values())
