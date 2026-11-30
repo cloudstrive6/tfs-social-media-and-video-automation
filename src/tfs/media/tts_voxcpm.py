@@ -183,7 +183,7 @@ def listen_points(script_text: str) -> list[str]:
 
 _LAYER: list | None = None
 
-# Law numbers are cited in pairs, like years (Bryce, 2026-11-30: Republic Act 7160 is "seventy one sixty", not
+# Law numbers are cited in pairs, like years (owner, 2026-11-30: Republic Act 7160 is "seventy one sixty", not
 # "seven thousand one hundred sixty"): "9184" ninety-one eighty-four, "1177" eleven seventy-seven, "9003" ninety
 # oh three, "386" three eighty-six, "11032" eleven oh thirty-two. Captions keep the digits.
 _LAW = re.compile(r"\b(Republic\s+Act|R\.?A\.?|R-A|Presidential\s+Decree|P\.?D\.?|P-D|Executive\s+Order|E\.?O\.?|"

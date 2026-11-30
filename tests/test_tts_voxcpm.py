@@ -324,7 +324,7 @@ def test_rule_never_met_keeps_the_best_take_flagged(tmp_path, monkeypatch):
 
 
 def test_law_numbers_are_read_in_pairs():
-    """Bryce, 2026-11-30: Republic Act 7160 is cited "seventy one sixty", not "seven thousand one hundred sixty"."""
+    """The owner, 2026-11-30: Republic Act 7160 is cited "seventy one sixty", not "seven thousand one hundred sixty"."""
     from tfs.media.tts_voxcpm import letter_match, spoken
     assert spoken("Ayon sa Republic Act 7160, ang Local Government Code") == \
         "Ayon sa Republic Act seventy-one sixty, ang Local Government Code"
