@@ -6,6 +6,7 @@ import logging
 import re
 
 from .. import llm
+from ..amounts import amount_changes, range_problems
 from ..config import channel
 from ..models import FactCheck, HookReview, Script
 from ..taglish_lint import TL_BARE, TL_NUM, TL_ORD, script_problems
@@ -96,6 +97,9 @@ def fact_check(script: Script, dossier: str, kind: str = "", hook_text: str = ""
                "*asterisk* highlights around the same phrase.\n\n")
     if hook_text:
         fmt += f"# On-screen hook text (check it too; return it corrected in on_screen_hook_text)\n{hook_text}\n\n"
+    ranges = [f"- scene {s.id}: {p}" for s in script.scenes for p in range_problems(s.text)]
+    if ranges and kind != "carousel":                # only this step has the dossier, so only it may settle a scale
+        fmt += "# Money ranges to settle from the dossier (rule 3)\n" + "\n".join(ranges) + "\n\n"
     return llm.structured(
         "fact_checker",
         f"{fmt}# Dossier (the only evidence you may rely on)\n{dossier}\n\n# Script\n{script.model_dump_json()}",
@@ -152,15 +156,41 @@ def _same_content(a: Script, b: Script) -> bool:
     return True
 
 
+def _amounts_changed(checked: Script, edited: Script) -> list[str]:
+    return amount_changes([s.text for s in checked.scenes], [s.text for s in edited.scenes])
+
+
 def narration_edit(script: Script) -> Script:
     """Narration Editor: numbers/dates/acronyms as spoken, no emphasis hyphens, no word split across scenes.
+    It has no dossier, so every big amount must keep its value (`amounts.amount_changes`): an edit that changes one
+    gets one more try, then the fact-checked script is used whole (scenes of two versions are never mixed, because
+    an edit may move words between scenes).
     Then the Taglish lint (owner, 2026-11-25: "Sa 7 buwan ng 2026"): if the edit still has unnatural patterns,
-    one more pass with the problems listed; the retry is kept only if it keeps the scenes and has fewer problems.
-    What remains is logged, never fatal."""
+    one more pass with the problems listed; the retry is kept only if it keeps the scenes and the amounts and has
+    fewer problems. What remains is logged, never fatal."""
     ids = [s.id for s in script.scenes]
     edited = llm.structured("narration_editor", f"# Script\n{script.model_dump_json()}", Script)
     if [s.id for s in edited.scenes] != ids:        # must be the same scenes; otherwise keep the original
         return script
+    changed = _amounts_changed(script, edited)
+    if changed:
+        log.warning("narration: the edit changed amounts (%s); one more try", "; ".join(changed))
+        try:
+            edited = llm.structured(
+                "narration_editor",
+                f"# Script\n{script.model_dump_json()}\n\n# Your last edit changed these amounts. Edit the script "
+                f"above again and keep every amount worth exactly what it says (rule 12)\n"
+                + "\n".join(f"- {c}" for c in changed),
+                Script,
+            )
+        except llm.UsageLimitError:                 # nothing safe to keep yet: the piece waits, as on the first call
+            raise
+        except Exception as e:
+            log.warning("narration: the second edit failed (%s); using the fact-checked script", e)
+            return script
+        if [s.id for s in edited.scenes] != ids or _amounts_changed(script, edited):
+            log.warning("narration: the second edit is not safe either; using the fact-checked script")
+            return script
     problems = script_problems([s.text for s in edited.scenes])
     if not problems:
         return edited
@@ -169,13 +199,13 @@ def narration_edit(script: Script) -> Script:
         retry = llm.structured(
             "narration_editor",
             f"# Script\n{edited.model_dump_json()}\n\n# Unnatural Taglish still in this script: fix each one "
-            f"(rules 7 to 11), change nothing else\n{feedback}",
+            f"(rules 7 to 12), change nothing else\n{feedback}",
             Script,
         )
     except Exception as e:                          # the first edit is good enough to keep; never lose it here
         log.warning("narration: Taglish retry failed (%s); keeping the first edit", e)
         retry = None
-    if retry is not None and _same_content(edited, retry):
+    if retry is not None and _same_content(edited, retry) and not _amounts_changed(script, retry):
         left = script_problems([s.text for s in retry.scenes])
         if len(left) < len(problems):
             edited, problems = retry, left

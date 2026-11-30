@@ -91,6 +91,10 @@ _TL_WEEKDAY = {"monday": "Lunes", "tuesday": "Martes", "wednesday": "Miyerkoles"
                "friday": "Biyernes", "saturday": "Sabado", "sunday": "Linggo"}
 
 
+# "₱42.3B" is voiced "forty-two point three pesosB" and "₱42.3-billion" "...pesos-billion".
+_GLUED_SCALE = re.compile(r"[₱$]\s?\d[\d,]*(?:\.\d+)?(?:-(?:million|billion|trillion)|[\s-]?(?:[KkMBT]|[mbt]n))\b")
+
+
 def _prev_word(text: str, pos: int) -> str:
     words = re.findall(r"[A-Za-z]+", text[:pos])
     return words[-1].lower() if words else ""
@@ -159,6 +163,8 @@ def problems(text: str) -> list[str]:
         out.append(f'"{m.group(0)}": the narrator would say "ika-" plus an English number; write {fix}')
     for m in _TL_SCALE.finditer(t):
         out.append(f'"{m.group(0)}": digits take English scale words (trillion, billion, million)')
+    for m in _GLUED_SCALE.finditer(t):
+        out.append(f'"{m.group(0)}": write the same scale as a separate word ("₱42.3 billion") or the amount in full ("₱5,000")')
     for m in _PORSYENTO.finditer(t):
         out.append(f'"{m.group(0)}": write the percent sign ("55.9%"), read as "percent"')
     for m in _TL_MONTH_DIGIT.finditer(t):
