@@ -97,8 +97,7 @@ def test_plan_qc_asks_the_scene_in_the_gap_for_a_photo():
 def test_fill_swaps_pictograms_then_plain_maps_and_shows_the_library_label():
     shots = [_shot("map", 0, 0, instant=True), _shot("bigtext", 0, 2.6, hook=True, instant=True),
              _shot("map", 2.6, 5.3), _shot("barchart", 5.3, 11.6),
-             _shot("media", 11.6, 15.6, icon="building", name="PAYMENT LEAVES FIRST", role="DPWH OFFICE",
-                   rows=[{"text": "2 auditors"}], stamp={"text": "AUDIT"}, chips=[{"text": "NOT A FINDING OF GUILT"}]),
+             _shot("media", 11.6, 15.6, icon="building", name="PAYMENT LEAVES FIRST"),
              _shot("map", 15.6, 19.6, label="BULACAN"), _shot("cards", 19.6, 30)]
     calls = []
 
@@ -110,8 +109,7 @@ def test_fill_swaps_pictograms_then_plain_maps_and_shows_the_library_label():
     out = atlas_plan.fill_photos(shots, 30, find, 10)
     m = out[4]
     assert m["k"] == "media" and m["src"] == "assets/lib-1.jpg" and m["name"] == "A FLOODED STREET IN MANILA (FILE)"
-    assert "role" not in m and m["rows"] == [{"text": "2 auditors"}] and m["stamp"] == {"text": "AUDIT"}
-    assert "chips" not in m
+    assert "icon" not in m and (m["t0"], m["t1"]) == (11.6, 15.6)
     assert out[5]["k"] == "map" and not out[5].get("src")          # a labelled map is never swapped
     assert out[2]["k"] == "broll" and out[2]["word"] == "A FLOODED STREET IN MANILA (FILE)"
     assert out[0]["k"] == "map" and out[1].get("hook")             # the opener and the hook card stay
@@ -264,3 +262,184 @@ def test_the_sample_workflow_offers_exactly_the_real_looks():
     on = yaml.safe_load((wf / "sample.yml").read_text(encoding="utf-8"))[True]      # YAML reads the key `on` as true
     assert set(on["workflow_dispatch"]["inputs"]["look"]["options"]) == {"", *looks.LOOKS}
     assert "TFS_SAMPLE_LOOK: ${{ inputs.look }}" in (wf / "_run.yml").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- photos cut into other shots (first cloud trial)
+def _trial_shots():
+    """The shape of the first cloud trial: no full-screen photo for 14 s, then 20 s."""
+    return [
+        {"k": "bigtext", "text": "HOOK", "hook": True, "t0": 0.0, "t1": 2.6},
+        {"k": "dates", "t0": 2.6, "t1": 7.95, "items": [{"big": "4", "at": 2.8}, {"big": "18", "at": 2.82}]},
+        {"k": "doc", "t0": 7.95, "t1": 14.0, "lines": ["x"]},
+        {"k": "media", "src": "assets/a.jpg", "t0": 14.0, "t1": 16.6},
+        {"k": "checklist", "t0": 16.6, "t1": 24.0, "items": [{"text": "a", "at": 17.0}, {"text": "b", "at": 18.0}]},
+        {"k": "barchart", "t0": 24.0, "t1": 28.0, "items": [{"num": 16, "at": 26.2}, {"num": 14, "at": 26.6}]},
+        {"k": "bigtext", "text": "END", "t0": 28.0, "t1": 32.0},
+    ]
+
+
+def _finder(log):
+    def find(s):
+        log.append((s["k"], s["t0"], s["t1"]))
+        return {"kind": "photo", "src": f"assets/lib-{len(log)}.jpg", "label": f"PHOTO {len(log)} (FILE)", "credit": "c",
+                "library": f"p{len(log)}"}
+    return find
+
+
+def test_a_photo_is_cut_in_where_nothing_can_be_swapped_and_the_timeline_stays_whole():
+    shots, log = _trial_shots(), []
+    assert atlas_plan.photo_gaps(shots, 32.0) == [(0.0, 14.0), (16.6, 32.0)]
+    assert atlas_plan.fill_photos(shots, 32.0, _finder([])) == shots            # nothing to swap
+    out = atlas_plan.insert_photos(shots, 32.0, _finder(log))
+    assert atlas_plan.photo_gaps(out, 32.0) == [] and log and all(k == "insert" for k, _, _ in log)
+    for x, y in zip(out, out[1:]):                                             # no hole, no overlap
+        assert x["t1"] == pytest.approx(y["t0"], abs=0.002) and x["t1"] > x["t0"]
+    assert out[0]["t0"] == 0.0 and out[-1]["t1"] == 32.0
+    new = [s for s in out if str(s.get("library", "")).startswith("p")]
+    assert new and all(s["k"] == "broll" and s["word"].endswith("(FILE)") and s["t1"] - s["t0"] >= atlas_plan.MIN_SHOT - 0.001
+                       for s in new)
+
+
+def test_a_photo_never_covers_a_time_tied_to_a_word_or_a_card_that_is_still_building():
+    for s in _trial_shots():
+        for a, b in atlas_plan.photo_slots(s):
+            assert not [t for t in atlas_plan._anchors(s) if a <= t < b]
+            if b == s["t1"]:
+                assert atlas_plan.ready_at(dict(s, t1=a)) + atlas_plan.READ <= a + 0.01
+    late = {"k": "checklist", "t0": 0.0, "t1": 6.0, "items": [{"text": "a", "at": 1.0}, {"text": "b", "at": 4.6}]}
+    assert atlas_plan.photo_slots(late) == []
+    stamped = {"k": "doc", "t0": 0.0, "t1": 7.0, "stamp": {"text": "X", "at": 6.0}}
+    assert atlas_plan.photo_slots(stamped) == []
+    for fixed in ({"k": "bigtext", "t0": 0, "t1": 9}, {"k": "doc", "t0": 0, "t1": 9, "instant": True},
+                  {"k": "doc", "t0": 0, "t1": 9, "hook": True}, {"k": "broll", "src": "a.jpg", "t0": 0, "t1": 9}):
+        assert atlas_plan.photo_slots(fixed) == []
+
+
+@pytest.mark.parametrize("says", [
+    {"stamp": {"text": "CONTESTED", "at": 5.0}},                     # would call the building contested
+    {"rows": [{"text": "Decides what counts as an answer", "at": 5.0}]},   # would say the building decides
+    {"role": "THE SENATE PRESIDENT PRESIDES"},                       # who presides would be lost
+    {"chips": [{"text": "NOT A FINDING OF GUILT"}]},                 # the honesty note would be lost
+])
+def test_a_card_that_makes_a_point_is_never_swapped_for_a_photo(says):
+    plain = {"k": "media", "icon": "building", "name": "2/3 OF ALL MEMBERS", "t0": 4.0, "t1": 8.0}
+    shots, log = [{**plain, **says}], []
+    assert atlas_plan.fill_photos(shots, 16.0, _finder(log)) == shots
+    assert atlas_plan.swap_icons(shots, _finder(log)) == shots and log == []
+    swapped = atlas_plan.fill_photos([plain], 16.0, _finder(log))[0]
+    assert swapped["src"] and swapped["name"].endswith("(FILE)") and "stamp" not in swapped
+
+
+def test_an_icon_card_becomes_a_photo_of_its_own_line_even_without_a_gap():
+    shots = [{"k": "broll", "src": "a.jpg", "t0": 0.0, "t1": 4.0},
+             {"k": "media", "icon": "building", "name": "SENATE", "t0": 4.0, "t1": 8.0},
+             {"k": "media", "icon": "coins", "name": "VOTES", "stamp": {"text": "CONTESTED", "at": 9.0}, "t0": 8.0, "t1": 11.0}]
+    log = []
+    out = atlas_plan.swap_icons(shots, _finder(log))
+    assert log == [("media", 4.0, 8.0)]                          # asked as a media card: the caller refuses generic photos
+    assert out[1]["src"] and out[1]["name"].endswith("(FILE)")
+    assert (out[1]["t0"], out[1]["t1"]) == (4.0, 8.0) and out[0] == shots[0] and out[2] == shots[2]
+    assert atlas_plan.swap_icons(shots, lambda s: None) == shots
+    assert atlas_plan.swap_icons(shots, _finder([]), ok=lambda x: False) == shots
+
+
+def test_a_gap_that_is_barely_too_long_is_closed_by_starting_its_photo_sooner():
+    shots = [{"k": "broll", "src": "a.jpg", "t0": 0.0, "t1": 2.0},
+             {"k": "map", "t0": 2.0, "t1": 7.0, "stamp": {"text": "X", "at": 6.9}},
+             {"k": "doc", "t0": 7.0, "t1": 12.3}, {"k": "broll", "src": "b.jpg", "t0": 12.3, "t1": 14.0}]
+    none = lambda s: None  # noqa: E731
+    out = atlas_plan.insert_photos(shots, 14.0, none)
+    assert out[2]["t1"] == out[3]["t0"] == 12.0 and out[3]["t1"] == 14.0 and atlas_plan.photo_gaps(out, 14.0) == []
+    late = [*shots[:2], dict(shots[2], stamp={"text": "Y", "at": 11.8}), shots[3]]
+    assert atlas_plan.insert_photos(late, 14.0, none) == late                  # the stamp needs that time
+    far = [*shots[:2], dict(shots[2], t1=12.9), dict(shots[3], t0=12.9)]
+    assert atlas_plan.insert_photos(far, 14.0, none) == far                    # more than NUDGE too long
+    assert atlas_plan.insert_photos(shots, 14.0, none, ok=lambda x: False) == shots
+
+
+def test_on_safe_verticals_a_photo_label_and_its_credit_share_one_stack():
+    js = (RUNTIME / "atlas.js").read_text(encoding="utf-8")
+    assert "flex-direction:column" in js and "${word}${credit}</div>` : word + credit" in js
+    assert "top:64%;max-width:74%" not in js                                    # the old fixed place under the label
+
+
+def test_a_refused_cut_uses_up_no_photo_and_changes_nothing():
+    shots, log = _trial_shots(), []
+    assert atlas_plan.insert_photos(shots, 32.0, _finder(log), ok=lambda x: False) == shots and log == []
+    assert atlas_plan.insert_photos(shots, 32.0, lambda s: None) == shots       # no honest photo: nothing is cut in
+
+
+def test_a_chart_that_starts_empty_gets_its_photo_before_the_first_bar():
+    chart = {"k": "barchart", "t0": 25.1, "t1": 30.0, "items": [{"num": 16, "at": 27.25}, {"num": 14, "at": 28.0}]}
+    assert atlas_plan.photo_slots(chart)[0] == (25.1, 26.9)
+    chart["items"][1].pop("at")                       # an unanchored bar would move if the chart started later
+    assert (25.1, 26.9) not in atlas_plan.photo_slots(chart)
+
+
+def test_an_empty_start_is_covered_even_without_a_photo_gap_but_never_by_a_generic_photo():
+    chart = {"k": "barchart", "t0": 4.0, "t1": 8.5, "items": [{"num": 16, "at": 6.2}, {"num": 14, "at": 7.0}]}
+    shots, log = [{"k": "broll", "src": "a.jpg", "t0": 0.0, "t1": 4.0}, chart], []
+    assert atlas_plan.photo_gaps(shots, 8.5) == []
+    out = atlas_plan.cover_heads(shots, _finder(log))
+    assert log == [("head", 4.0, 5.8)]                           # asked as a head: the caller refuses generic photos
+    assert [(s["k"], s["t0"], s["t1"]) for s in out] == [("broll", 0.0, 4.0), ("broll", 4.0, 5.8), ("barchart", 5.8, 8.5)]
+    assert out[2]["items"] == chart["items"]                     # the bars stay on their words
+    assert atlas_plan.cover_heads(shots, lambda s: None) == shots
+    log.clear()
+    assert atlas_plan.cover_heads(shots, _finder(log), ok=lambda x: False) == shots and log == []
+
+
+def test_the_last_bar_borrows_time_only_from_the_same_scene_and_only_when_it_can_be_spared():
+    chart = {"k": "barchart", "t0": 25.1, "t1": 28.9, "items": [{"num": 16, "at": 27.2}, {"num": 14, "at": 28.0}]}
+    nxt = {"k": "media", "icon": "building", "t0": 28.9, "t1": 32.1, "stamp": {"text": "CONTESTED", "at": 29.97}}
+    out = atlas_plan.hold_last([chart, nxt], [0.0])
+    assert out[0]["t1"] == out[1]["t0"] == pytest.approx(29.4) and out[1]["t1"] == 32.1
+    same = [chart, nxt]
+    assert atlas_plan.hold_last(same, [0.0, 28.9]) == same                      # the next shot is another scene
+    assert atlas_plan.hold_last(same, [0.0], ok=lambda x: False) == same
+    early = dict(nxt, stamp={"text": "CONTESTED", "at": 29.5})
+    assert atlas_plan.hold_last([chart, early], [0.0]) == [chart, early]        # its stamp would land too soon
+    short = dict(nxt, t1=31.0)
+    assert atlas_plan.hold_last([chart, short], [0.0]) == [chart, short]
+
+
+def test_the_wrongdoing_check_reads_the_whole_piece_but_a_match_needs_the_line():
+    from tfs.media.broll_library import Entry
+    lib = Library([Entry(id="hall", label="A NAMED HALL", tags=["hall"], file="a.jpg", specific=True),
+                   Entry(id="sc", label="SUPREME COURT", tags=["supreme court"], file="b.jpg")])
+    assert lib.match("the hall").id == "hall"
+    assert lib.match("the hall", context="a ghost project audit") is None
+    assert lib.match("nothing here", context="supreme court") is None
+
+
+@pytest.mark.parametrize("answers, dropped", [
+    ([(1, True), (2, True)], set()),
+    ([(1, True), (2, False)], {"b.jpg"}),
+    ([(1, True)], {"b.jpg"}),                                  # left out: unchecked, so not shown
+    ([(1, True), (1, False), (2, True)], {"a.jpg"}),           # two answers that disagree
+    (None, {"a.jpg", "b.jpg"}),                                # the check failed
+])
+def test_an_unchecked_photo_is_never_shown(answers, dropped, tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from tfs import llm, pipeline
+
+    def check(*a, **k):
+        if answers is None:
+            raise RuntimeError("model unavailable")
+        return NS(photos=[NS(index=i, matches=m) for i, m in answers], model_dump_json=lambda indent=1: "{}")
+
+    monkeypatch.setattr(llm, "structured_with_images", check)
+    shots = [{"k": "broll", "src": "a.jpg", "word": "A"}, {"k": "media", "src": "b.jpg", "name": "B"}]
+    assets = {"a.jpg": tmp_path / "a.jpg", "b.jpg": tmp_path / "b.jpg"}
+    assert pipeline._photo_check({"id": "x", "topic": "t"}, tmp_path, None, shots, assets) == dropped
+
+
+def test_the_reviewed_library_covers_the_institutions_tfs_explains():
+    import yaml
+    rows = yaml.safe_load((ROOT / "config" / "broll_library.yaml").read_text(encoding="utf-8"))["photos"]
+    assert len({r["id"] for r in rows}) == len(rows) and all(r["label"] and r["source"] for r in rows)
+    entries = [r for r in rows if "senate" in r["tags"]]
+    assert len(entries) >= 4 and any("supreme court" in r["tags"] for r in rows)
+    assert not [r["id"] for r in rows if "rizal" in r["tags"]]                  # Rizal province is not the monument
+

@@ -104,12 +104,14 @@ class Picker:
             log.warning("%s: the b-roll library is empty or could not be loaded", self.video_id)
         return len(self.library.entries)
 
-    def library_photo(self, text: str, t0: float, t1: float, generic: bool = True) -> dict | None:
+    def library_photo(self, text: str, t0: float, t1: float, generic: bool = True,
+                      context: str = "") -> dict | None:
         """A reviewed library photo whose subject phrases match `text` (media/broll_library.py), each used once per
         video, logged like any photo. Returns broll fields with `label`, the photo's own honest caption, which the
         caller shows instead of the narration's word."""
         self._load_library()
-        e = self.library.match(text, self.used_library, generic=generic and self.generic_used < GENERIC_MAX)
+        e = self.library.match(text, self.used_library, generic=generic and self.generic_used < GENERIC_MAX,
+                               context=context)
         if e is None:
             return None
         if e.generic and not any(_t in text.lower() for _t in e.tags):

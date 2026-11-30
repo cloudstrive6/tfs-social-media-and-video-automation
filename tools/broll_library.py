@@ -64,6 +64,22 @@ TOPICS2: dict[str, list[str]] = {
     "dpwh": ["Department of Public Works and Highways central office", "DPWH building Bonifacio Drive"],
 }
 
+# third harvest (2026-12-01): the first cloud trial, a Senate explainer, had one Senate photo and two long gaps
+TOPICS3: dict[str, list[str]] = {
+    "senate-building": ["GSIS Building Pasay", "Senate of the Philippines Pasay exterior", "Government Service Insurance System building Manila"],
+    "old-senate-hall": ["National Museum of Fine Arts Manila old Senate session hall", "Old Legislative Building Manila", "National Museum of Fine Arts Manila facade"],
+    "supreme-court-2": ["Supreme Court Philippines Padre Faura Street building", "Padre Faura Street Ermita Manila Supreme Court", "Supreme Court of the Philippines facade"],
+    "courts": ["Hall of Justice Philippines building", "Regional Trial Court Philippines building", "Quezon City Hall of Justice", "Manila Hall of Justice"],
+    "justice-department": ["Department of Justice Philippines building Padre Faura", "National Bureau of Investigation building Manila"],
+    "house-2": ["Batasang Pambansa building exterior", "Batasan Road Quezon City", "House of Representatives Philippines building exterior"],
+    "elections": ["Commission on Elections Palacio del Gobernador Intramuros", "polling precinct Philippines election", "Philippine election ballot box"],
+    "city-halls": ["Quezon City Hall", "Makati City Hall", "municipal hall Philippines", "provincial capitol Philippines"],
+    "barangay": ["barangay hall Philippines", "barangay street Philippines"],
+    "law-books": ["law books shelf", "law library bookshelves", "judge gavel wooden"],
+    "monuments": ["Rizal Monument Luneta", "Quezon Memorial Circle", "EDSA Shrine", "People Power Monument"],
+    "manila-streets": ["Roxas Boulevard Manila", "Taft Avenue Manila", "Commonwealth Avenue Quezon City", "Quiapo Manila street"],
+}
+
 
 def harvest(out: Path, per_query: int = 6, topics: dict[str, list[str]] | None = None) -> None:
     from PIL import Image, ImageDraw
@@ -133,7 +149,8 @@ def build(out: Path) -> None:
 
 def upload(out: Path) -> None:
     """Upload graded/ to the state bucket (broll-library/), photos first and library.json last, then read every
-    file back and compare its SHA-256. Refuses to replace a different file that is already there."""
+    file back and compare its SHA-256. Never replaces a photo. library.json may change only when every photo it
+    lists today stays listed; the old copy is kept as library-<hash>.json."""
     import hashlib
 
     from botocore.exceptions import ClientError
@@ -156,21 +173,33 @@ def upload(out: Path) -> None:
 
     want = {n: hashlib.sha256((graded / n).read_bytes()).hexdigest() for n in names}
     have = {n: remote(n) for n in names}
-    clash = [n for n in names if have[n] not in (None, want[n])]
+    clash = [n for n in names if n != "library.json" and have[n] not in (None, want[n])]
     if clash:
-        raise SystemExit(f"different files are already there, nothing uploaded: {clash}")
-    new = [n for n in names if have[n] is None]
+        raise SystemExit(f"different photos are already there, nothing uploaded: {clash}")
+    if have["library.json"] not in (None, want["library.json"]):
+        old = s3.get_object(Bucket=bucket, Key=PREFIX + "library.json")["Body"].read()
+        gone = {(r["id"], r["file"]) for r in json.loads(old)} - {(r["id"], r["file"]) for r in rows}
+        if gone:
+            raise SystemExit(f"the new list drops photos, nothing uploaded: {sorted(gone)}")
+        backup = f"library-{hashlib.sha256(old).hexdigest()[:12]}.json"
+        s3.put_object(Bucket=bucket, Key=PREFIX + backup, Body=old, ContentType="application/json")
+        if remote(backup) != hashlib.sha256(old).hexdigest():
+            raise SystemExit("the backup of the old list reads back wrong, nothing else uploaded")
+        print(f"kept the old list as {backup}")
+    new = [n for n in names if have[n] != want[n]]
     for n in new:
         s3.upload_file(str(graded / n), bucket, PREFIX + n)
     bad = [n for n in names if remote(n) != want[n]]
     if bad:
         raise SystemExit(f"read back wrong: {bad}")
-    print(f"{len(rows)} photos and library.json are in the bucket ({len(new)} files new); every SHA-256 matches")
+    print(f"{len(rows)} photos and library.json are in the bucket ({len(new)} files new or updated); every SHA-256 matches")
 
 
 if __name__ == "__main__":
     cmd, where = sys.argv[1], Path(sys.argv[2])
     if cmd == "harvest2":
         harvest(where, topics=TOPICS2)
+    elif cmd == "harvest3":
+        harvest(where, topics=TOPICS3)
     else:
         {"harvest": harvest, "build": build, "upload": upload}[cmd](where)

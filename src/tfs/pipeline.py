@@ -243,7 +243,8 @@ def _atlas_shotlist(script: Script, starts: list[float], total: float, shots: li
 
 def _photo_check(item: dict, d: Path, script: Script, shots: list[dict], assets: dict) -> set[str]:
     """One vision call per video: does each picked photo show what its on-screen label names? Returns the srcs that
-    do not (debt Shorts: a highway labelled THE HOUSE OF REPRESENTATIVES). Any failure keeps the photos."""
+    do not (debt Shorts: a highway labelled THE HOUSE OF REPRESENTATIVES). If the check fails, or leaves a photo out,
+    that photo counts as unchecked and is not shown (2026-12-01)."""
     from . import llm
     from .models import PhotoVerdicts
 
@@ -262,9 +263,12 @@ def _photo_check(item: dict, d: Path, script: Script, shots: list[dict], assets:
     except UsageLimitError:
         raise
     except Exception:
-        log.exception("photo check failed; keeping the photos")
-        return set()
-    bad = {photos[v.index - 1]["src"] for v in got.photos if not v.matches and 1 <= v.index <= len(photos)}
+        log.exception("photo check failed; the unchecked photos are not shown")
+        return {s["src"] for s in photos}
+    verdict: dict[int, bool] = {}
+    for v in got.photos:                             # two answers for one photo: both must say it matches
+        verdict[v.index] = verdict.get(v.index, True) and bool(v.matches)
+    bad = {s["src"] for n, s in enumerate(photos, 1) if not verdict.get(n)}
     (d / "photo_check.json").write_text(got.model_dump_json(indent=1), encoding="utf-8")
     if bad:
         log.warning("atlas %s: photos that do not show their label: %s", item["id"], sorted(bad))
@@ -361,8 +365,29 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
             sc = script.scenes[atlas_plan._scene_of(s["t0"] + 0.01, starts)]
             words = " ".join(str(s.get(k) or "") for k in ("name", "role", "word", "text"))
             # a generic establishing shot only stands in for a plain map hold, never for a card about one thing
-            return picker.library_photo(f"{words} {sc.text}", s["t0"], s["t1"], generic=s["k"] == "map")
+            piece = f"{topic_text} " + " ".join(x.text for x in script.scenes)     # for the wrongdoing check
+            if s["k"] in ("insert", "head"):          # a short photo cut in: the line, then the piece, then generic
+                return (picker.library_photo(sc.text, s["t0"], s["t1"], generic=False, context=piece)
+                        or picker.library_photo(piece, s["t0"], s["t1"], generic=s["k"] == "insert"))
+            return picker.library_photo(f"{words} {sc.text}", s["t0"], s["t1"], generic=s["k"] == "map",
+                                        context=piece)
+
+        heard = atlas_plan.caption_words(clips, starts)
+
+        def _faults(x: list[dict]) -> dict[int, set[str]]:
+            return {k: set(v) for k, v in atlas_plan.plan_problems(x, heard, starts, script.scenes).items()}
+
+        def _safe_edit(x: list[dict]) -> bool:        # an edit may never add a plan problem (a number off its word...)
+            return all(v <= base.get(k, set()) for k, v in _faults(x).items())
+
+        base = _faults(shots)
+        shots = atlas_plan.hold_last(shots, starts, _safe_edit)
+        shots = atlas_plan.cover_heads(shots, _library, _safe_edit)
         shots = atlas_plan.fill_photos(shots, total, _library, every)
+        base = _faults(shots)
+        shots = atlas_plan.insert_photos(shots, total, _library, every, _safe_edit)
+        base = _faults(shots)
+        shots = atlas_plan.swap_icons(shots, _library, _safe_edit)
     assets = {k: v for k, v in picker.assets.items() if k not in bad}
     if any(s.get("src") == "assets/hero.mp4" for s in shots):
         assets["assets/hero.mp4"] = ROOT / HERO_CLIP

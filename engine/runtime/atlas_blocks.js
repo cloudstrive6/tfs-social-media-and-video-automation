@@ -380,10 +380,12 @@ window.TFS_BLOCKS = function (ctx) {
         `<div style="font:800 ${px(V ? 24 : 23)}/1.25 ${F.sans};color:${C.ink};text-align:center;padding:${px(6)} ${px(14)} ${px(16)}">${esc(it.small)}</div></div>`;
     }).join("");
     n.innerHTML = `<div style="position:absolute;left:5%;right:${SAFE ? 14 : 5}%;top:${V ? 24 : 22}%;text-align:center">${kicker(s.head)}` +
-      `<div style="display:flex;gap:${px(26)};justify-content:center;flex-wrap:wrap">${cards}</div>${s.src ? `<div style="text-align:center">${badge(s.src)}</div>` : ""}</div>`;
+      `<div style="display:flex;gap:${px(26)};justify-content:center;flex-wrap:wrap">${cards}</div>${s.src ? `<div class="dsrc" style="text-align:center">${badge(s.src)}</div>` : ""}</div>`;
     ctx.show(n, s);
     ctx.gone(n, s, 0.25, s.t1 - 0.25);
     const at = times(items, s, 0.2, 1.8);
+    // safe verticals: the source line lands with the first card, never alone on an empty screen (2026-12-01 trial)
+    if (SAFE && items.length) n.querySelectorAll(".dsrc").forEach((e) => tl.fromTo(e, { opacity: 0 }, { opacity: 1, duration: 0.2 }, at[0]));
     n.querySelectorAll(".dc").forEach((c, i) => tl.fromTo(c, { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.25, ease: "back.out(2)" }, at[i]));
   };
 

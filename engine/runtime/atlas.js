@@ -162,12 +162,14 @@
         : `<img class="bi" src="${s.src}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:${s.focus || "50% 50%"}">`;
       const gate = s.gate ? `<div style="position:absolute;inset:0;box-shadow:inset 0 0 0 ${px(26)} #0b0b0b, inset 0 0 ${px(90)} ${px(40)} rgba(0,0,0,.75);border-radius:${px(18)}"></div>` +
         `<div style="position:absolute;inset:0;filter:url(#grain);opacity:.55"></div>` : "";
-      const word = s.word ? `<div class="bw" style="position:absolute;left:${V ? 7 : 5}%;${SAFE ? "max-width:72%;" : ""}top:${V ? 52 : 62}%;font:400 ${px((V ? 64 : 76) * F.k)}/1 ${F.disp};color:${C.paper};letter-spacing:1px;` +
+      const longWord = SAFE && String(s.word || "").length > 18;       // a library label ("SUPREME COURT BUILDING, BAGUIO (FILE)")
+      const word = s.word ? `<div class="bw" style="${SAFE ? "position:relative;text-wrap:balance;" : `position:absolute;left:${V ? 7 : 5}%;top:${V ? 52 : 62}%;`}font:400 ${px((V ? (longWord ? 46 : 64) : 76) * F.k)}/${longWord ? 1.12 : 1} ${F.disp};color:${C.paper};letter-spacing:1px;` +
         `background:rgba(140,20,25,.82);padding:${px(10)} ${px(22)};border-radius:${px(10)};box-shadow:${px(6)} ${px(6)} 0 rgba(15,20,32,.8)">${esc(s.word)}</div>` : "";
-      const credit = s.credit ? `<div style="position:absolute;${SAFE ? "left:6%;top:64%;max-width:74%;" : `right:${px(22)};top:${px(20)};`}font:700 ${px(V ? 20 : 19)} ${F.ui};color:#fff;` +
+      const credit = s.credit ? `<div class="bc" style="${SAFE ? "position:relative;" : `position:absolute;right:${px(22)};top:${px(20)};`}font:700 ${px(V ? 20 : 19)} ${F.ui};color:#fff;` +
         `background:rgba(15,20,32,.7);padding:${px(5)} ${px(12)};border-radius:${px(6)}">${esc(s.credit)}</div>` : "";
       n.className = "brl";
-      n.innerHTML = `<div style="position:absolute;inset:0;background:#111"></div>${media}${gate}${LK.brollOver || ""}${word}${credit}`;
+      n.innerHTML = `<div style="position:absolute;inset:0;background:#111"></div>${media}${gate}${LK.brollOver || ""}` +
+        (SAFE && (word || credit) ? `<div style="position:absolute;left:6%;bottom:33%;width:74%;display:flex;flex-direction:column;align-items:flex-start;gap:${px(22)}">${word}${credit}</div>` : word + credit);
       if (s.vid) {                                     // move the static video into this layer, under the gate, word and credit
         const v = document.getElementById(s.vid);
         if (v) n.querySelector(".vslot").replaceWith(v);

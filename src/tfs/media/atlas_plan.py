@@ -797,6 +797,13 @@ def settled_time(shots: list[dict], a: float, b: float) -> float:
         return mid
     s = max(inside, key=lambda x: min(x["t1"], b) - max(x["t0"], a))
     t0, t1 = max(s["t0"], a), min(s["t1"], b)
+    ready = ready_at(s, t0)
+    return round(min(max(ready, mid if mid < t1 - 0.3 else t0), t1 - 0.3), 2)
+
+
+def ready_at(s: dict, t0: float | None = None) -> float:
+    """When everything a shot builds has landed (count-ups done, rows in), counted from `t0`."""
+    t0 = s["t0"] if t0 is None else t0
     ready = t0 + 1.0
     for f in ("items", "rows", "chips", "places", "highlight"):
         for it in s.get(f, []) or []:
@@ -819,7 +826,7 @@ def settled_time(shots: list[dict], a: float, b: float) -> float:
         ready = max(ready, s["t0"] + 0.4 + (n - 1) * max(0.6, (s["t1"] - s["t0"] - 1.2) / n) + 1.0)
     elif s["k"] == "globe":                                    # rotation, zoom, then the routes draw
         ready = max(ready, s["t0"] + 3.2, *[a.get("at", 0) + 1.4 for a in s.get("arcs", [])])
-    return round(min(max(ready, mid if mid < t1 - 0.3 else t0), t1 - 0.3), 2)
+    return ready
 
 
 def drop_photos(shots: list[dict], bad: set[str], kind: str = "long_form") -> list[dict]:
@@ -893,6 +900,158 @@ def photo_scenes(shots: list[dict], starts: list[float], scenes: list, total: fl
 FILLABLE = ("map", "media")
 
 
+PHOTO_LEN = 1.8                    # length of a photo cut into the edge of another shot
+READ = 1.2                         # seconds a finished card stays up before a photo takes its tail
+SAYS = ("stamp", "rows", "role", "chips", "places", "bigAt", "calloutAt")     # a card with any of these makes a point
+NUDGE = 0.6                        # a photo may start this much sooner to close a gap that is barely too long
+HOLD_LAST = 1.4                    # seconds the last bar, row or card stays on screen after it starts to land
+TAILS = {"doc": 3.6, "dates": 2.6, "cards": 2.6, "checklist": 2.6, "barchart": 2.6, "bars": 2.6, "timeline": 2.6,
+         "waffle": 3.4, "linechart": 3.4, "balance": 3.0, "seats": 2.6, "compare": 2.4, "map": 2.4}   # shortest rest
+HEADS = ("barchart", "dates", "checklist")    # nothing to read before their first item lands
+
+
+def _anchors(s: dict) -> list[float]:
+    """Times on a shot that are tied to a spoken word."""
+    out = [x["at"] for f in ("items", "rows", "chips", "places", "highlight", "arcs", "tags") for x in s.get(f, []) or []
+           if isinstance(x, dict) and isinstance(x.get("at"), (int, float))]
+    out += [t for t in s.get("keyAt", []) or [] if isinstance(t, (int, float))]
+    out += [s[k] for k in ("bigAt", "calloutAt") if isinstance(s.get(k), (int, float))]
+    if isinstance(s.get("stamp"), dict) and isinstance(s["stamp"].get("at"), (int, float)):
+        out.append(s["stamp"]["at"])
+    return out
+
+
+def hold_last(shots: list[dict], starts: list[float], ok: Callable[[list[dict]], bool] = lambda s: True) -> list[dict]:
+    """Give the last bar, row or card at least HOLD_LAST seconds, taken from the start of the next shot of the same
+    scene when that shot can spare it (2026-12-01 trial: the second bar of a chart was up for 0.9 s)."""
+    out = [dict(s) for s in shots]
+    for i in range(len(out) - 1):
+        s, n = out[i], out[i + 1]
+        ats = [x["at"] for x in s.get("items", []) or [] if isinstance(x, dict) and isinstance(x.get("at"), (int, float))]
+        if s["k"] not in ("barchart", "bars", "cards", "checklist", "dates") or not ats or n["k"] == "title":
+            continue
+        need = HOLD_LAST - (s["t1"] - max(ats))
+        if need <= 0.05 or abs(n["t0"] - s["t1"]) > 0.02 or _scene_of(s["t0"] + 0.01, starts) != _scene_of(n["t0"] + 0.01, starts):
+            continue
+        edge = round(s["t1"] + need, 3)
+        if n["t1"] - edge < 2.0 or min(_anchors(n), default=n["t1"]) < edge + 0.3:
+            continue
+        trial = out[:i] + [dict(s, t1=edge), dict(n, t0=edge)] + out[i + 2:]
+        if ok(trial):
+            out = trial
+    return out
+
+
+def photo_slots(s: dict) -> list[tuple[float, float]]:
+    """Where a full-screen photo may be cut into a shot without hiding anything: before the first item of a card that
+    starts empty, or over its end once everything has landed and been readable for READ seconds. No time tied to a
+    spoken word is ever covered."""
+    if s.get("instant") or s.get("hook") or s.get("src") and s["k"] in ("broll", "media") or s["k"] not in TAILS:
+        return []
+    out, ats = [], _anchors(s)
+    items = s.get("items") or []
+    if s["k"] in HEADS and items and all(isinstance(x.get("at"), (int, float)) for x in items):
+        b = round(min(min(ats) - 0.3, s["t0"] + PHOTO_LEN), 3)
+        if b - s["t0"] >= MIN_SHOT and ready_at(dict(s, t0=b)) <= s["t1"] - 0.1:
+            out.append((s["t0"], b))
+    a = round(s["t1"] - PHOTO_LEN, 3)
+    rest = dict(s, t1=a)
+    if a - s["t0"] >= TAILS[s["k"]] and ready_at(rest) + READ <= a + 0.01 and all(t < a - 0.6 for t in ats):
+        out.append((a, s["t1"]))
+    return out
+
+
+def _cut_in(shots: list[dict], i: int, a: float, b: float, got: dict) -> list[dict]:
+    s = shots[i]
+    photo = {"k": "broll", "t0": a, "t1": b, "word": got.get("label", "")}
+    photo.update({k: v for k, v in got.items() if k in ("kind", "src", "credit", "focusPos", "library")})
+    if got.get("focusPos"):
+        photo["focus"] = got["focusPos"]
+    pair = [photo, dict(s, t0=b)] if a <= s["t0"] + 0.001 else [dict(s, t1=a), photo]
+    return shots[:i] + pair + shots[i + 1:]
+
+
+def swap_icons(shots: list[dict], find: Callable[[dict], dict | None],
+               ok: Callable[[list[dict]], bool] = lambda s: True) -> list[dict]:
+    """The owner wants full-screen photos often, not only where a gap is too long: once the gaps are closed, a card
+    that is only a name and a drawn icon (SAYS) becomes a photo when one fits its own line."""
+    out = [dict(s) for s in shots]
+    for i, s in enumerate(out):
+        if (s["k"] != "media" or s.get("src") or s.get("instant") or s.get("hook") or any(s.get(k) for k in SAYS)
+                or s["t1"] - s["t0"] < MIN_SHOT):
+            continue
+        got = find(s)
+        if not got:
+            continue
+        trial = out[:i] + fill_photos([dict(s, t0=0.0, t1=s["t1"] - s["t0"])], 10 ** 6, lambda _s, g=got: g) + out[i + 1:]
+        trial[i] = dict(trial[i], t0=s["t0"], t1=s["t1"])
+        if trial[i].get("src") and ok(trial):
+            out = trial
+    return out
+
+
+def cover_heads(shots: list[dict], find: Callable[[dict], dict | None],
+                ok: Callable[[list[dict]], bool] = lambda s: True) -> list[dict]:
+    """A card that would stand empty until its first item opens on a photo of its subject instead (2026-12-01 trial: a
+    chart was empty for 2.1 s). Runs before the gap filling, so the photos that fit are still free; `find` is asked
+    with k "head" and must not answer with a generic photo."""
+    out, i = [dict(s) for s in shots], 0
+    while i < len(out):
+        s = out[i]
+        head = next(((a, b) for a, b in photo_slots(s) if a == s["t0"]), None)
+        if head and ok(_cut_in(out, i, *head, {"label": "", "kind": "photo", "src": "dry.jpg"})):
+            got = find({"k": "head", "t0": head[0], "t1": head[1]})
+            if got:
+                out = _cut_in(out, i, *head, got)
+                i += 1
+        i += 1
+    return out
+
+
+def insert_photos(shots: list[dict], total: float, find: Callable[[dict], dict | None], every: float = PHOTO_EVERY,
+                  ok: Callable[[list[dict]], bool] = lambda s: True) -> list[dict]:
+    """Close what fill_photos could not: cut short library photos into the edges of other shots (photo_slots). Each
+    cut must make the open gap shorter and `ok` must accept the result, or it is left out."""
+    out = [dict(s) for s in shots]
+    tried: set[tuple[float, float]] = set()
+    for _ in range(12):
+        best = None
+        for ga, gb in photo_gaps(out, total, every):
+            for i, s in enumerate(out):
+                for a, b in photo_slots(s):
+                    if (a, b) in tried or a < ga or b > gb:
+                        continue
+                    longest = max(a - ga, gb - b)
+                    if longest < gb - ga - 0.5 and (best is None or longest < best[0]):
+                        best = (longest, i, a, b)
+            if best:
+                break
+        if best is None:
+            break
+        _, i, a, b = best
+        tried.add((a, b))
+        # a trial with a blank photo first, so a refused cut never uses up a library photo
+        if not ok(_cut_in(out, i, a, b, {"label": "", "kind": "photo", "src": "dry.jpg"})):
+            continue
+        got = find({"k": "insert", "t0": a, "t1": b})
+        if got:
+            out = _cut_in(out, i, a, b, got)
+    for ga, gb in photo_gaps(out, total, every):
+        i = next((j for j, s in enumerate(out) if j and full_photo(s) and abs(s["t0"] - gb) < 0.002), None)
+        edge = round(ga + every, 3)
+        if i is None or gb - edge > NUDGE:
+            continue
+        prev, s = out[i - 1], out[i]
+        rest = dict(prev, t1=edge)
+        if (abs(prev["t1"] - s["t0"]) > 0.02 or prev.get("instant") or edge - prev["t0"] < 2.4
+                or ready_at(rest) + 0.4 > edge or any(t > edge - 0.6 for t in _anchors(prev))):
+            continue
+        trial = out[:i - 1] + [rest, dict(s, t0=edge)] + out[i + 1:]
+        if ok(trial):
+            out = trial
+    return out
+
+
 def fill_photos(shots: list[dict], total: float, find: Callable[[dict], dict | None],
                 every: float = PHOTO_EVERY) -> list[dict]:
     """Close the gaps between full-screen photos with reviewed library photos (media/broll_library.py). In each gap,
@@ -907,7 +1066,9 @@ def fill_photos(shots: list[dict], total: float, find: Callable[[dict], dict | N
         cands: list[int] = []
         for a, b in gaps:
             cands = [i for i, s in enumerate(out) if i not in tried and s["k"] in FILLABLE and not s.get("src")
-                     and not s.get("instant") and not s.get("hook") and s["t1"] - s["t0"] >= MIN_SHOT
+                     and not s.get("instant") and not s.get("hook")
+                     and not any(s.get(k) for k in SAYS)              # its point would be read as about the photo
+                     and s["t1"] - s["t0"] >= MIN_SHOT
                      and s["t0"] < b and s["t1"] > a
                      and (s["k"] == "media" or not (s.get("label") or s.get("view") or s.get("fill")))]
             if cands:
@@ -922,12 +1083,10 @@ def fill_photos(shots: list[dict], total: float, find: Callable[[dict], dict | N
         if not got:
             continue
         s = out[i]
-        keep = {k: v for k, v in s.items() if k in ("t0", "t1", "stamp", "keyAt", "tags")}
+        keep = {k: v for k, v in s.items() if k in ("t0", "t1", "keyAt", "tags")}
         label = got.get("label", "")
-        if s["k"] == "media":              # the side rows are narration points: they stay; honesty chips ("NOT A
-            # FINDING OF GUILT") were about the original subject and never move onto a library photo (2026-11-30 review)
-            new = {"k": "media", **keep, "name": label, "rows": s.get("rows", [])}
-            new = {k: v for k, v in new.items() if v not in ([], "", None)}
+        if s["k"] == "media":              # only a bare name-and-icon card gets here (SAYS): nothing it said is lost
+            new = {"k": "media", **keep, "name": label}        # or moved onto a photo of something else (2026-12-01)
         else:
             new = {"k": "broll", **keep, "word": label}
         new.update({k: v for k, v in got.items() if k in ("kind", "src", "credit", "focusPos", "library")})

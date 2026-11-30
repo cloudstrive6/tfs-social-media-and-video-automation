@@ -14,5 +14,8 @@ For every photo, in the order listed, open it and return:
   of Representatives, a bank labelled as a street crowd), when it shows a different country, era or institution
   than the label implies, or when you cannot tell what it shows.
 
+A label must NAME what the photo shows. If it is a claim, a ruling, a conclusion or a slogan instead of a thing or a
+place ("PROCESS ONLY" over a photo of a bell), return false: the photo cannot show it.
+
 Judge only the match between picture and label. Do not judge beauty, licence or cropping. When unsure, answer
 false: the engine then shows a drawn pictogram or a type card instead, which is never wrong.

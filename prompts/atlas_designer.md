@@ -149,5 +149,11 @@ introduces it.
   port, a field). Ask Commons for something that exists in many photos ("EDSA traffic", "rice field Nueva Ecija",
   "flooded street Manila") rather than one office's door; the engine checks the gaps and, where a search fails,
   fills them from a reviewed photo library that is always shown with its own honest label.
+- A photo's label (`word` on a `broll`, `name` on a `media` card) names the place or thing in the picture ("THE SENATE
+  SESSION HALL"), never a claim or a conclusion ("PROCESS ONLY"). Put a claim on a card or a stamp instead.
+- When the script names a person only by role, nothing on screen says more: write the role ("the respondent's own
+  side"), never he, she, his or her.
+- A chart never stands empty: start it at most 1 second before its first bar, and leave its last bar up for at least
+  1.5 seconds.
 - Verticals (Shorts): shorter text (cards `small` at most 45 characters), and the top 15 percent of the
   frame belongs to the channel handle.

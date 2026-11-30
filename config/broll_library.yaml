@@ -649,7 +649,7 @@ photos:
   tags:
   - fort santiago
   - intramuros
-  - rizal
+  - jose rizal
   - spanish era
   - history
   - kasaysayan
@@ -748,3 +748,169 @@ photos:
   focus: 50% 50%
   specific: false
   source: https://commons.wikimedia.org/wiki/File:FvfCTAbuilding0260_03.JPG
+- id: old-legislative-corner
+  file: raw/old-senate-hall/04762jfnational-museum-of-the-philippines-ermita-manilafvf-07.jpg
+  label: OLD LEGISLATIVE BUILDING, MANILA (FILE)
+  tags:
+  - senate
+  - senado
+  - senator
+  - senador
+  - congress
+  - kongreso
+  - legislature
+  - legislative
+  - lawmaker
+  - lawmakers
+  - mambabatas
+  - national museum
+  focus: 45% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:04762jfNational_Museum_of_the_Philippines_Ermita_Manilafvf_07.jpg
+- id: old-legislative-front
+  file: raw/old-senate-hall/national-museum-of-fine-arts-facade-golden-hour-manila-2024.jpg
+  label: OLD LEGISLATIVE BUILDING, NOW A MUSEUM (FILE)
+  tags:
+  - senate
+  - senado
+  - senator
+  - senador
+  - congress
+  - kongreso
+  - legislature
+  - legislative
+  - lawmaker
+  - lawmakers
+  - mambabatas
+  - national museum
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:National_Museum_of_Fine_Arts_fa%C3%A7ade_golden_hour_(Manila,_2024).jpg
+- id: old-legislative-portico
+  file: raw/old-senate-hall/left-side-of-the-main-portico-of-the-old-legislative-building-in-manila.jpg
+  label: PORTICO, OLD LEGISLATIVE BUILDING (FILE)
+  tags:
+  - senate
+  - senado
+  - senator
+  - senador
+  - congress
+  - kongreso
+  - legislature
+  - legislative
+  - lawmaker
+  - lawmakers
+  - mambabatas
+  - national museum
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Left-side_of_the_main_portico_of_the_Old_Legislative_Building_in_Manila.jpg
+- id: sc-baguio
+  file: raw/supreme-court-2/sc-baguio-building-with-nhcp-historical-marker-sc.jpg
+  label: SUPREME COURT BUILDING, BAGUIO (FILE)
+  tags:
+  - supreme court
+  - korte suprema
+  - justices
+  - mahistrado
+  - baguio
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:SC_Baguio_Building_with_NHCP_historical_marker_-_SC.jpg
+- id: hall-of-justice-binangonan
+  file: raw/courts/1192binangonan-municipal-hall-complex-04.jpg
+  label: HALL OF JUSTICE, BINANGONAN, RIZAL (FILE)
+  tags:
+  - hall of justice
+  - trial court
+  - regional trial court
+  - hukuman
+  - judge
+  - hukom
+  focus: 40% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:1192Binangonan_Municipal_Hall_Complex_04.jpg
+- id: pagibig-intramuros
+  file: raw/elections/fvfintramuros0557-21.jpg
+  label: A PAG-IBIG FUND OFFICE, INTRAMUROS (FILE)
+  tags:
+  - pag-ibig
+  - pag ibig
+  - pagibig
+  - housing loan
+  - hdmf
+  focus: 50% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:FvfIntramuros0557_21.JPG
+- id: barangay-west-rembo
+  file: raw/barangay/facade-of-west-rembo-barangay-hall.jpg
+  label: BARANGAY HALL, WEST REMBO (FILE)
+  tags:
+  - barangay
+  - barangay hall
+  - kapitan
+  - barangay clearance
+  - sangguniang kabataan
+  focus: 50% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:Facade_of_West_Rembo_Barangay_Hall.jpg
+- id: barangay-alubijid
+  file: raw/barangay/barangay-hall-of-poblacion-alubijid.jpg
+  label: BARANGAY HALL, ALUBIJID, MISAMIS ORIENTAL (FILE)
+  tags:
+  - barangay
+  - barangay hall
+  - kapitan
+  - probinsya
+  - misamis oriental
+  focus: 50% 50%
+  specific: true
+  source: https://commons.wikimedia.org/wiki/File:Barangay_Hall_of_Poblacion,_Alubijid.jpg
+- id: rizal-monument
+  file: raw/monuments/rizal-monument-17291360902.jpg
+  label: RIZAL MONUMENT, MANILA (FILE)
+  tags:
+  - rizal monument
+  - jose rizal
+  - luneta
+  - rizal park
+  - national hero
+  focus: 48% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Rizal_Monument_(17291360902).jpg
+  generic: true
+- id: roxas-boulevard
+  file: raw/manila-streets/roxas-boulevard-manila-philippines.jpg
+  label: ROXAS BOULEVARD, MANILA (FILE)
+  tags:
+  - roxas boulevard
+  - manila
+  focus: 45% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Roxas_Boulevard,_Manila,_Philippines.jpg
+- id: commonwealth-traffic
+  file: raw/manila-streets/traffic-along-commonwealth-avenue-in-quezon-city-on-july-5-2022-55339.jpg
+  label: TRAFFIC ON COMMONWEALTH AVENUE, 2022 (FILE)
+  tags:
+  - commonwealth
+  - traffic
+  - trapik
+  - trapiko
+  - rush hour
+  - commute
+  - quezon city
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Traffic_along_Commonwealth_Avenue_in_Quezon_City_on_July_5,_2022_(55339).jpg
+- id: commonwealth-avenue
+  file: raw/manila-streets/commonwealth-avenue-central-view.jpg
+  label: COMMONWEALTH AVENUE, QUEZON CITY (FILE)
+  tags:
+  - commonwealth
+  - highway
+  - quezon city
+  - motorista
+  - motorists
+  focus: 50% 50%
+  specific: false
+  source: https://commons.wikimedia.org/wiki/File:Commonwealth_Avenue_Central_View.jpg

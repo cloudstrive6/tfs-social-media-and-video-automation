@@ -80,12 +80,14 @@ class Library:
             log.info("no b-roll library (%s)", e)
             return cls([])
 
-    def match(self, text: str, used: set[str] | None = None, generic: bool = False) -> Entry | None:
+    def match(self, text: str, used: set[str] | None = None, generic: bool = False,
+              context: str = "") -> Entry | None:
         """The entry whose subject phrases best match `text` (each matched phrase scores its word count), skipping
         `used` ids. With nothing matching: the first unused generic establishing shot when `generic`, else None. A
-        library photo is never shown for a subject it does not show; its own label always names what it shows."""
+        library photo is never shown for a subject it does not show; its own label always names what it shows.
+        `context` (the whole piece) only counts for the wrongdoing check, never for a match."""
         t, used = _norm(text), used or set()
-        sensitive = bool(SENSITIVE.search(text))
+        sensitive = bool(SENSITIVE.search(f"{text} {context}"))
         best, score = None, 0
         for e in self.entries:
             if e.id in used or (sensitive and e.specific):
