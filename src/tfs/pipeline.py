@@ -180,9 +180,37 @@ def _dossier(d: Path) -> str:
     return f.read_text(encoding="utf-8") if f.exists() else ""
 
 
+def _use_mixed(item: dict, d: Path) -> bool:
+    """Choose once per item and lock it in format.json. Production stays off until mixed_* is true; a sample can
+    force mixed with TFS_SAMPLE_FORMAT=mixed without enabling the live switch."""
+    fmt = d / "format.json"
+    if fmt.exists():
+        try:
+            return json.loads(fmt.read_text(encoding="utf-8")).get("format") == "mixed"
+        except (OSError, ValueError):
+            return False
+    kind = item.get("kind")
+    key = "mixed_vertical" if kind == "vertical" else "mixed_long_form" if kind == "long_form" else None
+    if not key:
+        return False
+    sample = item["id"].startswith("sample-") and (env("TFS_SAMPLE_FORMAT") or "").strip().lower() == "mixed"
+    if not (sample or bool(channel().get("video", {}).get(key))):
+        return False
+    d.mkdir(parents=True, exist_ok=True)
+    fmt.write_text(json.dumps({"format": "mixed"}, indent=1) + "\n", encoding="utf-8")
+    try:
+        db.set_status(item["id"], item["status"], look="mixed")
+    except Exception:
+        log.exception("mixed %s: could not save look=mixed on the item; format.json still locks the render", item["id"])
+    item.setdefault("data", {})["look"] = "mixed"
+    return True
+
+
 def _build_video(item: dict, d: Path, script: Script, hook: HookReview) -> tuple[Path, list[float], Path | None, str]:
-    """Voice, atlas picture and mix, and (long form) thumbnail; every step cached, so a fix only redoes what it
-    touched."""
+    """Voice, picture and mix, and (long form) thumbnail; every step cached, so a fix only redoes what it touched.
+    Mixed runs only when format.json (or the off-by-default channel switch / sample override) says so."""
+    if _use_mixed(item, d):
+        return _build_mixed(item, d, script, hook)
     return _build_atlas(item, d, script, hook)
 
 
@@ -416,6 +444,112 @@ def _build_atlas(item: dict, d: Path, script: Script, hook: HookReview) -> tuple
     return video, starts, thumb_path, thumb_moment
 
 
+def _mixed_video(item: dict, d: Path, script: Script, size: tuple[int, int], hook_text: str = ""
+                 ) -> tuple[list[float], list[dict]]:
+    """Style mixed: narrator -> mixed designer -> layout.direct -> HyperFrames picture -> SFX and music mix ->
+    master -14 LUFS -> mux. Captions are drawn by the runtime. Returns (scene starts, sound cues)."""
+    import subprocess
+
+    import numpy as np
+
+    from .agents import mixed_designer as md
+    from .media import atlas_plan, sfx_v2
+    from .media.mixed import layout as L
+    from .media.mixed import library
+    from .media.mixed import page as mixed_page
+    from .media.mixed import plan as P
+
+    kind = item["kind"]
+    work = d / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    vcfg = channel()["tts"].get("voxcpm", {})
+    deadline = datetime.fromisoformat(item["anchor_at"]) - timedelta(hours=float(vcfg.get("local_until_hours_before_slot", 5)))
+    if item["id"].startswith("sample-"):
+        deadline = now()
+    clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline)
+    _check_names(item, d)
+    voice, starts, total, chapter_cards = atlas_plan.assemble(clips, script.scenes, kind)
+    words = atlas_plan.caption_words(clips, starts)
+    fixes = _fixes(d)
+    done = fixes.setdefault("replanned", {})
+    pending = {k: n for k, n in fixes["images"].items()
+               if k.isdigit() and fixes["attempts"].get(k, 0) > done.get(k, 0)}
+    notes = [(int(k), n) for k, n in sorted(pending.items())]
+    if pending:
+        for name in ("mixed.json", "mixed_approved.txt"):
+            (d / name).unlink(missing_ok=True)
+        done.update({k: fixes["attempts"][k] for k in pending})
+        (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
+    plan = md.design(item, script, _dossier(d), words, starts, total, size,
+                     catalogue=library.catalogue(), recent=[], cards=chapter_cards, hook_text=hook_text,
+                     work=work, saved=d / "mixed_design.json", notes=notes)
+    artist = L.library_artist(work)
+    laid, layout_errs = L.direct(plan, script, words, starts, total, size, item["id"], artist, chapter_cards, [])
+    if layout_errs:
+        raise md.DesignError(f"{item['id']}: layout could not place every page",
+                             {sid: [why] for sid, why in layout_errs})
+    approved = L.approval(laid, script, size, item["id"], hook_text)
+    (d / "mixed.json").write_text(laid.model_dump_json(indent=2), encoding="utf-8")
+    (d / "mixed_approved.txt").write_text(approved + "\n", encoding="utf-8")
+    (d / "mixed_signature.json").write_text(json.dumps(P.signature(laid), ensure_ascii=False, indent=1),
+                                            encoding="utf-8")
+    project = mixed_page.build(laid, script, words, starts, total, size, item["id"], work, hook_text, approved,
+                               chapter_cards)
+    picture = work / "picture.mp4"
+    mixed_page.render(project, picture, keep=d / "mixed_spans")
+    cues, shotlist = mixed_page.shots(laid, script, words, starts, total, chapter_cards)
+    (d / "shots.json").write_text(shotlist.model_dump_json(indent=1), encoding="utf-8")
+    (d / "atlas_shots.json").unlink(missing_ok=True)   # qa.py must not take review frames from atlas cue data
+    mixed, report = sfx_v2.mix(voice.astype(np.float32), cues, total,
+                               music_text=" ".join(str((item.get("data") or {}).get(k) or "")
+                                                  for k in ("title", "working_title", "angle", "topic")),
+                               music_seed=str(item["id"]))
+    raw, mastered = work / "mix_raw.wav", work / "mix.wav"
+    sfx_v2.write_wav(raw, mixed)
+    lufs, peak = sfx_v2.master(raw, mastered)
+    report.update(lufs=lufs, peak=peak, format="mixed")
+    (d / "sound_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str),
+                                         encoding="utf-8")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(picture), "-i", str(mastered), "-map", "0:v",
+                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "video.mp4")],
+                   check=True)
+    render.srt(clips, starts, d / "captions.srt")
+    log.info("mixed %s: %d pages, %d cues, %.1f LUFS, peak %.1f", item["id"], len(laid.scenes), len(cues), lufs, peak)
+    return starts, cues
+
+
+def _build_mixed(item: dict, d: Path, script: Script, hook: HookReview) -> tuple[Path, list[float], Path | None, str]:
+    kind = item["kind"]
+    vcfg = channel()["video"]["long_form" if kind == "long_form" else "vertical"]
+    size = (vcfg["width"], vcfg["height"])
+    video, starts_file = d / "video.mp4", d / "starts.json"
+    if not video.exists():
+        starts, _ = _mixed_video(item, d, script, size, hook.on_screen_hook_text)
+        starts_file.write_text(json.dumps(starts))
+    starts = json.loads(starts_file.read_text())
+    thumb_path, thumb_moment = None, "(no custom thumbnail)"
+    if kind == "long_form":
+        from .media.mixed import page as mixed_page
+        from .media.mixed import plan as P
+
+        plan_file = d / "mixed.json"
+        if not plan_file.exists():
+            raise FileNotFoundError(f"{plan_file}: mixed long-form needs the saved plan for thumbnail art")
+        mixed_plan = P.MixedPlan.model_validate_json(plan_file.read_text(encoding="utf-8"))
+        thumb_plan = cached(d / "thumbnails.json", ThumbnailPlan, lambda: packaging.thumbnails(item, script))
+        best = thumb_plan.concepts[0]
+        thumb_moment = best.moment
+        art = d / "thumb_art.png"
+        if not art.exists():
+            note = (_fixes(d)["images"].get("thumbnail") or "").strip()
+            shown = mixed_page.thumb_art(mixed_plan, item["id"], d / "work_thumb", art, note=note)
+            log.info("mixed %s: thumbnail art shows %s", item["id"], shown[:200])
+        thumb_path = d / "thumbnail.jpg"
+        if not thumb_path.exists():
+            compose.thumbnail(art, best.overlay_text, thumb_path)
+    return video, starts, thumb_path, thumb_moment
+
+
 AUDIO_EXTRA_ROUNDS = 2  # extra re-voice rounds when only the narration still has a major problem
 MAX_IMAGE_ATTEMPTS = 1   # regenerate a failing shot once; if it fails again it is replaced (never sinks the video)
 
@@ -446,11 +580,12 @@ def _apply_video_fixes(d: Path, report: ReviewReport) -> None:
         if key == "thumbnail":
             for t in (d / "thumb_art.png", d / "thumbnail.jpg"):
                 t.unlink(missing_ok=True)
+            shutil.rmtree(d / "work_thumb", ignore_errors=True)
     for key in report.redo_audio:
         for ext in (".mp3", ".json"):
             (d / "audio" / f"{int(key):03d}{ext}").unlink(missing_ok=True)
     if any(k != "thumbnail" for k in report.redo_images) or report.redo_audio:
-        for f in (d / "video.mp4", d / "starts.json"):
+        for f in (d / "video.mp4", d / "starts.json", d / "mixed.json", d / "mixed_approved.txt"):
             f.unlink(missing_ok=True)
         shutil.rmtree(d / "work", ignore_errors=True)
 

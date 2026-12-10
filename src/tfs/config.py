@@ -96,7 +96,7 @@ def style_bible() -> str:
 V2_NATIVE = {"atlas_designer"}      # written for the atlas engine from the start; lives in prompts/
 
 
-NO_STANDING_NOTES = {"packaging_checker"}
+NO_STANDING_NOTES = {"packaging_checker", "audience_panel", "audience_judge", "mixed_plan_checker"}
 
 
 class RetiredBriefError(RuntimeError):

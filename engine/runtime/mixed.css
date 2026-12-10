@@ -1,0 +1,59 @@
+/* Mixed format styles. Kerning and ligatures are off so the browser's text is as wide as layout.py measured. */
+@font-face{font-family:Anton;src:url(Anton-Regular.ttf)}
+@font-face{font-family:Montserrat;font-weight:800;src:url(Montserrat-ExtraBold.ttf)}
+@font-face{font-family:"Courier Prime";font-weight:700;src:url(CourierPrime-Bold.ttf)}
+html,body{margin:0;padding:0;background:#EFE4C8;overflow:hidden}
+#stage{position:relative;overflow:hidden;background:#EFE4C8;font-kerning:none;font-variant-ligatures:none;font-synthesis:none}
+.film{position:absolute;left:0;top:0}
+.page,.cam,.idle,.set,.cut>b,.cell>b{position:absolute;inset:0}
+.cam{transform-origin:0 0}
+.n,.n .pics,.cut,.ln,.hl,.rule,.svg,.cell,.scrap,.facebox,.safe{position:absolute}
+.n{transform-origin:50% 50%}
+.pics{transform-origin:50% 100%}
+.pics img{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#stage[data-b="0"] .b1,#stage[data-b="0"] .b2,#stage[data-b="1"] .b0,#stage[data-b="1"] .b2,
+#stage[data-b="2"] .b0,#stage[data-b="2"] .b1{visibility:hidden}
+.shadow{background:rgba(38,24,10,.34);transform:translate(5px,9px)}
+.rim{background:#FBF6E9}
+.hole>.shadow{transform:none;background:rgba(38,24,10,.42)}
+.hole>.face{transform:translate(4px,6px)}
+.face{background-image:url(paper.jpg);background-size:1400px auto;background-blend-mode:multiply}
+.ln{white-space:pre;overflow:visible}
+.ln>span{display:inline-block}
+.ln{isolation:isolate}
+.marked{position:relative}
+.hl{position:absolute;z-index:-1;left:-2px;right:-2px;top:8%;bottom:4%;transform-origin:0 50%}
+.rule{background:#1F1C1A;border-radius:3px}
+.svg svg{display:block;overflow:visible}
+.leg,.legshadow,.pen{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100}
+.leg{stroke-width:9}
+.legshadow{stroke:rgba(38,24,10,.32);stroke-width:9}
+.box{fill:#FFFDF6;stroke:#231C18;stroke-width:5;stroke-linejoin:round}
+.pen{stroke-width:15}
+.pin{transform-box:fill-box;transform-origin:50% 50%}
+.ray{fill:none;stroke:#231C18;stroke-width:9;stroke-dasharray:100}
+.cell>b{margin:5%;border-radius:3px;box-shadow:1px 2px 0 rgba(38,24,10,.28)}
+.cell>b:last-child{transform-origin:0 50%}
+.scrap{z-index:5;box-shadow:2px 3px 0 rgba(38,24,10,.25);clip-path:polygon(4% 10%,96% 0,100% 88%,8% 100%)}
+.turn{z-index:60}
+.reveal{position:absolute;inset:0}
+.rim.reveal{background:#FBF6E9;z-index:2;overflow:visible}
+.flap.reveal{z-index:4;background-image:linear-gradient(var(--turn),rgba(38,24,10,.42),rgba(255,255,255,.3) 12%,rgba(38,24,10,.1) 40%),url(paper.jpg);background-size:auto,1400px auto;background-blend-mode:normal,multiply}
+.curl{position:absolute;box-shadow:0 0 26px 8px rgba(38,24,10,.4)}
+.curl.top{background:linear-gradient(180deg,rgba(38,24,10,.34),rgba(255,255,255,.5) 34px,rgba(38,24,10,.12) 80px,transparent 150px)}
+.curl.bottom{background:linear-gradient(0deg,rgba(38,24,10,.34),rgba(255,255,255,.5) 34px,rgba(38,24,10,.12) 80px,transparent 150px)}
+.curl.left{background:linear-gradient(90deg,rgba(38,24,10,.34),rgba(255,255,255,.5) 34px,rgba(38,24,10,.12) 80px,transparent 150px)}
+.curl.right{background:linear-gradient(270deg,rgba(38,24,10,.34),rgba(255,255,255,.5) 34px,rgba(38,24,10,.12) 80px,transparent 150px)}
+.ledge{position:absolute;z-index:66;background:#FBF6E9}
+.ledge>b{position:absolute;inset:0}
+.caps{position:absolute;z-index:70;left:var(--cap-left);width:var(--cap-width);top:var(--cap-top);text-align:center}
+.cap{position:absolute;left:0;right:0;margin:0 auto;width:fit-content;white-space:nowrap;color:#fff;
+ font:800 var(--cap-font)/1.2 Montserrat;padding:var(--cap-pad);text-shadow:var(--cap-ring),0 4px 12px rgba(0,0,0,.45)}
+.key{display:inline-block;padding:0 11px;border-radius:10px}
+.mark>img{border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+div.mark{position:absolute;z-index:80;left:64.8px;top:240px;display:flex;align-items:center;gap:12.96px;opacity:.9}
+div.mark>img{width:62.64px;height:62.64px}
+div.mark>div{font:800 29.16px Montserrat;color:#fff;letter-spacing:.5px;text-shadow:2px 0 0 rgba(15,20,32,.85),
+ -2px 0 0 rgba(15,20,32,.85),0 2px 0 rgba(15,20,32,.85),0 -2px 0 rgba(15,20,32,.85),1.4px 1.4px 0 rgba(15,20,32,.85),
+ -1.4px 1.4px 0 rgba(15,20,32,.85),1.4px -1.4px 0 rgba(15,20,32,.85),-1.4px -1.4px 0 rgba(15,20,32,.85),
+ 0 3px 8px rgba(0,0,0,.4)}

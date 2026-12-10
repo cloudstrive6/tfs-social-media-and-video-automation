@@ -52,6 +52,7 @@ def run(kind: str = "vertical") -> Path:
     for f in files:
         shutil.copy2(f, out / f.name)
     for extra in ("seo.json", "titles.json", "dossier.md", "factcheck.json", "script_r0.json", "hook_r0.json", "narration.json", "motion.json", "atlas.json", "atlas_shots.json", "atlas_qc.json",
+                  "format.json", "mixed.json", "mixed_design.json", "mixed_signature.json", "mixed_approved.txt",
                   "licences.json", "sound_report.json", "captions.srt", "thumbnail.jpg", "critic_r0.json", "critic_r1.json", "qa_timing.json", "qa_r0.json", "qa_r1.json", "qa_r2.json", "qa_r3.json", "qa_r4.json"):   # factcheck.json holds the final script
         src = pipeline.item_dir(unit.id) / extra
         if src.exists():

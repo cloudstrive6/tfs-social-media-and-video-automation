@@ -37,6 +37,11 @@ on:
         required: false
         type: string
         default: ""
+      sample_format:
+        description: optional TFS_SAMPLE_FORMAT (e.g. mixed) for a one-off sample without flipping channel switches
+        required: false
+        type: string
+        default: ""
 
 jobs:
   run:
@@ -76,6 +81,7 @@ jobs:
       HYPERFRAMES_NO_TELEMETRY: "1"
       DO_NOT_TRACK: "1"
       TFS_SAMPLE_TOPIC: ${{ inputs.topic }}
+      TFS_SAMPLE_FORMAT: ${{ inputs.sample_format }}
       TFS_NOTE: ${{ inputs.note }}
       TFS_KIND: ${{ inputs.kind }}
     steps:

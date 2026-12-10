@@ -38,6 +38,10 @@ llm:
     narration_editor: {model: claude-opus-5, effort: medium}
     visual_qa:        {model: claude-opus-5, effort: high}
     atlas_designer:   {model: claude-opus-5, effort: high}
+    mixed_designer:   {model: claude-opus-5, effort: high}
+    mixed_plan_checker: {model: claude-opus-5, effort: high}
+    audience_panel:   {model: claude-opus-5, effort: medium}
+    audience_judge:   {model: claude-opus-5, effort: medium}
     creative_director: {model: claude-opus-5, effort: high}
 
 # Quality gates: a slot is SKIPPED rather than filled with a weak piece.
@@ -95,6 +99,10 @@ video:
   # The atlas engine (style v2, approved 2026-11-24): paper map, real b-roll, documents, cards, Blender hero,
   # synthesized SFX, animated with GSAP and rendered by HyperFrames.
   engine: atlas
+  # Mixed-format renderer (HyperFrames + drawn kit). Both off until that kind's cloud trial passes every gate
+  # (owner, 2026-12-01). A sample can force mixed with TFS_SAMPLE_FORMAT=mixed without flipping these on.
+  mixed_vertical: false
+  mixed_long_form: false
   fps_vector: 60              # every format renders at 60 fps
   render_workers: 4           # parallel Chrome capture workers (GitHub runners have 4 vCPUs)
   long_form: {width: 1920, height: 1080, fps: 60, target_minutes: [8, 15]}

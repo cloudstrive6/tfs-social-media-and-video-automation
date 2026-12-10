@@ -12,6 +12,11 @@ on:
         description: optional topic (blank = today's top trend)
         required: false
         default: ""
+      format:
+        description: blank = channel default; mixed = force mixed-format renderer for this sample only
+        type: choice
+        options: ["", mixed]
+        default: ""
       encrypt_to:
         description: optional base64 PEM public key to attach the result encrypted
         required: false
@@ -24,5 +29,6 @@ jobs:
       needs_claude: true
       needs_media: true
       topic: ${{ inputs.topic }}
+      sample_format: ${{ inputs.format }}
       encrypt_to: ${{ inputs.encrypt_to }}
     secrets: inherit
