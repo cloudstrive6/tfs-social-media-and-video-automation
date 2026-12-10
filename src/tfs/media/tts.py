@@ -3,15 +3,21 @@
 Providers (config/channel.yaml `tts.provider`):
 - gemini: Gemini 3.8 Flash TTS (Charon), owner-approved 2026-12-10
 - voxcpm: VoxCPM2 narrator (local GPU worker first, Modal after the deadline)
+
+On Gemini rate-limit / free-tier 429, clear partial clips and fall back to voxcpm so a Claude-limit
+relay sample can still finish (2026-12-10 sample 10).
 """
 from __future__ import annotations
 
+import logging
 import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import channel
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -38,11 +44,28 @@ def duration(path: Path) -> float:
     return float(out.strip())
 
 
+def _gemini_rate_limited(exc: BaseException) -> bool:
+    msg = str(exc)
+    return bool(re.search(r"\b429\b|Rate limit|Free Tier|RESOURCE_EXHAUSTED", msg, re.I))
+
+
 def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=None) -> list[Clip]:
     """One clip per scene, cached on disk. `item` and `deadline` let the local GPU worker narrate first (voxcpm)."""
     provider = (channel().get("tts", {}) or {}).get("provider", "voxcpm")
     if provider == "gemini":
+        from ..llm import UsageLimitError
         from . import tts_gemini
-        return tts_gemini.synthesize(scenes, out_dir, item=item, deadline=deadline)
+        try:
+            return tts_gemini.synthesize(scenes, out_dir, item=item, deadline=deadline)
+        except (RuntimeError, UsageLimitError) as exc:
+            if not _gemini_rate_limited(exc):
+                raise
+            log.warning("gemini TTS rate-limited; clearing partial clips and falling back to voxcpm (%s)",
+                        str(exc)[:180])
+            out_dir.mkdir(parents=True, exist_ok=True)
+            for p in out_dir.glob("*.mp3"):
+                p.unlink(missing_ok=True)
+            for p in out_dir.glob("*.json"):
+                p.unlink(missing_ok=True)
     from . import tts_voxcpm
     return tts_voxcpm.synthesize(scenes, out_dir, item=item, deadline=deadline)

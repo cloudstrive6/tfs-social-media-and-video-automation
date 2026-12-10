@@ -103,6 +103,31 @@ def test_tts_dispatch_uses_gemini(monkeypatch):
     assert seen["ok"] is True
 
 
+def test_tts_gemini_429_falls_back_to_voxcpm(tmp_path, monkeypatch):
+    from tfs.media import tts as tts_mod
+
+    monkeypatch.setattr(tts_mod, "channel", lambda: {"tts": {"provider": "gemini"}})
+    audio = tmp_path / "audio"
+    audio.mkdir()
+    (audio / "001.mp3").write_bytes(b"partial")
+    (audio / "001.json").write_text("{}", encoding="utf-8")
+
+    def boom(scenes, out_dir, item=None, deadline=None):
+        raise RuntimeError("Gemini TTS HTTP 429: Rate limit exceeded for Free Tier")
+
+    seen = {}
+
+    def vox(scenes, out_dir, item=None, deadline=None):
+        seen["vox"] = True
+        assert not (out_dir / "001.mp3").exists()
+        return []
+
+    monkeypatch.setattr("tfs.media.tts_gemini.synthesize", boom)
+    monkeypatch.setattr("tfs.media.tts_voxcpm.synthesize", vox)
+    assert tts_mod.synthesize([], audio) == []
+    assert seen["vox"] is True
+
+
 def test_missing_key_raises(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
