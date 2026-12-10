@@ -120,6 +120,7 @@ class Relay(unittest.TestCase):
     def test_schema_trailing_text_and_parse_revision(self):
         self.ask.side_effect = ['{"count":1}\nThanks.', PASS]
         self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 1)
+        self.ask.reset_mock()
         self.ask.side_effect = ["not json", '{"count":2}', PASS]
         self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 2)
         self.assertIn("only one JSON object", self.ask.call_args_list[1].args[0])
