@@ -95,6 +95,19 @@ class Relay(unittest.TestCase):
         self.assertEqual([c.kwargs["search"] for c in self.ask.call_args_list],
                          [True, True, True, True, True])
         self.assertTrue(all(c.kwargs["search"] for c in self.ask.call_args_list))
+        self.assertIn("Scoped TFS research re-review", self.ask.call_args_list[4].args[0])
+
+    def test_research_scoped_rereview_after_first_reject(self):
+        self.ask.side_effect = [
+            "dossier https://example.org/irr",
+            '{"approved":false,"correction":"Quote Rule IV Sec 8\\nFix NZ compare\\nKeep Sources"}',
+            "fixed dossier https://example.org/irr",
+            PASS,
+        ]
+        out = llm.research("researcher", "fixture", 3)
+        self.assertIn("https://example.org/irr", out)
+        self.assertIn("Scoped TFS research re-review", self.ask.call_args_list[3].args[0])
+        self.assertIn("at most 3 short bullets", self.ask.call_args_list[1].args[0])
 
     def test_one_revision_and_fresh_review(self):
         self.ask.side_effect = ['{"count":2}', FIX, '{"count":3}', PASS]
