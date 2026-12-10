@@ -589,15 +589,48 @@ def _source_problems(film: Film, scenes: list[P.MixedScene]) -> list[tuple[int, 
     return out
 
 
+def _lay_out(film: Film, scenes: list[P.MixedScene]) -> Found:
+    """Fill every empty layout before fit checks. `L.direct` may be a test stub that returns None; then nothing
+    changes. Layouts are copied back onto the caller's pages; chapter pages it inserts stay only in its own plan."""
+    plan = P.MixedPlan(scenes=plain(scenes))
+    got = L.direct(plan, film.script, film.words, film.starts, film.total, film.size, film.item["id"],
+                   L.library_artist(film.work), film.cards, film.recent)
+    if not isinstance(got, tuple) or len(got) != 2:
+        return {}
+    laid, errs = got
+    if len(laid.scenes) == len(scenes):
+        pairs = zip(scenes, laid.scenes)
+    else:
+        by_scene: dict[int, list[P.MixedScene]] = {}
+        for s in laid.scenes:
+            by_scene.setdefault(s.scene, []).append(s)
+        pairs = []
+        for s in scenes:
+            pool = by_scene.get(s.scene) or []
+            pairs.append((s, pool.pop(0) if pool else s))
+    for old, new in pairs:
+        if not old.layout and getattr(new, "layout", ""):
+            old.layout = new.layout
+    found: Found = {}
+    for sid, why in errs:
+        found.setdefault(sid, []).append(why)
+    return found
+
+
 def problems(film: Film, scenes: list[P.MixedScene], cleared: list[str] | None = None) -> Found:
     """Every coded check on the whole plan: the plan's and layout's own, which draw nothing they would refuse, then
     this module's. The shared text list is checked once nothing else is wrong. Without `cleared`, teasing pages get as
     far as the checker, who must clear each one. The final check gives only the pages it cleared."""
     if cleared is None:
         cleared = _cleared(film, scenes, film.ids)
+    layout_found = _lay_out(film, scenes)
     found = P.problems(P.MixedPlan(scenes=plain(scenes)), film.script, film.words, film.starts, film.total, film.size,
                        film.item["id"], film.dossier, film.catalogue, work=film.work, recent=film.recent,
                        cards=film.cards, hook=film.hook, cleared=cleared)
+    for sid, msgs in layout_found.items():
+        for msg in msgs:
+            if msg not in found.setdefault(sid, []):
+                found[sid].append(msg)
     mine = _plan_problems(film, scenes, film.pages(scenes)) + _source_problems(film, scenes)
     if not found and not mine:
         mine = _text_problems(film, finished(film, scenes))

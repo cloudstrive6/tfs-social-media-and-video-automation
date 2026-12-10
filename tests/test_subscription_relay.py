@@ -68,6 +68,14 @@ class Relay(unittest.TestCase):
         self.ask.assert_not_called()
         self.client.assert_not_called()
 
+    def test_sample_format_on_branch_may_use_relay(self):
+        self.ask.side_effect = ['{"count":2}', PASS]
+        with patch.dict(os.environ, {"GITHUB_REF": "refs/heads/claude/mixed-format",
+                                     "TFS_COMMAND": "sample --kind vertical",
+                                     "TFS_SAMPLE_FORMAT": "mixed"}):
+            self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 2)
+        self.assertEqual(self.ask.call_count, 2)
+
     def test_independent_schema_review(self):
         self.ask.side_effect = ['{"count":2}', PASS]
         self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 2)

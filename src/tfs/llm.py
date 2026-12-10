@@ -76,11 +76,18 @@ _LIMIT = re.compile(
     r"|reached your (?:[\w -]{0,40})limit\b|limit\s*[·•]\s*resets", re.I)
 
 
+def _sample_relay_ok() -> bool:
+    """A non-posting sample on a trial branch may use the private relay when the sample format is set."""
+    cmd = (os.environ.get("TFS_COMMAND") or "").strip()
+    return cmd.startswith("sample ") and bool((os.environ.get("TFS_SAMPLE_FORMAT") or "").strip())
+
+
 def _relay(agent: str, user: str, schema: type[T] | None, *, images=(), max_searches=0):
     """On quota only. Preserve the pipeline's quota-pause signal if the private worker is unavailable."""
+    on_main = os.environ.get("GITHUB_REF") == "refs/heads/main"
     if (not os.environ.get("SUBSCRIPTION_DISPATCH_TOKEN")
-            or os.environ.get("GITHUB_REF") != "refs/heads/main"
-            or os.environ.get("GITHUB_REPOSITORY") != "cloudstrive6/tfs-social-media-and-video-automation"):
+            or os.environ.get("GITHUB_REPOSITORY") != "cloudstrive6/tfs-social-media-and-video-automation"
+            or not (on_main or _sample_relay_ok())):
         raise UsageLimitError(f"{agent}: subscription capped and private relay unavailable")
     if schema is None and max_searches <= 0:
         raise UsageLimitError(f"{agent}: research must include search")

@@ -123,8 +123,9 @@ jobs:
       - run: python -m compileall -q src && python -c "import pkgutil, importlib, tfs; [importlib.import_module('tfs.' + m.name) for m in pkgutil.walk_packages(tfs.__path__) if not m.ispkg]"
       - run: python -m tfs.cli $TFS_COMMAND
         env:
-          SUBSCRIPTION_DISPATCH_TOKEN: ${{ inputs.needs_claude && (inputs.command == 'run' || startsWith(inputs.command, 'sample ')) && github.ref == 'refs/heads/main' && github.repository == 'cloudstrive6/tfs-social-media-and-video-automation' && secrets.SUBSCRIPTION_DISPATCH_TOKEN || '' }}
-          RELAY_SOURCE_TOKEN: ${{ inputs.needs_claude && (inputs.command == 'run' || startsWith(inputs.command, 'sample ')) && github.ref == 'refs/heads/main' && github.repository == 'cloudstrive6/tfs-social-media-and-video-automation' && github.token || '' }}
+          # Main production, or a non-posting sample with sample_format set (mixed-format cloud trial on a branch).
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ inputs.needs_claude && (inputs.command == 'run' || startsWith(inputs.command, 'sample ')) && (github.ref == 'refs/heads/main' || inputs.sample_format != '') && github.repository == 'cloudstrive6/tfs-social-media-and-video-automation' && secrets.SUBSCRIPTION_DISPATCH_TOKEN || '' }}
+          RELAY_SOURCE_TOKEN: ${{ inputs.needs_claude && (inputs.command == 'run' || startsWith(inputs.command, 'sample ')) && (github.ref == 'refs/heads/main' || inputs.sample_format != '') && github.repository == 'cloudstrive6/tfs-social-media-and-video-automation' && github.token || '' }}
       - if: inputs.encrypt_to != ''
         env:
           PUBKEY_B64: ${{ inputs.encrypt_to }}
