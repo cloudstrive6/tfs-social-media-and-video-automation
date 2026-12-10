@@ -135,7 +135,8 @@ class Relay(unittest.TestCase):
         self.ask.side_effect = ['{"count":2}', FIX, '{"count":3}', PASS]
         self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 3)
         self.assertIn("fix the count", self.ask.call_args_list[-2].args[0])
-        self.assertNotIn("fix the count", self.ask.call_args_list[-1].args[0])
+        # Second review is scoped: it may repeat the prior feedback, but must not open a fresh full review.
+        self.assertIn("Scoped TFS re-review", self.ask.call_args_list[-1].args[0])
         self.assertEqual(self.ask.call_count, 4)
 
     def test_bad_schema_reviewer_and_outage_fail_closed(self):
