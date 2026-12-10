@@ -93,7 +93,8 @@ class Relay(unittest.TestCase):
                                 "revised https://example.org/item", PASS]
         self.assertIn("https://example.org/item", llm.research("researcher", "fixture", 3))
         self.assertEqual([c.kwargs["search"] for c in self.ask.call_args_list],
-                         [True, True, False, True, False])
+                         [True, True, True, True, True])
+        self.assertTrue(all(c.kwargs["search"] for c in self.ask.call_args_list))
 
     def test_one_revision_and_fresh_review(self):
         self.ask.side_effect = ['{"count":2}', FIX, '{"count":3}', PASS]
@@ -113,7 +114,8 @@ class Relay(unittest.TestCase):
     def test_web_only_for_research(self):
         self.ask.side_effect = ["fixture https://example.org/item", PASS]
         llm.research("researcher", "fixture", 3)
-        self.assertEqual([c.kwargs["search"] for c in self.ask.call_args_list], [True, False])
+        # Research answer and its independent review both get live search (Codex web_search).
+        self.assertEqual([c.kwargs["search"] for c in self.ask.call_args_list], [True, True])
         self.assertIn("up to 3 searches", self.ask.call_args_list[0].args[0])
         self.ask.side_effect = ["no sources", "still no sources"]
         with self.assertRaises(llm.UsageLimitError):
