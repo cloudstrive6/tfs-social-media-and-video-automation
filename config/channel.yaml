@@ -76,7 +76,17 @@ publishing:
     instagram_carousel: postforme
 
 tts:
-  provider: voxcpm            # the VoxCPM2 narrator (the only voice since 2026-11-25)
+  # Owner, 2026-12-10: Gemini 3.8 Flash TTS (Charon + Manila Taglish style) after the blind and full Short API sample.
+  # Cap about US$15/month. VoxCPM2 stays available by setting provider back to voxcpm (hybrid local GPU + Modal).
+  provider: gemini
+  gemini:
+    model: gemini-3.8-flash-tts
+    voice: Charon
+    style: "native Filipino man from Manila speaking natural Taglish, warm and conversational like a sharp YouTube explainer host, vocal smile, engaged and curious, quick pace with short natural pauses between sentences, English words pronounced the Filipino way"
+    takes: 2
+    threshold: 0.85
+    temperature: 1.0
+    top_p: 0.95
   # hybrid (owner, 2026-11-24): the local RTX 3080 worker (tools/voice_worker.py) narrates first; Modal only after the
   # deadline (slot minus local_until_hours_before_slot) or for lines the worker did not get right. Samples skip the wait.
   voxcpm: {mode: hybrid, takes: 1, seed: 19, threshold: 0.85, local_until_hours_before_slot: 5}
