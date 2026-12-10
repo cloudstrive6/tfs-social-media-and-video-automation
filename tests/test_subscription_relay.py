@@ -84,6 +84,17 @@ class Relay(unittest.TestCase):
         self.assertIn("TFS test rules", self.ask.call_args_list[0].args[0])
         self.assertIn("TFS test task", self.ask.call_args_list[1].args[0])
 
+    def test_review_approval_allows_extra_notes(self):
+        self.ask.side_effect = ['{"count":2}', '{"approved":true,"notes":"ok"}']
+        self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 2)
+
+    def test_research_url_revision_keeps_review_slot(self):
+        self.ask.side_effect = ["no urls yet", "fixture https://example.org/item", FIX,
+                                "revised https://example.org/item", PASS]
+        self.assertIn("https://example.org/item", llm.research("researcher", "fixture", 3))
+        self.assertEqual([c.kwargs["search"] for c in self.ask.call_args_list],
+                         [True, True, False, True, False])
+
     def test_one_revision_and_fresh_review(self):
         self.ask.side_effect = ['{"count":2}', FIX, '{"count":3}', PASS]
         self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 3)
