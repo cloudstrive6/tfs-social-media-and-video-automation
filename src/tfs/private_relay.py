@@ -24,17 +24,31 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def api(repo, path, token, payload=None, download=False):
-    req = urllib.request.Request(API + repo + path, data=None if payload is None else json.dumps(payload).encode(),
-        headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
-                 "Content-Type": "application/json", "X-GitHub-Api-Version": "2026-03-10"})
-    try:
-        with urllib.request.build_opener(NoRedirect).open(req, timeout=45) as res:
-            return json.load(res)
-    except urllib.error.HTTPError as e:
-        if download and e.code == 302 and e.headers["Location"].startswith("https://"):
-            with urllib.request.urlopen(e.headers["Location"], timeout=40) as f:
-                return f.read(4_000_000)
-        raise RuntimeError("Worker transport HTTP " + str(e.code)) from None
+    # GitHub Actions API blips (502/503/504) killed mixed_designer mid-sample (sample 15, 2026-12-10).
+    last = None
+    for attempt in range(6):
+        req = urllib.request.Request(API + repo + path, data=None if payload is None else json.dumps(payload).encode(),
+            headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                     "Content-Type": "application/json", "X-GitHub-Api-Version": "2026-03-10"})
+        try:
+            with urllib.request.build_opener(NoRedirect).open(req, timeout=45) as res:
+                return json.load(res)
+        except urllib.error.HTTPError as e:
+            if download and e.code == 302 and e.headers["Location"].startswith("https://"):
+                with urllib.request.urlopen(e.headers["Location"], timeout=40) as f:
+                    return f.read(4_000_000)
+            last = e.code
+            if e.code in (502, 503, 504) and attempt < 5:
+                time.sleep(min(30, 2 ** attempt))
+                continue
+            raise RuntimeError("Worker transport HTTP " + str(e.code)) from None
+        except (TimeoutError, urllib.error.URLError) as e:
+            last = type(e).__name__
+            if attempt < 5:
+                time.sleep(min(30, 2 ** attempt))
+                continue
+            raise RuntimeError("Worker transport " + type(e).__name__) from None
+    raise RuntimeError("Worker transport HTTP " + str(last))
 
 
 def ask(prompt, images=(), search=False, timeout=360):
