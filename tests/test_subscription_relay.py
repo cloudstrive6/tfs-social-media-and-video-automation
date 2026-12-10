@@ -118,11 +118,9 @@ class Relay(unittest.TestCase):
         self.assertEqual(self.ask.call_count, 6)
 
     def test_schema_trailing_text_and_parse_revision(self):
-        bad = '{"count":1}\nThanks.'
-        self.ask.side_effect = [bad, PASS]
+        self.ask.side_effect = ['{"count":1}\nThanks.', PASS]
         self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 1)
-        broken = "not json"
-        self.ask.side_effect = [broken, '{"count":2}', PASS]
+        self.ask.side_effect = ["not json", '{"count":2}', PASS]
         self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 2)
         self.assertIn("only one JSON object", self.ask.call_args_list[1].args[0])
 
@@ -134,8 +132,9 @@ class Relay(unittest.TestCase):
         self.assertEqual(self.ask.call_count, 4)
 
     def test_bad_schema_reviewer_and_outage_fail_closed(self):
-        for replies in [['{}'], ['{"count":1}', 'not a review'], ['{"count":1}', '{"approved":1}'],
-                        ['{"count":1}', FIX, '{"count":2}', FIX], [RuntimeError("relay unavailable")]]:
+        for replies in [['{}', '{}', '{}'], ['{"count":1}', 'not a review'], ['{"count":1}', '{"approved":1}'],
+                        ['{"count":1}', FIX, '{"count":2}', FIX, '{"count":3}', FIX],
+                        [RuntimeError("relay unavailable")]]:
             self.ask.side_effect = replies
             with self.assertRaises(llm.UsageLimitError):
                 llm.structured("title_writer", "fixture", Record)
