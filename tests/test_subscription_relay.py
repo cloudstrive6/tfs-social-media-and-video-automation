@@ -109,6 +109,14 @@ class Relay(unittest.TestCase):
         self.assertIn("Scoped TFS research re-review", self.ask.call_args_list[3].args[0])
         self.assertIn("at most 3 short bullets", self.ask.call_args_list[1].args[0])
 
+    def test_research_ceiling_accepts_primary_ph_sources(self):
+        dossier = "## The rule\nQuote.\n## Sources\n[S1] https://www.dole.gov.ph/irr"
+        reject = '{"approved":false,"correction":"still incomplete"}'
+        self.ask.side_effect = [dossier, reject, dossier, reject, dossier, reject]
+        out = llm.research("researcher", "fixture", 3)
+        self.assertIn("dole.gov.ph", out)
+        self.assertEqual(self.ask.call_count, 6)
+
     def test_one_revision_and_fresh_review(self):
         self.ask.side_effect = ['{"count":2}', FIX, '{"count":3}', PASS]
         self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 3)

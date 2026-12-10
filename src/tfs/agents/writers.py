@@ -61,11 +61,15 @@ def _length(kind: str) -> str:
 
 
 def research(item: dict) -> str:
-    depth = 25 if item["kind"] == "long_form" else 10
+    depth = 25 if item["kind"] == "long_form" else 12
     return llm.research(
         "researcher",
         f"Build the dossier for this piece:\n{_brief(item)}\n\n"
-        "Search broadly (English and Filipino sources), then write the dossier in the required format.",
+        "Search broadly (English and Filipino sources), then write the dossier in the required format. "
+        "Prefer Official Gazette, LawPhil, DOLE and other .gov.ph primary text. "
+        "In The rule, quote the full operative sentences for eligibility, formula and payment deadline "
+        "from the statute or IRR, with source URLs. "
+        "For a vertical Short, Another design is optional; do not invent foreign law without a primary source.",
         max_searches=depth,
     )
 
