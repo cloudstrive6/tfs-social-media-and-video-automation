@@ -56,7 +56,7 @@ T = TypeVar("T", bound=BaseModel)
 Found = dict[int, list[str]]                  # script scene id -> what to fix
 
 DESIGNER, CHECKER = "mixed_designer", "mixed_plan_checker"
-ASKS = 2                                      # times flagged scenes are planned again
+ASKS = 4                                      # times flagged scenes are planned again (was 2; Grok/Codex relay needs more room, 2026-12-10)
 CALLS = {True: 24, False: 60}                 # the most model calls for one item, ever: vertical, long-form
 PART_S, REVIEW_S = 150.0, 300.0               # about the most film, in seconds, that one call designs or checks
 JUST_BEFORE = 1.5                             # seconds of words before a picture, which can change its meaning
@@ -1056,6 +1056,8 @@ class _Job:
                 self.save()
             if not found:
                 break
+            log.warning("%s: plan problems before re-plan %s: %s", s.item, s.asks + 1,
+                        "; ".join(f"scene {sid}: {p}" for sid, ps in found.items() for p in ps)[:800])
             if s.asks >= ASKS:
                 raise DesignError(f"{s.item}: the plan still has problems after {ASKS} re-plans", found)
             s.asks, s.todo = s.asks + 1, found

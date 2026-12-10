@@ -46,6 +46,8 @@ beat. When the meaning turns, the picture turns on that word.
   pages with no source text.
 - **Hand-drawn scenes** (people, places and objects): where it happens, who is affected, and how something works.
 - **Cut-paper data** (`number`, `bars`, `line`, `waffle`, `timeline`): amounts, shares, changes and dates.
+  For `number` and `waffle`, the figure and its label stay together from the first frame: leave `text_word`
+  empty. Cue the figure with `big_word` only (never delay the meaning text with `text_word`).
 - **Paper** (backgrounds and torn pages): the world and the turns between ideas.
 
 Choose what suits each beat. Do not use every style at once, and do not add a kind to fill a quota.
