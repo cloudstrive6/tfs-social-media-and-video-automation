@@ -95,7 +95,7 @@ class Relay(unittest.TestCase):
         self.assertEqual([c.kwargs["search"] for c in self.ask.call_args_list],
                          [True, True, True, True, True])
         self.assertTrue(all(c.kwargs["search"] for c in self.ask.call_args_list))
-        self.assertIn("Scoped TFS research re-review", self.ask.call_args_list[4].args[0])
+        self.assertIn("Scoped TFS re-review", self.ask.call_args_list[4].args[0])
 
     def test_research_scoped_rereview_after_first_reject(self):
         self.ask.side_effect = [
@@ -106,8 +106,14 @@ class Relay(unittest.TestCase):
         ]
         out = llm.research("researcher", "fixture", 3)
         self.assertIn("https://example.org/irr", out)
-        self.assertIn("Scoped TFS research re-review", self.ask.call_args_list[3].args[0])
+        self.assertIn("Scoped TFS re-review", self.ask.call_args_list[3].args[0])
         self.assertIn("at most 3 short bullets", self.ask.call_args_list[1].args[0])
+
+    def test_schema_scoped_rereview_after_first_reject(self):
+        self.ask.side_effect = ['{"count":1}', FIX, '{"count":2}', PASS]
+        self.assertEqual(llm.structured("mixed_designer", "fixture", Record).count, 2)
+        self.assertIn("Scoped TFS re-review", self.ask.call_args_list[3].args[0])
+        self.assertNotIn("new nits", self.ask.call_args_list[1].args[0])
 
     def test_research_ceiling_accepts_primary_ph_sources(self):
         dossier = "## The rule\nQuote.\n## Sources\n[S1] https://www.dole.gov.ph/irr"
