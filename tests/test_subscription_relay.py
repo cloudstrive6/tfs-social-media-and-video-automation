@@ -104,10 +104,12 @@ class Relay(unittest.TestCase):
         llm.research("researcher", "fixture", 3)
         self.assertEqual([c.kwargs["search"] for c in self.ask.call_args_list], [True, False])
         self.assertIn("up to 3 searches", self.ask.call_args_list[0].args[0])
-        for bad in ["no sources", RuntimeError("no search evidence")]:
-            self.ask.side_effect = [bad]
-            with self.assertRaises(llm.UsageLimitError):
-                llm.research("researcher", "fixture")
+        self.ask.side_effect = ["no sources", "still no sources"]
+        with self.assertRaises(llm.UsageLimitError):
+            llm.research("researcher", "fixture")
+        self.ask.side_effect = [RuntimeError("no search evidence")]
+        with self.assertRaises(llm.UsageLimitError):
+            llm.research("researcher", "fixture")
 
     def test_images_follow_both_review_calls(self):
         self.ask.side_effect = ['{"count":1}', PASS]
