@@ -1,11 +1,17 @@
-"""Narrator: one clip per scene with word timings, from the VoxCPM2 narrator (tts_voxcpm.py: the local GPU worker
-first, Modal after the deadline)."""
+"""Narrator: one clip per scene with word timings.
+
+Providers (config/channel.yaml `tts.provider`):
+- gemini: Gemini 3.8 Flash TTS (Charon), owner-approved 2026-12-10
+- voxcpm: VoxCPM2 narrator (local GPU worker first, Modal after the deadline)
+"""
 from __future__ import annotations
 
 import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+from ..config import channel
 
 
 @dataclass
@@ -33,6 +39,10 @@ def duration(path: Path) -> float:
 
 
 def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=None) -> list[Clip]:
-    """One clip per scene, cached on disk. `item` and `deadline` let the local GPU worker narrate first."""
+    """One clip per scene, cached on disk. `item` and `deadline` let the local GPU worker narrate first (voxcpm)."""
+    provider = (channel().get("tts", {}) or {}).get("provider", "voxcpm")
+    if provider == "gemini":
+        from . import tts_gemini
+        return tts_gemini.synthesize(scenes, out_dir, item=item, deadline=deadline)
     from . import tts_voxcpm
     return tts_voxcpm.synthesize(scenes, out_dir, item=item, deadline=deadline)

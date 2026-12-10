@@ -71,6 +71,7 @@ jobs:
       REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}          # style v2 narrator (tfs-voice on Modal)
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}          # Gemini 3.8 Flash TTS narrator (provider: gemini)
       TFS_COMMAND: ${{ inputs.command }}
       HYPERFRAMES_NO_TELEMETRY: "1"
       DO_NOT_TRACK: "1"
