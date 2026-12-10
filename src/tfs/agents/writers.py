@@ -84,12 +84,36 @@ def write_script(item: dict, dossier: str, issue_number: int, feedback: str = ""
     )
 
 
+# Cut-paper opening on verticals needs letters ≥64–84 px; longer hooks fail layout (sample 13, 2026-12-10).
+HOOK_MAX_CHARS = 28
+
+
+def hook_fit_problems(text: str) -> list[str]:
+    """Coded checks the on-screen hook must pass before mixed design."""
+    flat = " ".join((text or "").split())
+    out: list[str] = []
+    if not flat:
+        return ["on_screen_hook_text is empty"]
+    if len(flat.split()) > 8:
+        out.append(f"on_screen_hook_text has {len(flat.split())} words; keep it to 8 or fewer")
+    if len(flat) > HOOK_MAX_CHARS:
+        out.append(f"on_screen_hook_text is {len(flat)} characters; keep it to {HOOK_MAX_CHARS} or fewer so "
+                   f"cut-paper letters fit the opening")
+    return out
+
+
 def hook_pass(item: dict, script: Script) -> HookReview:
-    return llm.structured(
-        "hook_master",
-        f"Format: {_length(item['kind'])}\nBrief:\n{_brief(item)}\n\n# Script\n{script.model_dump_json()}",
-        HookReview,
-    )
+    ask = f"Format: {_length(item['kind'])}\nBrief:\n{_brief(item)}\n\n# Script\n{script.model_dump_json()}"
+    review = llm.structured("hook_master", ask, HookReview)
+    if item.get("kind") == "vertical" and (bad := hook_fit_problems(review.on_screen_hook_text)):
+        review = llm.structured(
+            "hook_master",
+            f"{ask}\n\n# Fix the on-screen hook (keep the script's meaning)\n- " + "\n- ".join(bad),
+            HookReview,
+        )
+        if still := hook_fit_problems(review.on_screen_hook_text):
+            raise ValueError(f"on_screen_hook_text still too long for cut paper: {still[0]}")
+    return review
 
 
 def fact_check(script: Script, dossier: str, kind: str = "", hook_text: str = "") -> FactCheck:
@@ -101,14 +125,21 @@ def fact_check(script: Script, dossier: str, kind: str = "", hook_text: str = ""
                "*asterisk* highlights around the same phrase.\n\n")
     if hook_text:
         fmt += f"# On-screen hook text (check it too; return it corrected in on_screen_hook_text)\n{hook_text}\n\n"
+        if kind == "vertical" and (bad := hook_fit_problems(hook_text)):
+            fmt += "# On-screen hook must also pass\n- " + "\n- ".join(bad) + "\n\n"
     ranges = [f"- scene {s.id}: {p}" for s in script.scenes for p in range_problems(s.text)]
     if ranges and kind != "carousel":                # only this step has the dossier, so only it may settle a scale
         fmt += "# Money ranges to settle from the dossier (rule 3)\n" + "\n".join(ranges) + "\n\n"
-    return llm.structured(
+    check = llm.structured(
         "fact_checker",
         f"{fmt}# Dossier (the only evidence you may rely on)\n{dossier}\n\n# Script\n{script.model_dump_json()}",
         FactCheck,
     )
+    if kind == "vertical":
+        final = check.on_screen_hook_text.strip() or hook_text
+        if still := hook_fit_problems(final):
+            raise ValueError(f"on_screen_hook_text still too long for cut paper: {still[0]}")
+    return check
 
 
 _TAG = re.compile(r"\[S\d+[a-z]?\]")

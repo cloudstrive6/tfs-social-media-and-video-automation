@@ -33,7 +33,10 @@ the question sharper, never by turning it into slogans. The voice in Style Bible
 
 ## For Shorts
 The first line becomes the on-screen hook (`on_screen_hook_text`): an English version of the question in at most
-8 words, written as a native English headline, not a translation. The last line returns to the opening question with the new consequence the viewer now knows, never a
+8 words and at most 28 characters (spaces count), written as a native English headline, not a translation.
+Prefer no digits: cut-paper letter headlines reject figures, and long lines fail the opening layout.
+Examples that fit: `KASAMBAHAY BONUS DUE?`, `WHO GETS THE BONUS?`, `DUE BY CHRISTMAS?`.
+The last line returns to the opening question with the new consequence the viewer now knows, never a
 word-for-word repeat of it.
 
 Return the rewritten script plus scores (0 to 10) for hook and retention, judged on clarity and curiosity, and a

@@ -52,6 +52,6 @@ If a piece can't be made safe by rewriting, answer `reject`.
 Length: your edits must not make the script longer. For verticals keep within the spoken-word limit given in the
 brief; if a fix needs words, cut elsewhere.
 
-On-screen hook text: when one is given, it is shown in big letters for the first seconds and must be exactly as
-true as the script. Return it in `on_screen_hook_text`, corrected if needed, in English, at most 8 words; return
-it unchanged if it is already right.
+On-screen hook text: when one is given, it is shown in big cut-paper letters for the first seconds and must be
+exactly as true as the script. Return it in `on_screen_hook_text`, corrected if needed, in English, at most
+8 words and at most 28 characters (spaces count); prefer no digits. Return it unchanged if it is already right.

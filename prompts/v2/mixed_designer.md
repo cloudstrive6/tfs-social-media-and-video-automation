@@ -24,9 +24,13 @@ If the picture only repeats the caption, or could sit under any sentence, it is 
 beat. When the meaning turns, the picture turns on that word.
 
 ## Shape the story
-- **Opening:** on frame 0 and for at least 1.2 s, show `opening_text` exactly as given, with one strong picture that
-  belongs to this story only. It should raise the real question or show what is at stake. If `opening_text` is empty,
-  the picture alone does this. Never open on a title card or a general scene.
+- **Opening:** on frame 0 and for at least 1.2 s, show `opening_text` exactly as given in page `text`, with one
+  strong picture that belongs to this story only. It should raise the real question or show what is at stake. If
+  `opening_text` is empty, the picture alone does this. Never open on a title card or a general scene.
+  Opening kinds are only `headline`, `skit`, `close` or `metaphor`. If `opening_text` contains a digit, never use
+  `headline` (cut-out letters reject figures). Keep the opening sparse: the hook at full size, plus at most one
+  person or one object, never both with busy props. If layout keeps failing, drop the extra art and let the hook
+  fill the frame.
 - **Build:** each beat makes the next one matter more. Keep the question alive as long as the script does. Never show
   an answer, a number or an outcome before the voice says it. Never hide a condition until later.
 - **Peak:** a Short has one clear peak inside `peak_window`, on the script's strongest turn there. A long-form has
@@ -41,7 +45,9 @@ beat. When the meaning turns, the picture turns on that word.
 ## What each style is for
 - **Character reactions** (`skit`, and faces on other pages): a viewer recognises a feeling. The face changes on the
   word that causes it. Quick, specific and kind, in our own original look, never a known meme or character.
-- **Plain cards** (`document`): exact source words with their source and date, large and clear.
+- **Plain cards** (`document`): exact source words with their source and date, large and clear. Keep the quote
+  short enough for the page's still time (~0.2 s per word of quote + label), or give that page more of the scene.
+  The source label may use only words from that quote's own source in the dossier, never another section's details.
 - **Newspaper collage and cut-out letters** (`headline`): hooks, questions, jokes and other planned words, on
   pages with no source text.
 - **Hand-drawn scenes** (people, places and objects): where it happens, who is affected, and how something works.
