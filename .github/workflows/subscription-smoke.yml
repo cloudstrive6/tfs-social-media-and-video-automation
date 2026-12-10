@@ -1,0 +1,40 @@
+name: TFS private relay smoke (no media or publishing)
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main' && github.repository == 'cloudstrive6/tfs-social-media-and-video-automation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install anthropic pydantic PyYAML python-dotenv truststore cryptography tzdata
+      - run: python -B tests/test_subscription_relay.py
+      - name: Simulate Claude quota and verify a fixed acknowledgement through two private calls
+        env:
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ secrets.SUBSCRIPTION_DISPATCH_TOKEN }}
+        run: |
+          python - <<'PY'
+          from unittest.mock import patch
+          from pydantic import BaseModel
+          from tfs import llm
+
+          class Ack(BaseModel):
+              count: int
+
+          with patch.object(llm, "_cc_structured", side_effect=llm.UsageLimitError("simulation")), \
+                  patch.object(llm, "_system", return_value=[{"text": "Technical smoke only. No tools."}]):
+              result = llm.structured("title_writer", "Return count equal to 17.", Ack)
+              if result.count != 17:
+                  raise SystemExit("Unexpected response")
+          print("TFS_VIDEO_RELAY_OK")
+          PY

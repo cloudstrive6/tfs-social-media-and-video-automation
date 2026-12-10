@@ -18,8 +18,7 @@ pillars:                                # target share of the weekly slate
   myths_factchecks: 0.15
 
 # Claude. backend: claude_code = Claude Max subscription via the Claude Code CLI (CLAUDE_CODE_OAUTH_TOKEN);
-# api = Console API key (ANTHROPIC_API_KEY). With claude_code, an API key (if set) is used only as a
-# fallback when the subscription's usage window runs out.
+# api is an explicit alternative backend. Subscription limits only route to the private relay.
 # Switching the high-volume agents to claude-sonnet-5 stretches the subscription's limits (or cuts API cost ~60%).
 llm:
   backend: claude_code

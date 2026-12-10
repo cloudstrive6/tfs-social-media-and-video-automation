@@ -5,6 +5,7 @@ description = "The Filipino Standard — automated research, scripting, producti
 requires-python = ">=3.11"
 dependencies = [
   "anthropic>=1.8",
+  "cryptography>=42",
   "pydantic>=2.7",
   "pyyaml>=6",
   "python-dotenv>=1",
