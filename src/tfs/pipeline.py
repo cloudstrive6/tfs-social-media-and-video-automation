@@ -960,10 +960,16 @@ def _alert_once(key: str, text: str, hours: int = 6) -> None:
     marker.write_text(now().isoformat(timespec="seconds"))
 
 
+def _is_sample(item: dict) -> bool:
+    """A `tfs sample` piece: its id AND the marker `_schedule` checks before booking. Either one alone is not enough."""
+    return item["id"].startswith("sample-") and (item.get("data") or {}).get("sample") is True
+
+
 def produce(item_id: str) -> bool:
     """Returns False when the item is waiting (local narration, paused kind), so the run moves on to the next one."""
     item = db.get_item(item_id)
-    if item["kind"] in paused_kinds():
+    # a sample is never booked (_schedule), so a new format can be tried while its kind is paused
+    if item["kind"] in paused_kinds() and not _is_sample(item):
         log.info("%s: %s production is paused; left as it is", item_id, item["kind"])
         return False
     d = item_dir(item_id)

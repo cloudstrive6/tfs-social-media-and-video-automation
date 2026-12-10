@@ -69,3 +69,30 @@ def test_checker_is_in_no_standing_notes():
     from tfs.agents import mixed_designer as md
 
     assert md.CHECKER in config.NO_STANDING_NOTES
+
+
+def test_sample_still_produces_when_kind_is_paused(monkeypatch):
+    item = {"id": "sample-vertical-20261210", "kind": "vertical", "status": "planned",
+            "data": {"sample": True}}
+    monkeypatch.setattr(pipeline, "paused_kinds", lambda: {"vertical", "long_form"})
+    monkeypatch.setattr(pipeline.db, "get_item", lambda _id: item)
+    called = {}
+
+    def fake_research(_item):
+        called["research"] = True
+        return "dossier"
+
+    monkeypatch.setattr(pipeline, "cached_text", lambda path, make: make())
+    monkeypatch.setattr(pipeline.writers, "research", fake_research)
+    monkeypatch.setattr(pipeline, "_produce_video", lambda *a, **k: called.setdefault("video", True))
+    monkeypatch.setattr(pipeline, "item_dir", lambda _id: __import__("pathlib").Path("."))
+    assert pipeline.produce(item["id"]) is True
+    assert called == {"research": True, "video": True}
+
+
+def test_paused_kind_still_blocks_non_sample(monkeypatch):
+    item = {"id": "vertical-2026-12-10", "kind": "vertical", "status": "planned", "data": {}}
+    monkeypatch.setattr(pipeline, "paused_kinds", lambda: {"vertical"})
+    monkeypatch.setattr(pipeline.db, "get_item", lambda _id: item)
+    monkeypatch.setattr(pipeline.writers, "research", lambda *_a: (_ for _ in ()).throw(AssertionError("no")))
+    assert pipeline.produce(item["id"]) is False
