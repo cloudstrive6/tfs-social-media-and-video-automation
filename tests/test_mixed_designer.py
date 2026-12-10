@@ -379,10 +379,11 @@ def test_a_fix_that_breaks_its_neighbour_replans_only_the_neighbour(contract, mo
 
 def test_after_two_replans_it_fails_with_the_reasons_and_never_returns_a_plan(contract, monkeypatch, tmp_path):
     bad = changed(5, source="")
-    fake = Fake(bad, [page(bad, 5)], [page(bad, 5)])
+    # initial plan + ASKS re-plans, all still broken
+    fake = Fake(bad, *[[page(bad, 5)] for _ in range(md.ASKS)])
     with pytest.raises(md.DesignError, match="scene 5: waffle: a chart needs its source") as e:
         run(monkeypatch, tmp_path, fake)
-    assert set(e.value.problems) == {5} and (fake.count(md.DESIGNER), fake.count(md.CHECKER)) == (3, 0)
+    assert set(e.value.problems) == {5} and (fake.count(md.DESIGNER), fake.count(md.CHECKER)) == (1 + md.ASKS, 0)
     again = Fake()
     with pytest.raises(md.DesignError):                                    # a later run does not get extra tries
         run(monkeypatch, tmp_path, again)
@@ -630,7 +631,7 @@ def test_team_notes_replan_only_their_scene_and_never_repeat_it(contract, monkey
     assert asks[0]["fix"][0]["faults"] == ["review team: the book is hard to see", "review team: use a wider view"]
     assert "already turned down" in str(asks[1]["fix"])
     with pytest.raises(md.DesignError, match="already turned down"):          # nor does it come back a round later
-        run(monkeypatch, tmp_path, Fake([old], [old], [old]), notes=[(2, "still not right")])
+        run(monkeypatch, tmp_path, Fake(*[[old] for _ in range(1 + md.ASKS)]), notes=[(2, "still not right")])
 
 
 def test_an_interrupted_notes_round_carries_on_with_its_reasons(contract, monkeypatch, tmp_path):
