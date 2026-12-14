@@ -23,6 +23,7 @@ from typing import TypeVar
 import anthropic
 from pydantic import BaseModel
 
+from . import cooldown
 from .config import channel, load_prompt, style_bible
 from .private_relay import ask
 
@@ -32,6 +33,10 @@ T = TypeVar("T", bound=BaseModel)
 # On a policy decline (e.g. a false positive on a corruption story) the API re-runs the
 # request on Anthropic's recommended fallback model inside the same call.
 FALLBACK = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+
+# Turn caps so one call never loops without bound. A plain structured call needs 1-3 turns; a vision call opens
+# every image; research searches and fetches (up to max_searches searches plus their fetches).
+TURNS_PLAIN, TURNS_VISION, TURNS_RESEARCH = 8, 60, 120
 
 _client: anthropic.Anthropic | None = None
 
@@ -166,10 +171,13 @@ def research(agent: str, user: str, max_searches: int = 20) -> str:
 
 
 # ------------------------------------------------------------------ backend: Claude Code CLI (Max plan)
-def _claude(agent: str, user: str, extra: list[str], timeout_s: int = 3600) -> dict:
+def _claude(agent: str, user: str, extra: list[str], timeout_s: int = 3600, max_turns: int = TURNS_PLAIN) -> dict:
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("Claude Code CLI not found on PATH (the run workflow installs it: needs_claude)")
+    until = cooldown.until_active()
+    if until:                                   # a confirmed limit is still open: do not start Claude at all
+        raise UsageLimitError(f"{agent}: Claude usage limit cooldown until {until.isoformat(timespec='minutes')}")
     model, effort = _agent_cfg(agent)
     system = style_bible() + "\n\n---\n\n" + load_prompt(agent)
     with tempfile.TemporaryDirectory(prefix="tfs-claude-") as work:   # clean cwd: no stray CLAUDE.md/settings
@@ -178,7 +186,7 @@ def _claude(agent: str, user: str, extra: list[str], timeout_s: int = 3600) -> d
             f.write(system)
         cmd = [exe, "-p", "--output-format", "json", "--model", model, "--effort", effort,
                "--system-prompt-file", prompt_file, "--permission-mode", "dontAsk",
-               *extra]
+               "--max-turns", str(max_turns), *extra]
         # Neither the relay credentials nor platform and API keys belong in the model subprocess.
         allowed = {"PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "SystemRoot",
                    "USERPROFILE", "LOCALAPPDATA", "APPDATA", "CLAUDE_CODE_OAUTH_TOKEN"}
@@ -192,6 +200,7 @@ def _claude(agent: str, user: str, extra: list[str], timeout_s: int = 3600) -> d
     if out.get("is_error"):
         message = str(out.get("result", ""))
         if _LIMIT.search(message):
+            cooldown.start(message)
             raise UsageLimitError(f"{agent}: {message[:300]}")
         raise RuntimeError(f"{agent}: {message[:1500]}")
     if proc.returncode:
@@ -214,7 +223,7 @@ def _cc_vision(agent: str, user: str, images: list, schema: type[T]) -> T:
     out = _claude(agent, user + "\n\nOpen and look at EVERY one of these images with the Read tool before "
                   "answering:\n" + listing,
                   ["--tools", "Read", "--allowedTools", "Read", "--json-schema",
-                   json.dumps(schema.model_json_schema()), "--add-dir", *dirs])
+                   json.dumps(schema.model_json_schema()), "--add-dir", *dirs], max_turns=TURNS_VISION)
     data = out.get("structured_output")
     if data is None:
         raise RuntimeError(f"{agent}: no structured_output in Claude Code result")
@@ -223,7 +232,8 @@ def _cc_vision(agent: str, user: str, images: list, schema: type[T]) -> T:
 
 def _cc_research(agent: str, user: str, max_searches: int) -> str:
     out = _claude(agent, user + f"\n\n(Use up to {max_searches} web searches; fetch primary sources when useful.)",
-                  ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"])
+                  ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"],
+                  max_turns=TURNS_RESEARCH)
     return str(out.get("result", ""))
 
 

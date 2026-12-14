@@ -13,7 +13,7 @@ from typing import Callable, TypeVar
 
 from pydantic import BaseModel
 
-from . import db, notify, qa, slots
+from . import cooldown, db, notify, qa, slots
 from .amounts import amount_changes, range_problems
 from .agents import editor, packaging, trend_scout, writers
 from .config import channel, data_dir, env, item_dir, media, now, paused_kinds, schedule
@@ -1022,9 +1022,28 @@ def expire_stale() -> None:
             notify.send(f"⏭️ {item['id']} skipped — not ready by {item['anchor_at']}.")
 
 
+def producing_enabled() -> bool:
+    """True when at least one producing kind is on (schedule `live` and a kind not in `paused`). The trend scout and
+    the creative director only feed those kinds, so while all are paused they would spend Claude on nothing.
+    Planning and publishing do not depend on this."""
+    return slots.is_live() and any(k not in paused_kinds() for k in slots.PREFIX)
+
+
+def _feeders_may_run(who: str) -> bool:
+    """Scout and creative director: only when a producing kind consumes them and no usage limit cooldown is open."""
+    if not producing_enabled():
+        log.info("%s skipped: every producing kind is paused", who)
+        return False
+    until = cooldown.until_active()
+    if until:
+        log.info("%s skipped: Claude usage limit cooldown until %s", who, until.isoformat(timespec="minutes"))
+        return False
+    return True
+
+
 def tick(max_produce: int = 1) -> None:
     last = db.last_scout_at()
-    if not last or now() - datetime.fromisoformat(last) > SCOUT_EVERY:
+    if (not last or now() - datetime.fromisoformat(last) > SCOUT_EVERY) and _feeders_may_run("trend scout"):
         try:
             trend_scout.run()
         except Exception as e:  # keep producing from the existing pool / evergreen ideas
@@ -1096,7 +1115,7 @@ def _owner_requests() -> bool:
 def _creative_review() -> None:
     """Creative Director, twice a day: recurring review notes become standing notes for the designers."""
     from .agents import creative
-    if not creative.due():
+    if not creative.due() or not _feeders_may_run("creative director"):
         return
     try:
         creative.run()
