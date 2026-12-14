@@ -11,7 +11,7 @@ import shutil
 from datetime import timedelta
 from pathlib import Path
 
-from . import cooldown, db, notify, pipeline, state
+from . import db, notify, pipeline, state
 from .agents import editor, trend_scout
 from .config import data_dir, env, now, schedule
 from .slots import Unit
@@ -20,15 +20,14 @@ log = logging.getLogger(__name__)
 
 
 def run(kind: str = "vertical") -> Path:
-    state.pull_cooldown()                  # a sample starts blank: fetch the marker before any agent can run
-    until = cooldown.until_active()
-    if until:
-        raise SystemExit(f"sample: Claude usage limit cooldown until {until.isoformat(timespec='minutes')}; "
-                         "not starting the agent chain")
+    state.pull_cooldown()                  # a sample starts blank: fetch the marker so _claude() sees an open cooldown
     try:
         return _run(kind)
     finally:
-        state.push_cooldown()              # a limit hit here is shared with the scheduled runs
+        try:
+            state.push_cooldown()          # a limit hit here is shared with the scheduled runs
+        except Exception:
+            log.exception("could not upload the cooldown marker; the sample result stands")
 
 
 def _run(kind: str) -> Path:

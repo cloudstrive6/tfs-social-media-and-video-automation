@@ -34,10 +34,6 @@ T = TypeVar("T", bound=BaseModel)
 # request on Anthropic's recommended fallback model inside the same call.
 FALLBACK = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
 
-# Turn caps so one call never loops without bound. A plain structured call needs 1-3 turns; a vision call opens
-# every image; research searches and fetches (up to max_searches searches plus their fetches).
-TURNS_PLAIN, TURNS_VISION, TURNS_RESEARCH = 8, 60, 120
-
 _client: anthropic.Anthropic | None = None
 
 
@@ -171,7 +167,7 @@ def research(agent: str, user: str, max_searches: int = 20) -> str:
 
 
 # ------------------------------------------------------------------ backend: Claude Code CLI (Max plan)
-def _claude(agent: str, user: str, extra: list[str], timeout_s: int = 3600, max_turns: int = TURNS_PLAIN) -> dict:
+def _claude(agent: str, user: str, extra: list[str], timeout_s: int = 3600) -> dict:
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("Claude Code CLI not found on PATH (the run workflow installs it: needs_claude)")
@@ -186,7 +182,7 @@ def _claude(agent: str, user: str, extra: list[str], timeout_s: int = 3600, max_
             f.write(system)
         cmd = [exe, "-p", "--output-format", "json", "--model", model, "--effort", effort,
                "--system-prompt-file", prompt_file, "--permission-mode", "dontAsk",
-               "--max-turns", str(max_turns), *extra]
+               *extra]
         # Neither the relay credentials nor platform and API keys belong in the model subprocess.
         allowed = {"PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "SystemRoot",
                    "USERPROFILE", "LOCALAPPDATA", "APPDATA", "CLAUDE_CODE_OAUTH_TOKEN"}
@@ -223,7 +219,7 @@ def _cc_vision(agent: str, user: str, images: list, schema: type[T]) -> T:
     out = _claude(agent, user + "\n\nOpen and look at EVERY one of these images with the Read tool before "
                   "answering:\n" + listing,
                   ["--tools", "Read", "--allowedTools", "Read", "--json-schema",
-                   json.dumps(schema.model_json_schema()), "--add-dir", *dirs], max_turns=TURNS_VISION)
+                   json.dumps(schema.model_json_schema()), "--add-dir", *dirs])
     data = out.get("structured_output")
     if data is None:
         raise RuntimeError(f"{agent}: no structured_output in Claude Code result")
@@ -232,8 +228,7 @@ def _cc_vision(agent: str, user: str, images: list, schema: type[T]) -> T:
 
 def _cc_research(agent: str, user: str, max_searches: int) -> str:
     out = _claude(agent, user + f"\n\n(Use up to {max_searches} web searches; fetch primary sources when useful.)",
-                  ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"],
-                  max_turns=TURNS_RESEARCH)
+                  ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"])
     return str(out.get("result", ""))
 
 

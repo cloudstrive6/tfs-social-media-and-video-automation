@@ -13,7 +13,7 @@ from typing import Callable, TypeVar
 
 from pydantic import BaseModel
 
-from . import cooldown, db, notify, qa, slots
+from . import db, notify, qa, slots
 from .amounts import amount_changes, range_problems
 from .agents import editor, packaging, trend_scout, writers
 from .config import channel, data_dir, env, item_dir, media, now, paused_kinds, schedule
@@ -1030,13 +1030,10 @@ def producing_enabled() -> bool:
 
 
 def _feeders_may_run(who: str) -> bool:
-    """Scout and creative director: only when a producing kind consumes them and no usage limit cooldown is open."""
+    """Scout and creative director: only when a producing kind consumes them. During a Claude cooldown they still run:
+    `_claude()` fails at once with UsageLimitError and the relay fallback handles them like every other caller."""
     if not producing_enabled():
-        log.info("%s skipped: every producing kind is paused", who)
-        return False
-    until = cooldown.until_active()
-    if until:
-        log.info("%s skipped: Claude usage limit cooldown until %s", who, until.isoformat(timespec="minutes"))
+        log.info("%s skipped: every producing kind is paused or the schedule is not live", who)
         return False
     return True
 

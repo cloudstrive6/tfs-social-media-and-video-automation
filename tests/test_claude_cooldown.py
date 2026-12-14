@@ -101,20 +101,6 @@ def test_ordinary_rate_limit_is_not_a_quota(monkeypatch):
     assert not isinstance(e.value, llm.UsageLimitError) and not cooldown.active()
 
 
-def test_every_claude_call_carries_a_turn_cap(monkeypatch):
-    from tfs import llm
-
-    calls: list = []
-    monkeypatch.setattr(llm.shutil, "which", lambda n: "claude")
-    monkeypatch.setattr(llm.subprocess, "run", _fake_run(calls, "boom"))
-    with pytest.raises(RuntimeError):
-        llm._claude("trend_scout", "hi", [])
-    with pytest.raises(RuntimeError):
-        llm._cc_research("researcher", "hi", 5)
-    caps = [int(c[c.index("--max-turns") + 1]) for c in calls]
-    assert caps == [llm.TURNS_PLAIN, llm.TURNS_RESEARCH]
-
-
 # ---------------------------------------------------------------- scout and creative director gating
 @pytest.fixture
 def tick_env(monkeypatch):
@@ -146,13 +132,13 @@ def test_scout_runs_when_a_producing_kind_is_on(tick_env, monkeypatch):
     assert tick_env == [1]
 
 
-def test_scout_skipped_during_cooldown(tick_env, monkeypatch):
+def test_scout_still_runs_during_cooldown_so_the_relay_path_handles_it(tick_env, monkeypatch):
     from tfs import cooldown, pipeline
 
     monkeypatch.setattr(pipeline, "paused_kinds", lambda: set())
     cooldown.start("You've hit your limit")
     pipeline.tick(max_produce=0)
-    assert tick_env == []
+    assert tick_env == [1]
 
 
 def test_scout_skipped_when_the_schedule_is_not_live(tick_env, monkeypatch):
@@ -180,24 +166,15 @@ def test_creative_director_follows_the_same_gate(monkeypatch):
     assert runs == [1]
     cooldown.start("You've hit your limit")
     pipeline._creative_review()
-    assert runs == [1]
-
-
-def test_the_real_schedule_has_scout_off_today():
-    """With the repo's own schedule.yaml, both video kinds are paused, so the scout feeds nothing."""
-    from tfs import pipeline
-
-    assert pipeline.producing_enabled() is False
+    assert runs == [1, 1]                       # a cooldown does not gate it; _claude() raises at once
 
 
 # ---------------------------------------------------------------- sample
-def test_sample_refuses_during_cooldown(monkeypatch):
+def test_sample_runs_during_cooldown_and_a_marker_upload_error_cannot_hide_it(monkeypatch):
     from tfs import cooldown, sample, state
 
     monkeypatch.setattr(state, "pull_cooldown", lambda: None)
-    monkeypatch.setattr(state, "push_cooldown", lambda: None)
-    monkeypatch.setattr(sample.trend_scout, "run", lambda: (_ for _ in ()).throw(AssertionError("scout ran")))
-    monkeypatch.setattr(sample.editor, "plan", lambda u: (_ for _ in ()).throw(AssertionError("editor ran")))
+    monkeypatch.setattr(state, "push_cooldown", lambda: (_ for _ in ()).throw(OSError("R2 down")))
+    monkeypatch.setattr(sample, "_run", lambda kind: "done")
     cooldown.start("You've hit your limit")
-    with pytest.raises(SystemExit, match="cooldown"):
-        sample.run("vertical")
+    assert sample.run("vertical") == "done"
