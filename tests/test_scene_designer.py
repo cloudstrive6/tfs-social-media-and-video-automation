@@ -357,7 +357,7 @@ def test_the_brief_and_the_settings_exist():
     assert not any(chr(c) in brief + checker for c in (0x2013, 0x2014))
     settings = (ROOT / "config" / "channel.yaml").read_text(encoding="utf-8")
     assert "scene_designer:" in settings and "scene_plan_checker:" in settings
-    assert "scenes_vertical: false" in settings
+    assert "scenes_vertical: true" in settings
     from tfs import config
     assert "scene_plan_checker" in config.NO_STANDING_NOTES        # a fact gate never takes style or growth advice
     assert "scenes" in (ROOT / ".github" / "workflows" / "sample.yml").read_text(encoding="utf-8")
