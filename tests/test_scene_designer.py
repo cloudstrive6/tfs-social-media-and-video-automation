@@ -573,3 +573,28 @@ def test_a_usage_limit_is_not_a_fault_of_the_look(tmp_path, monkeypatch):
     with pytest.raises(pipeline.UsageLimitError):
         pipeline._build_video(item(), d, script=None, hook=None)
     assert called == [] and json.loads((d / "format.json").read_text(encoding="utf-8"))["format"] == "scenes"
+
+
+def test_source_ids_are_read_however_the_list_writes_them():
+    sc = script()
+    lines = [ln.split("] ", 1)[1] for ln in sc.sources]
+    for style in ("[S{n}] {t}", "S{n}: {t}", "- S{n}. {t}", "**[S{n}]** {t}", "S{n} - {t}"):
+        sc.sources = [style.format(n=n + 1, t=t) for n, t in enumerate(lines)]
+        assert sd.source_lines(sc) == {f"S{n + 1}": t for n, t in enumerate(lines)}, style
+        assert sd.fact_problems(good(), sc, DOSSIER, "2 IDs?") == []
+
+
+def test_the_dossiers_own_source_list_is_used_when_the_script_has_no_ids():
+    sc = script()
+    listed = "\n".join(sc.sources)
+    sc.sources = [ln.split("] ", 1)[1] for ln in sc.sources]
+    assert "no line that starts with a source id" in sd.fact_problems(good(), sc, DOSSIER, "2 IDs?")[0]
+    assert sd.fact_problems(good(), sc, DOSSIER + "\n## Sources\n" + listed + "\n", "2 IDs?") == []
+
+
+def test_the_designer_may_write_an_id_with_its_brackets():
+    d = good().model_dump()
+    d["labels"][0]["source"] = "[S1]"
+    d["parts"][2]["source"] = " [s1] "
+    assert sd.Design.model_validate(d).model_dump() == good().model_dump()
+

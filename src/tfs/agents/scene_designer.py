@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from ..media.scenes import spec
 from ..models import Script, Shot, ShotList
@@ -83,6 +83,17 @@ class Design(BaseModel):
     parts: list[Part]
     end_bubble: list[str]         # one or two short lines
     end_bar: str = ""
+
+    @model_validator(mode="after")
+    def _plain_ids(self):
+        """`[S1]` and `S1` are the same source."""
+        for lab in self.labels:
+            lab.source = bare(lab.source)
+        for p in self.parts:
+            p.source, p.sources = bare(p.source), [bare(s) for s in p.sources]
+            for held in (*p.cards, *p.items):
+                held.source = bare(held.source)
+        return self
 
 
 class Verdict(BaseModel):
@@ -170,13 +181,26 @@ def at(hay: list[str], needle: list[str]) -> list[int]:
     return [i for i in range(len(hay) - n + 1) if hay[i:i + n] == needle] if n else []
 
 
-def source_lines(script: Script) -> dict[str, str]:
-    out = {}
-    for line in script.sources:
-        m = re.match(r"\s*\[(S\d+[a-z]?)\]\s*(.+)", line)
-        if m:
+SOURCE_LINE = re.compile(r"[\s>*_`\-\u2022(]*\[?(S\d+[a-z]?)\]?[\s*_`:.)\-\u2013\u2014]+(\S.*)")
+
+
+def source_lines(script: Script, dossier: str = "") -> dict[str, str]:
+    """Each source id with its own line. The researcher's source list in the dossier comes first (`[S1] Title,
+    Outlet, Date, URL`); the script's list fills in what it lacks. A line may write its id as `[S1]`, `S1:` or
+    `S1.`, with or without a bullet."""
+    out: dict[str, str] = {}
+    listed = dossier.split("## Sources", 1)[1] if "## Sources" in dossier else ""
+    for line in [*listed.splitlines(), *script.sources]:
+        m = SOURCE_LINE.fullmatch(line.strip())
+        if m and m.group(1) not in out and len(seq(m.group(2))) >= 2:
             out[m.group(1)] = m.group(2).strip()
     return out
+
+
+def bare(sid: str) -> str:
+    """A source id as the designer may write it (`[S1]`, ` s1 `) in its one plain form."""
+    m = re.fullmatch(r"\W*([Ss]\d+[a-z]?)\W*", sid or "")
+    return m.group(1).upper()[:1] + m.group(1)[1:] if m else sid
 
 
 def entries(dossier: str, sid: str) -> list[str]:
@@ -287,7 +311,10 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
     """Anything on screen that the fact-checked material does not back. An empty list means code found nothing made
     up. See the module text for the rules."""
     problems: list[str] = []
-    lines = source_lines(script)
+    lines = source_lines(script, dossier)
+    if not lines:
+        return ["the source list has no line that starts with a source id like [S1], so nothing can be shown under a "
+                f"source. The list has {len(script.sources)} lines; the first starts {(script.sources or [''])[0][:40]!r}"]
     said = " ".join(sc.text for sc in script.scenes)
     material = [dossier, said, hook_text]                 # never the source list: its web addresses hold stray digits
     words = set().union(*(forms(t) for m in material for t in seq(m) if not t[0].isdigit()))
@@ -388,7 +415,7 @@ def shown(design: Design, labels: dict[str, str] | None = None) -> list[dict]:
 
 
 def check_ask(design: Design, script: Script, dossier: str, hook_text: str) -> str:
-    return json.dumps({"lines": shown(design), "hook_text": hook_text, "sources": script.sources,
+    return json.dumps({"lines": shown(design), "hook_text": hook_text, "sources": [f"[{k}] {v}" for k, v in source_lines(script, dossier).items()],
                        "script": [{"id": sc.id, "text": sc.text} for sc in script.scenes], "dossier": dossier},
                       ensure_ascii=False, indent=1)
 
@@ -621,7 +648,8 @@ def ask(script: Script, dossier: str, words: list[dict], starts: list[float], to
     body = {
         "script": [{"id": sc.id, "text": sc.text, "starts": round(st, 2), "seconds": round(en - st, 2)}
                    for sc, st, en in zip(script.scenes, starts, ends)],
-        "hook_text": hook_text, "sources": script.sources, "dossier": dossier,
+        "hook_text": hook_text, "dossier": dossier,
+        "sources": [f"[{k}] {v}" for k, v in source_lines(script, dossier).items()],
         "shortest_seconds": {k: v for k, v in spec.SHORTEST.items() if k != "end"},
     }
     if notes:
