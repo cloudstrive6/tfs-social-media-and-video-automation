@@ -539,11 +539,14 @@ def test_timings_of_any_shape_stop_the_design_cleanly(words):
                   call=lambda u: good(), check=passes)
 
 
-def test_words_out_of_order_stop_the_design():
+def test_words_out_of_order_are_read_in_time_order():
     words, starts, total = timing()
+    args = (item(), script(), DOSSIER)
+    kw = dict(saved=None, notes="", call=lambda u: good(), check=passes)
+    plan, _ = sd.design(*args, words[::-1], starts, total, "2 IDs?", "@handle", **kw)
+    assert plan == sd.design(*args, words, starts, total, "2 IDs?", "@handle", **kw)[0]
     with pytest.raises(sd.DesignError):
-        sd.design(item(), script(), DOSSIER, words[::-1], starts, total, "2 IDs?", "@handle", saved=None, notes="",
-                  call=lambda u: good(), check=passes)
+        sd.design(*args, words, starts[::-1], total, "2 IDs?", "@handle", **kw)
 
 
 def test_any_fault_of_the_new_look_falls_back_in_production(tmp_path, monkeypatch):

@@ -475,8 +475,8 @@ def timing_problems(script: Script, words, starts, total) -> list[str]:
             isinstance(w, dict) and spec.number(w.get("t0")) and spec.number(w.get("t1")) and isinstance(w.get("w"), str)
             and any(ch.isprintable() and not ch.isspace() for ch in w["w"]) for w in words):
         return ["a word has no readable text or no time"]
-    if any(a["t0"] > b["t0"] for a, b in zip(words, words[1:])) or starts != sorted(starts):
-        return ["the word or scene times are out of order"]
+    if starts != sorted(starts):
+        return ["the scene times are out of order"]
     ends = [*starts[1:], total]
     quiet = [sc.id for sc, a, b in zip(script.scenes, starts, ends) if not any(a - 0.05 <= w["t0"] < b for w in words)]
     return [f"no word timings for script scenes {quiet}: captions and cues cannot follow the voice"] if quiet else []
@@ -662,6 +662,8 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         wrong = timing_problems(script, words, starts, total)
     except Exception as e:                                   # noqa: BLE001 - timings of any shape
         wrong = [f"the timings could not be read ({type(e).__name__})"]
+    if not wrong:                                            # real timings can overlap by a hair: read them in time order
+        words = sorted(words, key=lambda w: w["t0"])
     if wrong:
         raise DesignError(f"{item['id']}: the voice timings cannot carry a scene plan", wrong)
     if call is None or check is None:
