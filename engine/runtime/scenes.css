@@ -1,0 +1,31 @@
+@font-face{font-family:Anton;src:url(Anton-Regular.ttf)}
+@font-face{font-family:Mont;font-weight:800;src:url(Montserrat-ExtraBold.ttf)}
+@font-face{font-family:Cour;font-weight:700;src:url(CourierPrime-Bold.ttf)}
+html,body{margin:0;padding:0;background:#1E1A16;overflow:hidden}
+#stage{position:relative;width:1080px;height:1920px;overflow:hidden;background:#1E1A16}
+.sc,.in{position:absolute;left:0;top:0;width:1080px;height:1920px;overflow:hidden}
+.sc{visibility:hidden}
+.abs{position:absolute}
+.anton{font-family:Anton;line-height:1.04;letter-spacing:.01em}
+.cour{font-family:Cour;font-weight:700;line-height:1.22;letter-spacing:-.01em}
+/* one palette for every template: ink, sheet, cork, red, teal, yellow */
+#gl{position:absolute;left:0;top:0;width:1080px;height:1920px}
+.chip{position:absolute;background:#F5EFDF;color:#1E1A16;border-radius:14px;box-shadow:0 14px 34px rgba(20,14,8,.35)}
+.bg-town{background:transparent}
+.bg-cork{background:#93704A}
+.bg-cork:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 42%,rgba(255,225,170,.20),rgba(40,22,8,.42) 92%)}
+.bg-paper{background:#F5EFDF}
+.bg-teal{background:#1F5F5B}
+.pin{position:absolute;width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FF7A80,#D9232F 55%,#8E1219);box-shadow:0 6px 8px rgba(20,10,4,.45)}
+.card{position:absolute;background:#FFFDF6;box-shadow:0 16px 30px rgba(30,18,8,.42);border-radius:6px}
+.label{position:absolute;background:#F5EFDF;color:#1E1A16;font:700 37px/1.25 Cour;padding:18px 26px;white-space:nowrap}
+.src{position:absolute;background:#FFFDF6;border:5px solid #1E1A16;box-sizing:border-box}
+.src .rule{font:400 48px/1.08 Anton;color:#1E1A16;letter-spacing:.01em}
+.src .lab{font:700 29px/1.25 Cour;color:#1E1A16}
+.line{position:absolute;height:8px;background:#B9AE96;border-radius:4px;transform-origin:0 50%}
+.mark{background:linear-gradient(#F2C230,#F2C230) no-repeat 0 0/0% 100%}
+#caps{position:absolute;left:0;top:1452px;width:1080px;height:90px}
+.cap{position:absolute;left:0;width:1080px;text-align:center;top:0;font:800 56px/1.2 Mont,sans-serif;color:#fff;white-space:nowrap;-webkit-text-stroke:12px #1E1A16;paint-order:stroke fill;visibility:hidden}
+#logo{position:absolute;left:44px;top:150px;width:92px;height:92px;border-radius:50%;opacity:.92}
+#fol{position:absolute;left:170px;top:166px;height:60px;line-height:62px;padding:0 22px;background:#F2C230;color:#1E1A16;font:700 34px/62px Cour;visibility:hidden}
+#wipe{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 50%;transform:scaleX(0);visibility:hidden}

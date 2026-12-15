@@ -1,0 +1,205 @@
+"""Scene templates: what a plan may hold, checked before any page is built.
+
+A plan is a list of scenes that follow each other with no gap. Each scene is one of a few fixed layouts (KINDS) with
+its own words and its own times, all in seconds from the start of the film. The layouts live in
+engine/runtime/scenes.js. This file only says which fields a layout takes and how long each may be, so that the text
+always fits its box. It never checks whether the words are true: that is the fact check's job.
+"""
+from __future__ import annotations
+
+import re
+
+KINDS = ("hook", "doc_list", "quote", "cards", "question", "sources", "end")
+SHORTEST = {"hook": 1.5, "doc_list": 1.5, "quote": 3.0, "cards": 2.5, "question": 2.0, "sources": 3.0, "end": 1.5}
+SHORT = 1.2                                   # seconds, for a template with no figure of its own above
+LEAD = 0.4                                    # a timed thing needs this long before its scene ends, to be seen
+ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+HANDLE = re.compile(r"@[A-Za-z0-9._]{1,30}")
+LAST = ("end", "sources")                     # the film may only stop on a frame that still has words on it
+CAPTION = 34                                  # characters in one caption line
+
+
+def number(value) -> bool:
+    """A real, finite time in seconds. True and False, NaN, infinity and absurd sizes are not."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and -1e6 < value < 1e6   # NaN fails both
+
+
+def _text(problems: list[str], where: str, value, most: int, needed: bool = True) -> str:
+    if value is None and not needed:
+        return ""
+    if not isinstance(value, str) or not value.strip():
+        problems.append(f"{where} is missing")
+        return ""
+    if value != value.strip() or not value.isprintable():
+        problems.append(f"{where} has a line break, a hidden character, or a space at its start or end")
+    if len(value) > most:
+        problems.append(f"{where} is {len(value)} characters, and at most {most} fit")
+    return value
+
+
+def _texts(problems: list[str], where: str, values, least: int, most: int, longest: int) -> list[str]:
+    if not isinstance(values, list) or not least <= len(values) <= most:
+        problems.append(f"{where} must hold {least} to {most} texts")
+        return []
+    return [_text(problems, f"{where}[{n}]", v, longest) for n, v in enumerate(values)]
+
+
+def _mark(problems: list[str], where: str, text: str, mark) -> None:
+    if mark is None:
+        return
+    if not isinstance(mark, str) or not mark or mark not in text:
+        problems.append(f"{where}: the marked words are not an exact part of the text")
+
+
+def _hook(p, w, s):
+    _text(p, f"{w}.big", s.get("big"), 14)
+    _text(p, f"{w}.small", s.get("small"), 40, needed=False)
+    if s.get("prop") is not None:
+        _text(p, f"{w}.prop.title", s["prop"].get("title") if isinstance(s["prop"], dict) else None, 18)
+    if number(s.get("prop_t")) and number(s.get("t0")) and s["prop_t"] < s["t0"] + 0.2:
+        p.append(f"{w}.prop_t must be at least 0.2 s after the scene starts")
+
+
+def _doc_list(p, w, s):
+    _texts(p, f"{w}.docs", s.get("docs"), 2, 3, 60)
+
+
+def _quote(p, w, s):
+    _text(p, f"{w}.label", s.get("label"), 60)
+    _text(p, f"{w}.to", s.get("to"), 70, needed=False)
+    _mark(p, f"{w}.mark", _text(p, f"{w}.quote", s.get("quote"), 220), s.get("mark"))
+    given = [s[k] for k in ("label_t", "sheet_t", "open_t", "mark_t", "mark_end_t") if number(s.get(k))]
+    if given != sorted(given):
+        p.append(f"{w}: label_t, sheet_t, open_t, mark_t and mark_end_t must be in that order")
+
+
+def _cards(p, w, s):
+    cards = s.get("cards")
+    if not isinstance(cards, list) or not 1 <= len(cards) <= 2 or not all(isinstance(c, dict) for c in cards):
+        p.append(f"{w}.cards must hold 1 or 2 cards")
+        return
+    for n, card in enumerate(cards):
+        at = f"{w}.cards[{n}]"
+        _text(p, f"{at}.label", card.get("label"), 70)
+        rules = card.get("rules")
+        two = isinstance(rules, list) and len(rules) == 2
+        got = _texts(p, f"{at}.rules", rules, 1, 2, 60 if two else 110)
+        _mark(p, f"{at}.mark", got[0] if got else "", card.get("mark"))
+        if "rules_t" in card and (not isinstance(card["rules_t"], list) or not isinstance(rules, list)
+                                  or len(card["rules_t"]) != len(rules)):
+            p.append(f"{at}.rules_t needs one time for each rule")
+    if "in_t" in cards[0]:
+        p.append(f"{w}.cards[0].in_t is not used: the first card is there from the start of the scene")
+    if len(cards) == 2 and number(s.get("t0")):
+        if not number(cards[1].get("in_t")) or cards[1]["in_t"] < s["t0"] + 0.5:
+            p.append(f"{w}.cards[1].in_t must be a time at least 0.5 s after the scene starts")
+
+
+def _question(p, w, s):
+    _text(p, f"{w}.lead", s.get("lead"), 10, needed=False)
+    lines = _texts(p, f"{w}.lines", s.get("lines"), 1, 3, 14)
+    if "lines_t" in s and (not isinstance(s["lines_t"], list) or len(s["lines_t"]) != len(lines)):
+        p.append(f"{w}.lines_t needs one time for each line")
+
+
+def _sources(p, w, s):
+    _mark(p, f"{w}.mark", _text(p, f"{w}.head", s.get("head"), 44), s.get("mark"))
+    items = s.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= 3 or not all(isinstance(i, dict) for i in items):
+        p.append(f"{w}.items must hold 1 to 3 sources")
+        return
+    for n, item in enumerate(items):
+        _text(p, f"{w}.items[{n}].rule", item.get("rule"), 90)
+        _text(p, f"{w}.items[{n}].label", item.get("label"), 60)
+    if "follow_t" in s and number(s.get("t1")) and (not number(s["follow_t"]) or s["follow_t"] > s["t1"] - 0.5):
+        p.append(f"{w}.follow_t must be at least 0.5 s before the scene ends")
+
+
+def _end(p, w, s):
+    bubble = s.get("bubble")
+    if not isinstance(bubble, str) or not 1 <= len(bubble.split("\n")) <= 2:
+        p.append(f"{w}.bubble must be one or two lines")
+    else:
+        for n, line in enumerate(bubble.split("\n")):
+            _text(p, f"{w}.bubble line {n + 1}", line, 16)
+    _text(p, f"{w}.bar", s.get("bar"), 18, needed=False)
+
+
+FIELDS = {"hook": _hook, "doc_list": _doc_list, "quote": _quote, "cards": _cards, "question": _question,
+          "sources": _sources, "end": _end}
+
+
+def _times(found: list, where: str, value) -> None:
+    """Every number under a key that ends in _t, with where it was found."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if key.endswith("_t"):
+                found.extend((f"{where}.{key}", t) for t in (inner if isinstance(inner, list) else [inner]))
+            else:
+                _times(found, f"{where}.{key}", inner)
+    elif isinstance(value, list):
+        for n, inner in enumerate(value):
+            _times(found, f"{where}[{n}]", inner)
+
+
+def check(sp: dict) -> list[str]:
+    """Everything wrong with a plan, in plain words. An empty list means the page can be built."""
+    problems: list[str] = []
+    duration, scenes = sp.get("duration"), sp.get("scenes")
+    if not isinstance(sp.get("id"), str) or not ID.fullmatch(sp["id"]):
+        problems.append("the plan's id must be 1 to 64 letters, digits, hyphens or underscores")
+    if not number(duration) or duration <= 0:
+        return problems + ["the plan has no length"]
+    if not isinstance(scenes, list) or not scenes or not all(isinstance(s, dict) for s in scenes):
+        return problems + ["the plan has no scenes"]
+    before = 0.0
+    for n, s in enumerate(scenes):
+        where, kind = f"scene {n + 1}", s.get("kind")
+        if kind not in KINDS:
+            problems.append(f"{where}: {kind!r} is not a scene template")
+            continue
+        t0, t1 = s.get("t0"), s.get("t1")
+        if not number(t0) or not number(t1):
+            problems.append(f"{where} has no start or end time")
+            break
+        if abs(t0 - before) > 0.011:
+            problems.append(f"{where} starts at {t0}, but the scene before it ends at {before}")
+        if t1 - t0 < SHORTEST.get(kind, SHORT):
+            problems.append(f"{where} ({kind}) lasts {t1 - t0:.2f} s, and needs {SHORTEST.get(kind, SHORT)} s")
+        before = t1
+        FIELDS[kind](problems, where, s)
+        found: list = []
+        _times(found, where, s)
+        for name, t in found:
+            if not number(t) or not t0 <= t <= t1 - LEAD:
+                problems.append(f"{name} is {t!r}: it must be inside its scene ({t0} to {t1}) and at least "
+                                f"{LEAD} s before its end")
+    if abs(before - duration) > 0.011:
+        problems.append(f"the last scene ends at {before}, but the film is {duration} s long")
+    if scenes[0].get("kind") != "hook":
+        problems.append("the first scene must be a hook, so the first frame has words on it")
+    if scenes[-1].get("kind") not in LAST:
+        problems.append("the last scene must be an ending or a sources card, so the last frame is not empty")
+    if "handle" in sp and (not isinstance(sp["handle"], str) or not HANDLE.fullmatch(sp["handle"])):
+        problems.append("the handle must be @ and up to 30 letters, digits, dots or underscores")
+    if any(s.get("kind") == "sources" and "follow_t" in s for s in scenes) and not sp.get("handle"):
+        problems.append("a follow line needs the channel's handle")
+    problems.extend(_captions(sp.get("captions"), duration))
+    return problems
+
+
+def _captions(captions, duration: float) -> list[str]:
+    if not isinstance(captions, list) or not all(isinstance(c, dict) for c in captions):
+        return ["the plan has no caption list"]
+    problems, before = [], 0.0
+    for n, c in enumerate(captions):
+        where = f"caption {n + 1}"
+        text, on, off = c.get("text"), c.get("on"), c.get("off")
+        _text(problems, where, text, CAPTION)
+        if not number(on) or not number(off):
+            problems.append(f"{where} has no times")
+            continue
+        if not max(0.0, before - 0.001) <= on < off <= duration + 0.001:
+            problems.append(f"{where} runs from {on} to {off}, which overlaps the one before or runs past the end")
+        before = off
+    return problems
