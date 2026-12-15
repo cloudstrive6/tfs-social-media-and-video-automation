@@ -206,9 +206,54 @@ def _use_mixed(item: dict, d: Path) -> bool:
     return True
 
 
+def _use_scenes(item: dict, d: Path) -> bool:
+    """Scene templates (vertical only). Chosen once per item and locked in format.json. Off in production until
+    video.scenes_vertical is true; a sample can force it with TFS_SAMPLE_FORMAT=scenes."""
+    fmt = d / "format.json"
+    if fmt.exists():
+        try:
+            return json.loads(fmt.read_text(encoding="utf-8")).get("format") == "scenes"
+        except (OSError, ValueError):
+            return False
+    if item.get("kind") != "vertical":
+        return False
+    if any((d / name).exists() for name in ("atlas.json", "mixed.json", "video.mp4")):
+        return False                                # work already begun in another look keeps that look
+    sample = item["id"].startswith("sample-") and (env("TFS_SAMPLE_FORMAT") or "").strip().lower() == "scenes"
+    if not (sample or channel().get("video", {}).get("scenes_vertical") is True):
+        return False
+    d.mkdir(parents=True, exist_ok=True)
+    fmt.write_text(json.dumps({"format": "scenes"}, indent=1) + "\n", encoding="utf-8")
+    try:
+        db.set_status(item["id"], item["status"], look="scenes")
+    except Exception:
+        log.exception("scenes %s: could not save look=scenes on the item; format.json still locks it", item["id"])
+    item.setdefault("data", {})["look"] = "scenes"
+    return True
+
+
 def _build_video(item: dict, d: Path, script: Script, hook: HookReview) -> tuple[Path, list[float], Path | None, str]:
     """Voice, picture and mix, and (long form) thumbnail; every step cached, so a fix only redoes what it touched.
-    Mixed runs only when format.json (or the off-by-default channel switch / sample override) says so."""
+    Mixed and scenes run only when format.json (or an off-by-default channel switch / sample override) says so."""
+    if _use_scenes(item, d):
+        from .agents.scene_designer import DesignError
+        from .media.scenes.page import PlanError
+        try:
+            return _build_scenes(item, d, script, hook)
+        except (UsageLimitError, VoiceDeferred, RoundDeferred):
+            raise                                      # not a fault of this look: the job resumes later as usual
+        except Exception as e:                         # noqa: BLE001 - any fault of the new look
+            if item["id"].startswith("sample-"):       # a sample shows the fault; it never hides it behind the old look
+                raise
+            if not isinstance(e, (DesignError, PlanError)):
+                notify.send(f"\u26a0\ufe0f {item['id']}: the scenes look failed ({type(e).__name__}); building the usual look")
+            for name in ("video.mp4", "starts.json", "shots.json", "scenes.json"):
+                (d / name).unlink(missing_ok=True)     # nothing half-built is left for the usual look to pick up
+            log.exception("scenes %s: no usable plan, building the atlas look instead", item["id"])
+            (d / "format.json").write_text(json.dumps({"format": "atlas", "was": "scenes", "why": str(e)[:300]},
+                                                      indent=1) + "\n", encoding="utf-8")
+            item.setdefault("data", {})["look"] = "atlas"
+            return _build_atlas(item, d, script, hook)
     if _use_mixed(item, d):
         return _build_mixed(item, d, script, hook)
     return _build_atlas(item, d, script, hook)
@@ -548,6 +593,69 @@ def _build_mixed(item: dict, d: Path, script: Script, hook: HookReview) -> tuple
         if not thumb_path.exists():
             compose.thumbnail(art, best.overlay_text, thumb_path)
     return video, starts, thumb_path, thumb_moment
+
+
+def _scenes_video(item: dict, d: Path, script: Script, hook_text: str = "") -> list[float]:
+    """Scene templates: narrator -> scene designer -> fact-match and plan checks -> HyperFrames picture -> SFX and
+    music mix -> master -> mux. Captions are drawn by the page. Returns the scene starts."""
+    import subprocess
+
+    import numpy as np
+
+    from .agents import scene_designer as sd
+    from .media import atlas_plan, sfx_v2
+    from .media.scenes import page as scenes_page
+
+    work = d / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    vcfg = channel()["tts"].get("voxcpm", {})              # same rule as the atlas look: local GPU first
+    deadline = datetime.fromisoformat(item["anchor_at"]) - timedelta(hours=float(vcfg.get("local_until_hours_before_slot", 5)))
+    if item["id"].startswith("sample-"):                     # dry runs never wait for the local GPU
+        deadline = now()
+    clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline)
+    _check_names(item, d)
+    voice, starts, total, _ = atlas_plan.assemble(clips, script.scenes, "vertical")
+    words = atlas_plan.caption_words(clips, starts)
+    total = round(total + sd.TAIL, 3)                       # room for the ending after the last word
+    voice = np.pad(voice.astype(np.float32), (0, max(0, int(total * atlas_plan.SR) - len(voice))))
+    fixes = _fixes(d)
+    done = fixes.setdefault("replanned", {})
+    pending = {k: n for k, n in fixes["images"].items() if fixes["attempts"].get(k, 0) > done.get(k, 0)}
+    if pending:
+        done.update({k: fixes["attempts"][k] for k in pending})
+        (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
+    notes = "".join(f"\n- {k}: {n}" for k, n in sorted(fixes["images"].items()))
+    handle = str(channel().get("channel", {}).get("handle") or "")
+    plan, _ = sd.design(item, script, _dossier(d), words, starts, total, hook_text, handle,
+                        saved=d / "scenes_design.json", notes=notes)
+    (d / "scenes.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    picture = work / "picture.mp4"
+    scenes_page.render(plan, work / "scenes", picture)
+    (d / "shots.json").write_text(sd.shotlist(plan, script, starts).model_dump_json(indent=1), encoding="utf-8")
+    (d / "atlas_shots.json").unlink(missing_ok=True)       # qa.py must not take review frames from atlas cue data
+    mixed, report = sfx_v2.mix(voice, sd.cues(plan), total,
+                               music_text=" ".join(str((item.get("data") or {}).get(k) or "")
+                                                  for k in ("title", "working_title", "angle", "topic")),
+                               music_seed=str(item["id"]))
+    raw, mastered = work / "mix_raw.wav", work / "mix.wav"
+    sfx_v2.write_wav(raw, mixed)
+    lufs, peak = sfx_v2.master(raw, mastered)
+    report.update(lufs=lufs, peak=peak, format="scenes")
+    (d / "sound_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str),
+                                         encoding="utf-8")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(picture), "-i", str(mastered), "-map", "0:v",
+                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "video.mp4")],
+                   check=True)
+    render.srt(clips, starts, d / "captions.srt")
+    log.info("scenes %s: %d scenes, %.1f s, %.1f LUFS, peak %.1f", item["id"], len(plan["scenes"]), total, lufs, peak)
+    return starts
+
+
+def _build_scenes(item: dict, d: Path, script: Script, hook: HookReview) -> tuple[Path, list[float], Path | None, str]:
+    video, starts_file = d / "video.mp4", d / "starts.json"
+    if not video.exists():
+        starts_file.write_text(json.dumps(_scenes_video(item, d, script, hook.on_screen_hook_text)))
+    return video, json.loads(starts_file.read_text()), None, "(no custom thumbnail)"
 
 
 AUDIO_EXTRA_ROUNDS = 2  # extra re-voice rounds when only the narration still has a major problem

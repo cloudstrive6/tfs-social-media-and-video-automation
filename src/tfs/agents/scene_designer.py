@@ -1,0 +1,698 @@
+"""Scene designer: turns a finished, fact-checked script into a plan for the scene templates.
+
+The designer (one model call) only chooses a template for each part of the script and writes the few words it shows.
+Everything else is done here in code:
+- every time comes from the narrator's own word timings, never from the model;
+- a source is named by its id, and its label is a run of words from its own line in the source list;
+- a quote is copied whole from inside quotation marks on a dossier entry tagged with its source;
+- a rule shown under a source is a run of words copied from that source's own dossier entries;
+- the few free lines (hook, question, ending) may only use words from the material, and a number or a word like
+  "not", "must" or "only" must sit next to the same word as it does there;
+- a second model call (the plan checker, which did not write the plan) reads every line that will be on screen;
+- the finished plan must pass `media.scenes.spec.check` before a page is built.
+A refused plan goes back to the designer once with the reasons. After ATTEMPTS tries the design fails loudly.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel
+
+from ..media.scenes import spec
+from ..models import Script, Shot, ShotList
+
+log = logging.getLogger(__name__)
+AGENT, CHECKER = "scene_designer", "scene_plan_checker"
+ATTEMPTS = 2                 # designer calls for one video, at most (and as many checker calls)
+TAIL = 1.8                   # seconds of film added after the last word, for the ending
+END = 1.9                    # length of the ending scene
+EARLY = 0.12                 # a scene changes this long before its first word
+Kind = Literal["hook", "doc_list", "quote", "cards", "question", "sources"]
+
+
+class DesignError(RuntimeError):
+    """No plan passed the checks. `problems` says why, in plain words."""
+
+    def __init__(self, message: str, problems: list[str] | None = None):
+        super().__init__(message + ("" if not problems else ": " + "; ".join(problems[:12])))
+        self.problems = problems or []
+
+
+class Label(BaseModel):
+    source: str                   # "S1"
+    label: str                    # short name of that source: runs of words from its own source line
+
+
+class Card(BaseModel):
+    source: str
+    rules: list[str]              # each a run of words copied from that source's dossier entries
+    mark: str = ""
+    cues: list[str] = []          # for each rule, the narrator's words at which it appears
+
+
+class Item(BaseModel):
+    source: str
+    rule: str
+
+
+class Part(BaseModel):
+    kind: Kind
+    script_scenes: list[int]      # the script scene ids spoken while this is on screen
+    cue: str = ""                 # the narrator's words at which the main thing appears
+    big: str = ""                 # hook
+    small: str = ""
+    prop_title: str = ""
+    sources: list[str] = []       # doc_list
+    source: str = ""              # quote
+    quote: str = ""
+    mark: str = ""                # quote and sources
+    cards: list[Card] = []        # cards
+    lead: str = ""                # question
+    lines: list[str] = []
+    head: str = ""                # sources
+    items: list[Item] = []
+
+
+class Design(BaseModel):
+    labels: list[Label]
+    parts: list[Part]
+    end_bubble: list[str]         # one or two short lines
+    end_bar: str = ""
+
+
+class Verdict(BaseModel):
+    where: str                    # echoed from the request
+    ok: bool
+    why: str = ""                 # "" when ok
+
+
+class PlanCheck(BaseModel):
+    verdicts: list[Verdict]
+
+
+# ---------------------------------------------------------------- text helpers
+PLAIN = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u00a0": " "}
+COUNT = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
+         "nine": "9", "ten": "10", "isa": "1", "isang": "1", "dalawa": "2", "dalawang": "2", "tatlo": "3",
+         "tatlong": "3", "apat": "4", "lima": "5", "limang": "5", "anim": "6", "pito": "7", "pitong": "7",
+         "walo": "8", "walong": "8", "siyam": "9", "sampu": "10", "sampung": "10"}
+# Small grammar words and plain prompts a free line may use without the material holding them. Nothing here can
+# turn a claim round: no "not", "no", "must", "only", "all", "any", "every", "never", "always".
+HELPERS = frozenset("""a an the and or but for of in on at by to as is it its be are was were do does did if so we us
+you your our this that these those what why how who when where which with from into about then here there them they
+their can may has have had ask asks know first next other another same use check checks read see look follow
+source sources rule rules example examples question step steps part parts""".split())
+# Words that deny. Copied words that come after one of these in their sentence mean the opposite without it.
+NEGATORS = frozenset("""not no never without cannot can't don't doesn't didn't isn't aren't wasn't won't shouldn't
+none nothing nobody neither nor unless except prohibited prohibits forbidden false hindi wala walang bawal""".split())
+# Words that make a claim absolute. With the negators, each must keep its neighbour on a free line.
+TURNERS = NEGATORS | frozenset("must only always all any every each need needs required free illegal banned".split())
+AFTER = frozenset("unless except provided".split())      # a condition that follows the copied words
+FREE_TEXT = re.compile(r"[A-Za-z0-9\u00f1\u00d1 .,:;?!'\"()/&-]*")
+COPIED_TEXT = re.compile(r"[A-Za-z0-9\u00f1\u00d1 .,:;?!'\"()/&%\u20b1-]*")
+TAGLISH = re.compile(r"(?<![A-Za-z])'?y[ou]ng\b")       # house spelling: yung
+TOKEN = re.compile(r"\d[\d,]*(?:\.\d+)?|[a-z\u00f1]+(?:'[a-z]+)?")
+TAGS = re.compile(r"((?:\[S\d+[a-z]?\]\s*)+)")
+SENTENCE = re.compile(r"(?<!\bNo\.)(?<!\bno\.)(?<=[.!?;])\s+")
+
+
+def flat(text: str) -> str:
+    for a, b in PLAIN.items():
+        text = text.replace(a, b)
+    return " ".join(text.lower().split())
+
+
+def seq(text: str) -> list[str]:
+    """The words and numbers of a text, in order, in small letters. `2025-012` is two numbers."""
+    return [t.replace(",", "").rstrip(".") if t[0].isdigit() else t for t in TOKEN.findall(flat(text))]
+
+
+def sentences(text: str) -> list[list[str]]:
+    """The text's sentences as word lists. `No. 12` does not end a sentence."""
+    return [s for s in (seq(part) for part in SENTENCE.split(" ".join(text.split()))) if s]
+
+
+def denies(tokens: list[str], i: int) -> bool:
+    """True when the word at i denies. `No. 12` is a number, not a denial."""
+    return tokens[i] in NEGATORS and not (tokens[i] == "no" and i + 1 < len(tokens) and tokens[i + 1][0].isdigit())
+
+
+def forms(word: str) -> set[str]:
+    """A word with its plain endings removed, so `checks`, `checked` and `check` meet."""
+    w = word[:-2] if word.endswith("'s") else word
+    out = {w}
+    for tail in ("ing", "ed", "es", "s"):
+        if w.endswith(tail) and len(w) - len(tail) >= (2 if tail == "s" else 3):
+            out |= {w[: -len(tail)], w[: -len(tail)] + "e"}
+    return out
+
+
+def key(token: str) -> str:
+    """One comparable form of a token: a number as digits (also for a number word), a word without its ending."""
+    if token[0].isdigit():
+        return token
+    return COUNT.get(token) or min(sorted(forms(token)), key=len)
+
+
+def pairs(text: str) -> set[tuple[str, str]]:
+    ks = [key(t) for t in seq(text)]
+    return set(zip(ks, ks[1:]))
+
+
+def at(hay: list[str], needle: list[str]) -> list[int]:
+    """Every place the needle's words sit in a row in the hay."""
+    n = len(needle)
+    return [i for i in range(len(hay) - n + 1) if hay[i:i + n] == needle] if n else []
+
+
+def source_lines(script: Script) -> dict[str, str]:
+    out = {}
+    for line in script.sources:
+        m = re.match(r"\s*\[(S\d+[a-z]?)\]\s*(.+)", line)
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+    return out
+
+
+def entries(dossier: str, sid: str) -> list[str]:
+    """The dossier text tagged with this source. An entry is one bullet, numbered point or paragraph with the wrapped
+    lines that continue it. Inside an entry, text belongs to the tags that follow it, so a sentence tagged for another
+    source is not counted."""
+    found: list[str] = []
+    for ln in dossier.splitlines():
+        text = ln.strip()
+        starts_new = not text or text.startswith(("#", ">")) or re.match(r"([-*\u2022]|\d+[.)])\s", text) is not None
+        if starts_new or not found:
+            found.append(text)
+        else:
+            found[-1] = f"{found[-1]} {text}"
+    out = []
+    for entry in found:
+        parts = TAGS.split(entry)
+        out += [text.strip() for text, tags in zip(parts[0::2], parts[1::2]) if f"[{sid}]" in tags and text.strip()]
+    return out
+
+
+# ---------------------------------------------------------------- fact match
+def _copied(text: str, sources: list[str], guard: bool = True) -> str:
+    """"" when the text is made of runs of words, each copied in order from inside one sentence of the sources (each
+    run two words or more, unless the text is a single run). Otherwise the run that was not found. With `guard`, a
+    run is refused when a denying word comes before it in its sentence, or a condition (`unless`...) straight after
+    it: leaving those out turns the meaning round."""
+    runs = [r for r in re.split(r"[,:;()]|\.\.\.", text) if seq(r)]
+    if not runs:
+        return text or "(empty)"
+    books = [s for src in sources for s in sentences(src)]
+    for run in runs:
+        want = seq(run)
+        if len(want) < 2 and len(runs) > 1:
+            return f"{run.strip()} (a single word between commas)"
+        found = False
+        for book in books:
+            for i in at(book, want):
+                end = i + len(want)
+                turned = any(denies(book, j) for j in range(i)) or any(t in AFTER for t in book[end:end + 3])
+                found = found or not (guard and turned)
+        if not found:
+            return run.strip()
+    return ""
+
+
+def _quote_problem(quote: str, tagged: list[str]) -> str:
+    said = flat(quote).strip()
+    if len(seq(said)) < 4:
+        return "the quote must be at least four words"
+    for entry in tagged:
+        body = flat(entry)
+        inside = [body.lstrip("> ")] if entry.startswith(">") else re.findall(r'"([^"]+)"', body)
+        for quoted in inside:
+            i = quoted.find(said)
+            if i < 0:
+                continue
+            end = i + len(said)
+            whole = (i == 0 or not quoted[i - 1].isalnum()) and (end == len(quoted) or not quoted[end].isalnum())
+            before, after = (sentences(quoted[:i]) or [[]])[-1], seq(quoted[end:])[:3]
+            if whole and not any(denies(before, j) for j in range(len(before))) and not any(t in AFTER for t in after):
+                return ""
+    return ("the quote must be copied letter for letter, on whole words, from inside quotation marks on a dossier "
+            "entry tagged with its source. It may not start after a word like `not` or `without` in its sentence, or "
+            "stop just before `unless` or `except`. If the dossier has no such wording, use a cards part instead")
+
+
+def _mark_problem(text: str, mark: str) -> str:
+    """A highlight must be whole words of its text, and may not start after a denying word it leaves out."""
+    if not mark:
+        return ""
+    i = text.find(mark)
+    if i < 0:
+        return ""                                          # spec.check reports a mark that is not part of its text
+    end = i + len(mark)
+    if (i and text[i - 1].isalnum()) or (end < len(text) and text[end].isalnum()):
+        return "the highlight must start and end on whole words"
+    before = (sentences(text[:i]) or [[]])[-1]
+    if any(denies(before, j) for j in range(len(before))):
+        return "the highlight starts after a word like `not` or `without`: include that word or highlight less"
+    return ""
+
+
+def free_lines(design: Design) -> list[tuple[str, str]]:
+    """The lines that are not copied from a source: hook, question, recap heading and ending. A field of several
+    lines is judged as one text, because it is read as one."""
+    out: list[tuple[str, str]] = []
+    for n, p in enumerate(design.parts):
+        where = f"part {n + 1} ({p.kind})"
+        out += [(f"{where} big", p.big), (f"{where} small", p.small), (f"{where} prop title", p.prop_title),
+                (f"{where} question", " ".join([p.lead, *p.lines]).strip()), (f"{where} head", p.head)]
+    out += [("ending", " ".join(design.end_bubble).strip()), ("ending bar", design.end_bar)]
+    return [(where, text) for where, text in out if text]
+
+
+def copied_lines(design: Design) -> list[tuple[str, str, str, str]]:
+    """(where, source id, text, highlight) for every rule shown under a source."""
+    out = []
+    for n, p in enumerate(design.parts):
+        where = f"part {n + 1} ({p.kind})"
+        out += [(f"{where} card {c + 1} rule {i + 1}", card.source, t, card.mark if i == 0 else "")
+                for c, card in enumerate(p.cards) for i, t in enumerate(card.rules)]
+        out += [(f"{where} item {i + 1}", it.source, it.rule, "") for i, it in enumerate(p.items)]
+    return out
+
+
+def fact_problems(design: Design, script: Script, dossier: str, hook_text: str = "") -> list[str]:
+    """Anything on screen that the fact-checked material does not back. An empty list means code found nothing made
+    up. See the module text for the rules."""
+    problems: list[str] = []
+    lines = source_lines(script)
+    said = " ".join(sc.text for sc in script.scenes)
+    material = [dossier, said, hook_text]                 # never the source list: its web addresses hold stray digits
+    words = set().union(*(forms(t) for m in material for t in seq(m) if not t[0].isdigit()))
+    singles = {key(t) for m in material for t in seq(m)}
+    joined = set().union(*(pairs(m) for m in material))
+    told = [s for m in [*dossier.splitlines(), *(sc.text for sc in script.scenes), hook_text] for s in sentences(m)]
+
+    labels: dict[str, str] = {}
+    for lab in design.labels:
+        if lab.source not in lines:
+            problems.append(f"label for {lab.source}: the script has no source with that id")
+            continue
+        if lab.source in labels:
+            problems.append(f"{lab.source} has two labels")
+        labels[lab.source] = lab.label
+        miss = _copied(lab.label, [lines[lab.source]], guard=False)
+        if miss or not COPIED_TEXT.fullmatch(lab.label):
+            problems.append(f"label for {lab.source} ({lab.label!r}): {miss or lab.label!r} is not a run of words "
+                            "from that source's own line in the source list")
+
+    def need(where: str, sid: str) -> bool:
+        if sid not in lines:
+            problems.append(f"{where}: {sid!r} is not a source id from the script")
+        elif sid not in labels:
+            problems.append(f"{where}: {sid} has no label")
+        else:
+            return True
+        return False
+
+    for n, p in enumerate(design.parts):
+        where = f"part {n + 1} ({p.kind})"
+        if p.kind == "doc_list":
+            for sid in p.sources:
+                need(where, sid)
+        if p.kind == "quote" and need(where, p.source):
+            why = _quote_problem(p.quote, entries(dossier, p.source)) or _mark_problem(p.quote, p.mark)
+            if why:
+                problems.append(f"{where}: {why}")
+        if p.kind == "sources" and (why := _mark_problem(p.head, p.mark)):
+            problems.append(f"{where} head: {why}")
+    for where, sid, text, mark in copied_lines(design):
+        if not need(where, sid):
+            continue
+        tagged = entries(dossier, sid)
+        if not tagged:
+            problems.append(f"{where}: the dossier has no entry tagged [{sid}], so nothing can be shown under it")
+            continue
+        miss = _copied(text, tagged)
+        if miss or not COPIED_TEXT.fullmatch(text):
+            problems.append(f"{where} ({text!r}): {miss or text!r} is not a run of words copied from inside one "
+                            f"sentence of a dossier entry tagged [{sid}]. Copy that source's own words, in order, "
+                            "with any `not`, `without` or `unless` that belongs to them")
+        elif why := _mark_problem(text, mark):
+            problems.append(f"{where} ({text!r}): {why}")
+
+    for where, text in free_lines(design):
+        if not FREE_TEXT.fullmatch(text):
+            odd = sorted({ch for ch in text if not FREE_TEXT.fullmatch(ch)})
+            problems.append(f"{where} ({text!r}) uses characters that are not allowed: {' '.join(odd)}")
+            continue
+        toks = seq(text)
+        ks = [key(t) for t in toks]
+        strange = sorted({t for t in toks if not t[0].isdigit() and t not in HELPERS and not forms(t) & words})
+        if strange:
+            problems.append(f"{where} ({text!r}) uses words that are not in the script, the dossier or the hook: "
+                            + ", ".join(strange))
+        for i, t in enumerate(toks):
+            number = t[0].isdigit() or t in COUNT
+            if not (number or t in TURNERS):
+                continue
+            before = [(ks[i - 1], ks[i])] if i else []
+            after = [(ks[i], ks[i + 1])] if i + 1 < len(ks) else []
+            near = before + after if number else (after or before)     # a turning word keeps the word it governs
+            if (near and not any(pr in joined for pr in near)) or (not near and ks[i] not in singles):
+                problems.append(f"{where} ({text!r}): the {'number' if number else 'word'} {t!r} does not sit next "
+                                "to the same word anywhere in the script, the dossier or the hook")
+        for i in range(len(toks) - 3):                     # four words lifted from a sentence that denies them
+            window = toks[i:i + 4]
+            lost = {s[j] for s in told for k in at(s, window) for j in range(k) if denies(s, j)} - set(toks)
+            if lost:
+                problems.append(f"{where} ({text!r}): {' '.join(window)!r} is copied from a sentence that starts "
+                                f"with {sorted(lost)[0]!r}, and the line leaves that word out")
+                break
+    return problems
+
+
+def shown(design: Design, labels: dict[str, str] | None = None) -> list[dict]:
+    """Every line a viewer will read, with what is highlighted in it, for the plan checker."""
+    labels = labels or {lab.source: lab.label for lab in design.labels}
+    heads = {f"part {n + 1} ({p.kind}) head": p.mark for n, p in enumerate(design.parts) if p.kind == "sources"}
+    out = [{"where": w, "text": t, "kind": "free line", "marked": heads.get(w, "")} for w, t in free_lines(design)]
+    out += [{"where": w, "text": t, "kind": "rule", "marked": mark, "shown_under": labels.get(sid, sid), "source": sid}
+            for w, sid, t, mark in copied_lines(design)]
+    out += [{"where": f"part {n + 1} (quote)", "text": p.quote, "kind": "quote", "marked": p.mark,
+             "shown_under": labels.get(p.source, p.source), "source": p.source}
+            for n, p in enumerate(design.parts) if p.kind == "quote"]
+    return out
+
+
+def check_ask(design: Design, script: Script, dossier: str, hook_text: str) -> str:
+    return json.dumps({"lines": shown(design), "hook_text": hook_text, "sources": script.sources,
+                       "script": [{"id": sc.id, "text": sc.text} for sc in script.scenes], "dossier": dossier},
+                      ensure_ascii=False, indent=1)
+
+
+def check_problems(design: Design, answer) -> list[str]:
+    """What the plan checker refused. A line passes only on exactly one verdict, and that verdict ok: a line it did
+    not judge, judged twice, or refused once is refused, and so is an answer about a line that does not exist."""
+    lines = shown(design)
+    if not isinstance(answer, PlanCheck):
+        return ["the plan checker gave no usable answer, so no line was passed"]
+    got: dict[str, list[Verdict]] = {}
+    for v in answer.verdicts:
+        got.setdefault(v.where, []).append(v)
+    problems = [f"the plan checker judged {w!r}, which is not a line of this plan" for w in got
+                if w not in {ln["where"] for ln in lines}]
+    for line in lines:
+        mine, name = got.get(line["where"], []), f"{line['where']} ({line['text']!r})"
+        bad = [v for v in mine if not v.ok]
+        if bad:
+            problems.append(f"{name}: the plan checker refused it: {bad[0].why or 'no reason given'}")
+        elif len(mine) != 1:
+            problems.append(f"{name}: the plan checker gave {'no verdict' if not mine else 'two verdicts'} on it")
+    return problems
+
+
+# ---------------------------------------------------------------- times and plan
+def _word(w: str) -> str:
+    return re.sub(r"[^a-z0-9\u00f1']+", "", flat(w))
+
+
+def find(phrase: str, words: list[dict], lo: float, hi: float) -> float | None:
+    """The second the narrator starts saying these words, between lo and hi. None when they are not said there."""
+    want = [_word(x) for x in phrase.split() if _word(x)]
+    if not want:
+        return None
+    mine = [w for w in words if lo - 0.02 <= w["t0"] < hi]
+    said = [_word(w["w"]) for w in mine]
+    for i in range(len(said) - len(want) + 1):
+        if said[i:i + len(want)] == want:
+            return float(mine[i]["t0"])
+    return None
+
+
+def clamp(x: float, lo: float, hi: float) -> float:
+    return round(max(lo, min(hi, x)), 3)
+
+
+def captions(words: list[dict], total: float) -> list[dict]:
+    """The narrator's words in short lines, each shown while it is spoken."""
+    groups: list[list[tuple[str, float, float]]] = []
+    cur: list[tuple[str, float, float]] = []
+    for w in words:
+        text = "".join(ch for ch in TAGLISH.sub("yung", str(w["w"])) if ch.isprintable()).strip()[: spec.CAPTION]
+        if not text:
+            continue
+        if cur and (len(" ".join([c[0] for c in cur] + [text])) > 22 or len(cur) >= 4):
+            groups.append(cur)
+            cur = []
+        cur.append((text, float(w["t0"]), float(w["t1"])))
+        if w.get("brk"):
+            groups.append(cur)
+            cur = []
+    if cur:
+        groups.append(cur)
+    out: list[dict] = []
+    for n, g in enumerate(groups):
+        on = max(g[0][1], out[-1]["off"] if out else 0.0)
+        nxt = groups[n + 1][0][1] if n + 1 < len(groups) else total
+        off = min(max(g[-1][2], on + 0.2), max(nxt, on + 0.05), total)
+        if off <= on:
+            continue
+        out.append({"text": " ".join(c[0] for c in g)[: spec.CAPTION].strip(), "on": round(on, 3),
+                    "off": round(off, 3)})
+    return out
+
+
+def timing_problems(script: Script, words, starts, total) -> list[str]:
+    """Why the narrator's timings cannot carry a plan. Nothing here is the designer's fault."""
+    if not spec.number(total) or total <= END:
+        return ["the film has no usable length"]
+    if not isinstance(starts, list) or len(starts) != len(script.scenes) or not all(spec.number(s) for s in starts):
+        return [f"{len(script.scenes)} script scenes, but the start times do not match them"]
+    if not isinstance(words, list) or not all(
+            isinstance(w, dict) and spec.number(w.get("t0")) and spec.number(w.get("t1")) and isinstance(w.get("w"), str)
+            and any(ch.isprintable() and not ch.isspace() for ch in w["w"]) for w in words):
+        return ["a word has no readable text or no time"]
+    if any(a["t0"] > b["t0"] for a, b in zip(words, words[1:])) or starts != sorted(starts):
+        return ["the word or scene times are out of order"]
+    ends = [*starts[1:], total]
+    quiet = [sc.id for sc, a, b in zip(script.scenes, starts, ends) if not any(a - 0.05 <= w["t0"] < b for w in words)]
+    return [f"no word timings for script scenes {quiet}: captions and cues cannot follow the voice"] if quiet else []
+
+
+def make_plan(design: Design, script: Script, words: list[dict], starts: list[float], total: float, item_id: str,
+              handle: str = "") -> tuple[dict, list[str]]:
+    """(plan, problems). `total` is the whole film, TAIL included. The plan is only usable when problems is empty."""
+    ids = [sc.id for sc in script.scenes]
+    covered = [sid for p in design.parts for sid in p.script_scenes]
+    if covered != ids:
+        return {}, [f"the parts must cover every script scene once, in order ({ids}), but cover {covered}"]
+    if any(not p.script_scenes for p in design.parts):
+        return {}, ["every part needs at least one script scene"]
+    problems = [f"part {n + 1} is a second hook: only the first part may be a hook"
+                for n, p in enumerate(design.parts) if n and p.kind == "hook"]
+    problems += [f"part {n + 1} has {len(p.cards)} cards, and at most two fit"
+                 for n, p in enumerate(design.parts) if len(p.cards) > 2]
+    if problems:
+        return {}, problems
+    labels = {lab.source: lab.label for lab in design.labels}
+    first = dict(zip(ids, starts))
+    end_t0 = round(total - END, 3)
+    cuts = [0.0] + [round(first[p.script_scenes[0]] - EARLY, 3) for p in design.parts[1:]] + [end_t0]
+    scenes: list[dict] = []
+    for n, p in enumerate(design.parts):
+        t0, t1 = cuts[n], cuts[n + 1]
+        d = t1 - t0
+        cue = find(p.cue, words, t0, t1) if p.cue else None
+        s: dict = {"kind": p.kind, "t0": t0, "t1": t1}
+        if p.kind == "hook":
+            s["big"] = p.big
+            if p.small:
+                s["small"] = p.small
+            if p.prop_title:
+                s["prop"] = {"title": p.prop_title}
+                s["prop_t"] = clamp(cue if cue is not None else t0 + 0.55 * d, t0 + 0.25, t1 - 0.45)
+        elif p.kind == "doc_list":
+            s["docs"] = [labels.get(sid, "") for sid in p.sources]
+            s["docs_t"] = clamp(cue if cue is not None else t0 + 0.15, t0, t1 - 0.45)
+        elif p.kind == "quote":
+            s |= {"label": labels.get(p.source, ""), "quote": p.quote}
+            if p.mark:
+                s["mark"] = p.mark
+            sheet = round(t0 + 0.7, 3)
+            mark = clamp(cue if cue is not None else t0 + 0.4 * d, sheet + 0.9, t1 - 1.2)
+            s |= {"label_t": round(t0 + 0.1, 3), "sheet_t": sheet, "open_t": round(mark - 0.45, 3), "mark_t": mark,
+                  "mark_end_t": clamp(t1 - 0.8, mark + 0.4, t1 - spec.LEAD)}
+        elif p.kind == "cards":
+            s["cards"] = _cards(p, labels, words, t0, t1)
+        elif p.kind == "question":
+            if p.lead:
+                s["lead"] = p.lead
+                s["lead_t"] = clamp(t0 + 0.25, t0, t1 - 0.45)
+            s["lines"] = list(p.lines)
+            bubble = clamp(cue if cue is not None else t0 + 0.3 * d, t0 + 0.3, t1 - 1.2)
+            s["bubble_t"] = bubble
+            room = max(0.0, (t1 - 0.45) - (bubble + 0.4))
+            step = min(0.6, room / max(1, len(p.lines) - 1)) if len(p.lines) > 1 else 0.0
+            s["lines_t"] = [clamp(bubble + 0.4 + i * step, bubble, t1 - 0.45) for i in range(len(p.lines))]
+        elif p.kind == "sources":
+            s["head"] = p.head
+            if p.mark:
+                s["mark"] = p.mark
+            s["items"] = [{"rule": it.rule, "label": labels.get(it.source, "")} for it in p.items]
+            if handle:
+                s["follow_t"] = clamp(cue if cue is not None else t0 + 0.1, t0, t1 - 0.55)
+        scenes.append(s)
+    end: dict = {"kind": "end", "t0": end_t0, "t1": round(total, 3), "bubble": "\n".join(design.end_bubble)}
+    if design.end_bar:
+        end["bar"] = design.end_bar
+    scenes.append(end)
+    plan = {"id": re.sub(r"[^A-Za-z0-9_-]", "-", item_id)[:64], "duration": round(total, 3),
+            "captions": captions(words, total), "scenes": scenes}
+    if handle:
+        plan["handle"] = handle
+    return plan, spec.check(plan)
+
+
+def _cards(p: Part, labels: dict[str, str], words: list[dict], t0: float, t1: float) -> list[dict]:
+    """One or two cards with their times. The caller has already refused three or more."""
+    out: list[dict] = []
+    two = len(p.cards) == 2
+    in_t = None
+    if two:
+        said = [find(c, words, t0, t1) for c in p.cards[1].cues if c]
+        first_cue = min((c for c in said if c is not None), default=None)
+        in_t = clamp(first_cue - 0.4 if first_cue is not None else (t0 + t1) / 2, t0 + 0.6, t1 - 1.5)
+    for n, card in enumerate(p.cards):
+        lo = t0 + 0.3 if n == 0 else in_t + 0.3
+        hi = (in_t - 0.3 if two else t1 - 0.45) if n == 0 else t1 - 0.45
+        c: dict = {"label": labels.get(card.source, ""), "rules": list(card.rules)}
+        if n == 1:
+            c["in_t"] = in_t
+        times = []
+        for i in range(len(card.rules)):
+            said_at = find(card.cues[i], words, t0, t1) if i < len(card.cues) and card.cues[i] else None
+            times.append(clamp(said_at if said_at is not None else lo + 0.2 + 0.9 * i, lo, hi))
+        c["rules_t"] = times
+        if card.mark:
+            c["mark"] = card.mark
+            c["mark_t"] = clamp((times[0] if times else lo) + 0.6, lo, hi)
+        out.append(c)
+    return out
+
+
+# ---------------------------------------------------------------- sound cues and review list
+def cues(plan: dict) -> list[dict]:
+    """Atlas-style shots for sfx_v2.mix only: a swish on each scene change, a slap when a card or bubble lands."""
+    out: list[dict] = []
+    for n, s in enumerate(plan["scenes"]):
+        t0, t1 = s["t0"], s["t1"]
+        if n:
+            out.append({"k": "split", "t0": round(max(0.0, t0 - 0.1), 3), "t1": round(t0 + 0.2, 3)})
+        lands = [s["cards"][1]["in_t"]] if s["kind"] == "cards" and len(s["cards"]) == 2 else []
+        lands += [s["bubble_t"]] if s["kind"] == "question" else []
+        lands += [t0 + 0.1] if s["kind"] in ("hook", "end") else []
+        out += [{"k": "bigtext", "t0": round(t, 3), "t1": round(t1, 3)} for t in lands]
+    return sorted(out, key=lambda c: c["t0"])
+
+
+def shotlist(plan: dict, script: Script, starts: list[float]) -> ShotList:
+    """What the review team should expect to see while each script scene is spoken."""
+    types = {"quote": "quote", "doc_list": "document", "cards": "document", "sources": "document"}
+    shots = []
+    for sc, st in zip(script.scenes, starts):
+        s = next((x for x in reversed(plan["scenes"]) if x["t0"] <= st + 0.2), plan["scenes"][0])
+        lines = [s.get(k, "") for k in ("big", "small", "quote", "head", "lead")]
+        lines += list(s.get("docs", [])) + list(s.get("lines", []))
+        lines += [r for c in s.get("cards", []) for r in [c.get("label", ""), *c.get("rules", [])]]
+        lines += [f"{i.get('rule', '')} ({i.get('label', '')})" for i in s.get("items", [])]
+        shots.append(Shot(scene_id=sc.id, kind="card", style="story", image_prompt="",
+                          card_type=types.get(s["kind"], "none"), card_title=f"{s['kind']} template"[:330],
+                          card_lines=[x for x in lines if x][:8], reuse_of_scene=0, motion="static"))
+    return ShotList(shots=shots)
+
+
+# ---------------------------------------------------------------- the model calls
+def ask(script: Script, dossier: str, words: list[dict], starts: list[float], total: float, hook_text: str,
+        problems: list[str], notes: str = "") -> str:
+    ends = [*starts[1:], total - TAIL]
+    body = {
+        "script": [{"id": sc.id, "text": sc.text, "starts": round(st, 2), "seconds": round(en - st, 2)}
+                   for sc, st, en in zip(script.scenes, starts, ends)],
+        "hook_text": hook_text, "sources": script.sources, "dossier": dossier,
+        "shortest_seconds": {k: v for k, v in spec.SHORTEST.items() if k != "end"},
+    }
+    if notes:
+        body["review_notes"] = notes
+    if problems:
+        body["problems_with_your_last_plan"] = problems
+    return json.dumps(body, ensure_ascii=False, indent=1)
+
+
+def _judge(made: Design, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
+           hook_text: str, item_id: str, handle: str) -> tuple[dict, list[str]]:
+    """(plan, problems) from the coded checks. Any fault in an odd answer is a problem, never a crash."""
+    try:
+        problems = fact_problems(made, script, dossier, hook_text)
+        plan, more = make_plan(made, script, words, starts, total, item_id, handle)
+        return plan, problems + more
+    except Exception as e:                                   # noqa: BLE001 - a model answer may be any shape
+        log.exception("scenes %s: the plan could not be built", item_id)
+        return {}, [f"the plan could not be built from that answer ({type(e).__name__}: {str(e)[:160]})"]
+
+
+def _sha(*parts) -> str:
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:20]
+
+
+def _briefs() -> str:
+    """The two briefs as they are now: a design passed under older rules is not reused."""
+    from ..config import ROOT
+    return _sha(*[(ROOT / "prompts" / "v2" / f"{name}.md").read_text(encoding="utf-8") for name in (AGENT, CHECKER)])
+
+
+def design(item: dict, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
+           hook_text: str = "", handle: str = "", saved: Path | None = None, notes: str = "",
+           call=None, check=None) -> tuple[dict, Design]:
+    """(plan, design) for this script, or DesignError. `total` includes TAIL. A design saved for the same script,
+    timings and notes was already passed by the plan checker, so a resumed job makes no new call for it."""
+    try:
+        wrong = timing_problems(script, words, starts, total)
+    except Exception as e:                                   # noqa: BLE001 - timings of any shape
+        wrong = [f"the timings could not be read ({type(e).__name__})"]
+    if wrong:
+        raise DesignError(f"{item['id']}: the voice timings cannot carry a scene plan", wrong)
+    if call is None or check is None:
+        from .. import llm
+        call = call or (lambda user: llm.structured(AGENT, user, Design))
+        check = check or (lambda user: llm.structured(CHECKER, user, PlanCheck))
+    made_key = _sha([[sc.id, sc.text] for sc in script.scenes], starts, total, hook_text, notes, script.sources,
+                    dossier, _briefs())
+    if saved and saved.exists():
+        try:
+            old = json.loads(saved.read_text(encoding="utf-8"))
+            kept = Design.model_validate(old["design"])
+            if old["key"] == made_key and old["passed"] == _sha(kept.model_dump()):      # the very design that passed
+                plan, problems = _judge(kept, script, dossier, words, starts, total, hook_text, item["id"], handle)
+                if not problems:
+                    return plan, kept
+        except Exception:                                    # noqa: BLE001 - any unreadable file means design again
+            log.warning("scenes %s: saved design not usable, designing again", item["id"])
+    problems: list[str] = []
+    for _ in range(ATTEMPTS):
+        made = call(ask(script, dossier, words, starts, total, hook_text, problems, notes))
+        plan, problems = _judge(made, script, dossier, words, starts, total, hook_text, item["id"], handle)
+        if not problems:
+            problems = check_problems(made, check(check_ask(made, script, dossier, hook_text)))
+            problems = problems or _judge(made, script, dossier, words, starts, total, hook_text, item["id"],
+                                          handle)[1]          # the answer is judged again as it stands after the call
+        if not problems:
+            if saved:
+                saved.write_text(json.dumps({"key": made_key, "passed": _sha(made.model_dump()),
+                                             "design": made.model_dump()}, ensure_ascii=False, indent=1),
+                                 encoding="utf-8")
+            return plan, made
+        log.warning("scenes %s: plan refused (%d problems): %s", item["id"], len(problems), "; ".join(problems[:6]))
+    raise DesignError(f"{item['id']}: no scene plan passed the checks after {ATTEMPTS} tries", problems)

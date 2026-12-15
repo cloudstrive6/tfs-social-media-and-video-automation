@@ -1,0 +1,572 @@
+"""Scene designer: the plan is made by code from the narrator's timings, and nothing unbacked reaches the screen."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tfs import pipeline
+from tfs.agents import scene_designer as sd
+from tfs.media.scenes import spec
+from tfs.models import Scene, Script
+
+ROOT = Path(__file__).resolve().parents[1]
+QUOTE = "valid and sufficient proof of identity in all financial transactions without the need to require another ID"
+DOSSIER = f"""## Short answer
+The national ID is enough on its own, subject to authentication. [S1][S2]
+
+## Rules
+- Memo 2025-012 of 6 April 2025, to all supervised institutions, says the national ID is "{QUOTE}". [S1]
+- Memo 2024-026 of 9 August 2024 says acceptance is subject to authentication. [S2]
+- Section 921 of the manual, as of 31 December 2023, lets an institution ask for more information and ID documents
+  under stricter checks, for example for high-risk customers. [S3]
+"""
+SOURCES = ["[S1] Memorandum No. 2025-012, Central Bank, 6 April 2025, https://example.org/a",
+           "[S2] Memorandum No. 2024-026, Central Bank, 9 August 2024, https://example.org/b",
+           "[S3] Manual of Regulations Section 921, Central Bank, 31 December 2023, https://example.org/c"]
+LINES = ["Teka, kulang daw ang national ID mo? Dalawang ID daw.",
+         "Tatlong dokumento ang tingnan natin.",
+         "Una, sabi sa April 2025 memo: valid at sapat na proof of identity ang national ID. Hindi na kailangan.",
+         "Pero pangalawa, kailangan munang ma-authenticate. Pangatlo, pwedeng humingi ng dagdag kapag high-risk.",
+         "Kaya itanong mo nang maayos: para saan po yung isa pang ID?",
+         "I-follow mo kami para sa susunod na dapat mong malaman."]
+
+
+def script() -> Script:
+    return Script(scenes=[Scene(id=i + 1, chapter="", speaker="NARRATOR", text=t, visual="")
+                          for i, t in enumerate(LINES)], sources=SOURCES)
+
+
+def timing() -> tuple[list[dict], list[float], float]:
+    """Every word 0.3 s long, 0.35 s between scenes, 0.4 s lead and tail, plus the designer's TAIL."""
+    words, starts, t = [], [], 0.4
+    for line in LINES:
+        starts.append(round(t, 3))
+        parts = line.split()
+        for j, w in enumerate(parts):
+            words.append({"w": w, "t0": round(t, 3), "t1": round(t + 0.28, 3),
+                          "brk": w.endswith((".", "?", "!")) or j == len(parts) - 1})
+            t += 0.3
+        t += 0.35
+    return words, starts, round(t - 0.35 + 0.4 + sd.TAIL, 3)
+
+
+def good() -> sd.Design:
+    return sd.Design(
+        labels=[sd.Label(source="S1", label="Memorandum No. 2025-012, 6 April 2025"),
+                sd.Label(source="S2", label="Memorandum No. 2024-026, 9 August 2024"),
+                sd.Label(source="S3", label="Manual of Regulations Section 921")],
+        parts=[
+            sd.Part(kind="hook", script_scenes=[1], big="2 IDs?", small="NATIONAL ID", prop_title="NATIONAL ID",
+                    cue="kulang daw"),
+            sd.Part(kind="doc_list", script_scenes=[2], sources=["S1", "S2", "S3"]),
+            sd.Part(kind="quote", script_scenes=[3], source="S1", quote=QUOTE,
+                    mark="valid and sufficient proof of identity", cue="valid at sapat"),
+            sd.Part(kind="cards", script_scenes=[4], cards=[
+                sd.Card(source="S2", rules=["SUBJECT TO AUTHENTICATION"], mark="AUTHENTICATION"),
+                sd.Card(source="S3", rules=["STRICTER CHECKS, HIGH-RISK CUSTOMERS:", "MORE INFORMATION AND ID DOCUMENTS"],
+                        cues=["kapag high-risk", "pwedeng humingi"])]),
+            sd.Part(kind="question", script_scenes=[5], lead="ASK:", lines=["WHAT IS THE", "OTHER ID FOR?"],
+                    cue="para saan"),
+            sd.Part(kind="sources", script_scenes=[6], head="ASK WHAT THE OTHER ID IS FOR", items=[
+                sd.Item(source="S1", rule="VALID AND SUFFICIENT PROOF OF IDENTITY"),
+                sd.Item(source="S2", rule="SUBJECT TO AUTHENTICATION")]),
+        ],
+        end_bubble=["WHAT IS THE", "OTHER ID FOR?"], end_bar="ASK FIRST")
+
+
+def passes(user: str) -> sd.PlanCheck:
+    """A plan checker that accepts every line it is shown."""
+    return sd.PlanCheck(verdicts=[sd.Verdict(where=ln["where"], ok=True) for ln in json.loads(user)["lines"]])
+
+
+def plan_of(design: sd.Design) -> tuple[dict, list[str]]:
+    words, starts, total = timing()
+    return sd.make_plan(design, script(), words, starts, total, "sample-vertical-1", "@TheFilipinoStandard")
+
+
+def test_a_backed_design_passes_every_check():
+    assert sd.fact_problems(good(), script(), DOSSIER, "2 IDs?") == []
+    plan, problems = plan_of(good())
+    assert problems == []
+    assert spec.check(plan) == []
+    assert [s["kind"] for s in plan["scenes"]] == ["hook", "doc_list", "quote", "cards", "question", "sources", "end"]
+
+
+def test_labels_come_from_the_label_list_not_from_the_parts():
+    plan, _ = plan_of(good())
+    assert plan["scenes"][1]["docs"][0] == "Memorandum No. 2025-012, 6 April 2025"
+    assert plan["scenes"][2]["label"] == "Memorandum No. 2025-012, 6 April 2025"
+    assert plan["scenes"][5]["items"][1]["label"] == "Memorandum No. 2024-026, 9 August 2024"
+
+
+def change(path: str, value) -> sd.Design:
+    d = good().model_dump()
+    node = d
+    keys = path.split(".")
+    for k in keys[:-1]:
+        node = node[int(k)] if k.isdigit() else node[k]
+    node[int(keys[-1]) if keys[-1].isdigit() else keys[-1]] = value
+    return sd.Design.model_validate(d)
+
+
+RUN, NEXT, WORDS = "is not a run of words", "does not sit next to the same word", "uses words that are not in"
+
+
+@pytest.mark.parametrize("path,value,expect", [
+    # a quote is copied whole from inside the dossier's quotation marks, under its own source
+    ("parts.2.quote", QUOTE.replace("sufficient", "enough"), "copied letter for letter"),
+    ("parts.2.quote", "the need to require another ID", "copied letter for letter"),          # "without" left out
+    ("parts.2.quote", QUOTE[:60], "copied letter for letter"),                                # cut mid-word
+    ("parts.2.quote", "says the national ID is", "copied letter for letter"),                 # the researcher's words
+    ("parts.2.quote", "ask for more information and ID documents", "copied letter for letter"),   # another source
+    ("parts.2.quote", '"', "at least four words"),
+    ("parts.2.source", "S9", "not a source id"),
+    # a label is made of runs of words from the source's own line
+    ("labels.0.label", "Bangko Sentral Circular 2025-012", RUN),
+    ("labels.0.label", "Memorandum No. 2025-013", RUN),
+    ("labels.0.label", "Memorandum No. 6, 2025", RUN),
+    ("labels.0.label", "enough on its own", RUN),
+    ("labels.1.source", "S7", "no source with that id"),
+    # a rule is a run of words from its own source's dossier entries
+    ("parts.3.cards.0.rules", ["SUBJECT TO AUTHENTICATION WITHIN 30 DAYS"], RUN),
+    ("parts.3.cards.0.rules", ["BANKS FACE PENALTIES"], RUN),
+    ("parts.3.cards.0.rules", ["ASK FOR MORE INFORMATION AND ID DOCUMENTS"], RUN),              # that is S3, not S2
+    ("parts.3.cards.0.rules", ["AUTHENTICATION FROM 9 APRIL 2023"], RUN),
+    ("parts.3.cards.1.rules", ["BANKS CAN'T ASK FOR MORE ID"], RUN),
+    ("parts.3.cards.1.rules", ["MEMORANDUM NO. 2025-012: ASK FOR MORE"], RUN),
+    ("parts.3.cards.1.rules", ["921 HIGH-RISK CUSTOMERS"], RUN),
+    ("parts.3.cards.1.rules", ["ASK, FOR, MORE"], "a single word between commas"),
+    ("parts.5.items.0.rule", "NATIONAL ID IS NOT VALID PROOF", RUN),
+    ("parts.5.items.1.rule", "ASK FOR MORE INFORMATION AND ID DOCUMENTS", RUN),
+    ("parts.5.items.0.source", "S4", "not a source id"),
+    # a free line uses the material's words, and keeps numbers and turning words with their neighbours
+    ("parts.0.big", "5 IDs?", NEXT),
+    ("parts.0.big", "6 IDs?", NEXT),                                   # 6 is in the dossier, but as a date
+    ("parts.4.lines", ["YOU MUST SHOW", "2 VALID IDs"], NEXT),
+    ("parts.4.lines", ["REFUSE TO PAY"], WORDS),
+    ("parts.5.head", "NO AUTHENTICATION NEEDED", NEXT),
+    ("parts.5.head", "2,025 INSTITUTIONS", NEXT),
+    ("parts.5.head", "NATIONAL ID " + chr(0x274c) + " VALID", "characters that are not allowed"),
+    ("parts.5.head", chr(0x20b1) + "6M FOR 31% OF CUSTOMERS", "characters that are not allowed"),
+    ("end_bubble", ["NATIONAL ID:", "NOT ENOUGH"], NEXT),
+    ("end_bubble", ["GUARANTEED"], WORDS),
+    ("end_bar", chr(0x414) + chr(0x410), "characters that are not allowed"),
+])
+def test_anything_unbacked_is_refused(path, value, expect):
+    found = sd.fact_problems(change(path, value), script(), DOSSIER, "2 IDs?")
+    assert any(expect in f for f in found), found
+
+
+def test_a_rule_under_the_wrong_source_is_refused_even_when_the_words_are_real():
+    d = good().model_dump()
+    d["parts"][3]["cards"][1]["source"] = "S2"                     # S3's rules shown under S2
+    found = sd.fact_problems(sd.Design.model_validate(d), script(), DOSSIER, "2 IDs?")
+    assert any("tagged [S2]" in f for f in found), found
+
+
+def test_a_source_with_no_dossier_entry_cannot_carry_a_quote_or_a_rule():
+    sc = script()
+    sc.sources.append("[S4] Another Paper, Someone, 1 January 2020, https://example.org/d")
+    d = good().model_dump()
+    d["labels"].append({"source": "S4", "label": "Another Paper"})
+    d["parts"][2]["source"] = "S4"
+    d["parts"][5]["items"][0]["source"] = "S4"
+    found = sd.fact_problems(sd.Design.model_validate(d), sc, DOSSIER, "2 IDs?")
+    assert any("part 3 (quote)" in f and "copied letter for letter" in f for f in found), found
+    assert any("no entry tagged [S4]" in f for f in found), found
+
+
+@pytest.mark.parametrize("path,value,expect", [
+    ("parts.3.cards", [{"source": "S2", "rules": ["SUBJECT TO AUTHENTICATION"]}] * 3, "at most two fit"),
+    ("parts.1.kind", "hook", "second hook"),
+    ("parts.3.cards", [], "must hold 1 or 2 cards"),
+    ("end_bubble", [], "bubble"),
+    ("parts.4.lines", [], "must hold 1 to 3 texts"),
+])
+def test_an_odd_answer_is_a_problem_never_a_crash(path, value, expect):
+    _, problems = plan_of(change(path, value))
+    assert any(expect in p for p in problems), problems
+
+
+def test_missing_or_broken_voice_timings_stop_the_design():
+    words, starts, total = timing()
+    for bad_words, bad_starts in (([], starts), (words[:5], starts), (words, starts[:-1]),
+                                  ([{"w": "x", "t0": 1.0}], starts)):
+        with pytest.raises(sd.DesignError, match="voice timings"):
+            sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, bad_words, bad_starts, total,
+                      call=lambda u: good(), check=passes)
+
+
+def test_a_source_without_a_label_is_refused():
+    d = good()
+    d.labels = d.labels[:2]
+    assert any("S3 has no label" in f for f in sd.fact_problems(d, script(), DOSSIER))
+
+
+def test_parts_must_cover_the_script_in_order():
+    for scenes in ([1, 2], [3]):
+        _, problems = plan_of(change("parts.0.script_scenes", scenes))
+        assert any("cover every script scene once" in p for p in problems)
+
+
+def test_times_come_from_the_narrators_words():
+    words, starts, total = timing()
+    plan, _ = plan_of(good())
+    said: dict = {}
+    for w in words:
+        said.setdefault(w["w"], w["t0"])                         # the first time each word is spoken
+    assert plan["scenes"][0]["prop_t"] == said["kulang"]
+    assert plan["scenes"][4]["bubble_t"] == said["para"]
+    assert plan["scenes"][2]["mark_t"] == said["valid"]
+    assert plan["scenes"][1]["t0"] == round(starts[1] - sd.EARLY, 3)
+    assert plan["scenes"][-1]["t1"] == plan["duration"] == total
+    assert plan["scenes"][-1]["t1"] - plan["scenes"][-1]["t0"] >= spec.SHORTEST["end"]
+
+
+def test_a_cue_that_is_not_spoken_falls_back_to_a_time_inside_the_scene():
+    plan, problems = plan_of(change("parts.0.cue", "walang ganitong salita"))
+    assert problems == []
+    hook = plan["scenes"][0]
+    assert hook["t0"] < hook["prop_t"] < hook["t1"]
+
+
+def test_a_part_too_short_for_its_template_is_reported():
+    d = good().model_dump()
+    d["parts"][1]["kind"], d["parts"][1]["sources"] = "quote", []
+    d["parts"][1] |= {"source": "S1", "quote": QUOTE}
+    _, problems = plan_of(sd.Design.model_validate(d))
+    assert any("(quote) lasts" in p for p in problems)
+
+
+def test_captions_fit_follow_the_voice_and_use_the_house_spelling():
+    words, _, total = timing()
+    words[5] = dict(words[5], w="'yong")
+    caps = sd.captions(words, total)
+    assert all(len(c["text"]) <= spec.CAPTION and c["on"] < c["off"] for c in caps)
+    assert all(a["off"] <= b["on"] + 1e-6 for a, b in zip(caps, caps[1:]))
+    assert not any("'yong" in c["text"] for c in caps) and any("yung" in c["text"] for c in caps)
+    assert " ".join(c["text"] for c in caps).split()[:3] == ["Teka,", "kulang", "daw"]
+
+
+def test_design_sends_the_reasons_back_once_then_gives_up(tmp_path):
+    words, starts, total = timing()
+    asked = []
+
+    def bad(user):
+        asked.append(json.loads(user))
+        return change("parts.3.cards.0.rules", ["BANKS FACE PENALTIES"])
+
+    with pytest.raises(sd.DesignError) as e:
+        sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?", call=bad,
+                  check=passes, saved=tmp_path / "d.json")
+    assert len(asked) == sd.ATTEMPTS == 2
+    assert "problems_with_your_last_plan" not in asked[0]
+    assert any("PENALTIES" in p.upper() for p in asked[1]["problems_with_your_last_plan"])
+    assert e.value.problems and not (tmp_path / "d.json").exists()
+
+
+def test_a_fixed_second_try_is_used_and_saved_for_the_next_run(tmp_path):
+    words, starts, total = timing()
+    answers = [change("parts.0.big", "5 IDs?"), good()]
+    calls = []
+
+    def call(user):
+        calls.append(user)
+        return answers[len(calls) - 1]
+
+    args = ({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?", "@TheFilipinoStandard")
+    plan, _ = sd.design(*args, saved=tmp_path / "d.json", call=call, check=passes)
+    assert len(calls) == 2 and spec.check(plan) == []
+
+    def never(user):
+        raise AssertionError("a saved design must be reused without a new call")
+
+    again, _ = sd.design(*args, saved=tmp_path / "d.json", call=never, check=never)
+    assert again == plan
+
+
+@pytest.mark.parametrize("junk", ["[]", "null", "{}", '{"key": 1}', "not json", '{"key": "x", "design": 5}'])
+def test_an_unreadable_saved_design_is_designed_again(tmp_path, junk):
+    words, starts, total = timing()
+    (tmp_path / "d.json").write_text(junk, encoding="utf-8")
+    plan, _ = sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?",
+                        saved=tmp_path / "d.json", call=lambda u: good(), check=passes)
+    assert spec.check(plan) == []
+
+
+def test_the_plan_checker_reads_every_line_and_its_refusal_goes_back_to_the_designer(tmp_path):
+    words, starts, total = timing()
+    turned = change("parts.5.head", "KULANG ANG NATIONAL ID")     # the script's question as a statement: code passes it
+    assert sd.fact_problems(turned, script(), DOSSIER, "2 IDs?") == []
+    asked, seen = [], []
+
+    def call(user):
+        asked.append(json.loads(user))
+        return turned if len(asked) == 1 else good()
+
+    def check(user):
+        body = json.loads(user)
+        seen.append(body)
+        return sd.PlanCheck(verdicts=[sd.Verdict(where=ln["where"], ok="KULANG" not in ln["text"],
+                                                 why="states what the script only asks") for ln in body["lines"]])
+
+    plan, made = sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?",
+                           saved=tmp_path / "d.json", call=call, check=check)
+    assert made.parts[5].head != "KULANG ANG NATIONAL ID" and len(asked) == 2 and len(seen) == 2
+    assert any("plan checker refused" in p for p in asked[1]["problems_with_your_last_plan"])
+    kinds = {ln["kind"] for ln in seen[0]["lines"]}
+    assert kinds == {"free line", "rule", "quote"} and seen[0]["dossier"] == DOSSIER
+    texts = [ln["text"] for ln in seen[0]["lines"]]
+    assert QUOTE in texts and "SUBJECT TO AUTHENTICATION" in texts and "2 IDs?" in texts
+
+
+def test_a_line_the_checker_skipped_counts_as_refused(tmp_path):
+    words, starts, total = timing()
+    with pytest.raises(sd.DesignError, match="gave no verdict"):
+        sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?",
+                  saved=tmp_path / "d.json", call=lambda u: good(), check=lambda u: sd.PlanCheck(verdicts=[]))
+    assert not (tmp_path / "d.json").exists()
+
+
+def test_the_dossier_and_script_reach_the_designer_as_data():
+    words, starts, total = timing()
+    body = json.loads(sd.ask(script(), DOSSIER, words, starts, total, "2 IDs?", []))
+    assert body["dossier"] == DOSSIER and body["sources"] == SOURCES and len(body["script"]) == len(LINES)
+    assert "end" not in body["shortest_seconds"]
+
+
+def test_sound_cues_and_the_review_list_cover_the_film():
+    words, starts, total = timing()
+    plan, _ = plan_of(good())
+    cues = sd.cues(plan)
+    assert cues == sorted(cues, key=lambda c: c["t0"]) and all(0 <= c["t0"] < c["t1"] <= total + 0.3 for c in cues)
+    assert {c["k"] for c in cues} <= {"split", "bigtext"}
+    shots = sd.shotlist(plan, script(), starts).shots
+    assert [s.scene_id for s in shots] == [1, 2, 3, 4, 5, 6]
+    assert shots[2].card_type == "quote" and QUOTE in shots[2].card_lines
+
+
+def test_the_brief_and_the_settings_exist():
+    brief = (ROOT / "prompts" / "v2" / "scene_designer.md").read_text(encoding="utf-8")
+    for kind in spec.KINDS[:-1]:
+        assert f"`{kind}`" in brief
+    checker = (ROOT / "prompts" / "v2" / "scene_plan_checker.md").read_text(encoding="utf-8")
+    assert "letter for letter" in brief and "one verdict for every line" in checker
+    assert not any(chr(c) in brief + checker for c in (0x2013, 0x2014))
+    settings = (ROOT / "config" / "channel.yaml").read_text(encoding="utf-8")
+    assert "scene_designer:" in settings and "scene_plan_checker:" in settings
+    assert "scenes_vertical: false" in settings
+    from tfs import config
+    assert "scene_plan_checker" in config.NO_STANDING_NOTES        # a fact gate never takes style or growth advice
+    assert "scenes" in (ROOT / ".github" / "workflows" / "sample.yml").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- the pipeline switch
+OFF = {"video": {"scenes_vertical": False, "mixed_vertical": False, "mixed_long_form": False}}
+
+
+def item(iid: str = "vertical-2026-12-16", kind: str = "vertical") -> dict:
+    return {"id": iid, "kind": kind, "status": "planned", "data": {}}
+
+
+def test_scenes_stay_off_without_the_switch_or_a_sample(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "channel", lambda: OFF)
+    monkeypatch.setenv("TFS_SAMPLE_FORMAT", "scenes")           # the override is for samples only
+    assert pipeline._use_scenes(item(), tmp_path / "a") is False
+    assert not (tmp_path / "a" / "format.json").exists()
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": "false"}})   # only a real true
+    assert pipeline._use_scenes(item(), tmp_path / "b") is False
+
+
+def test_a_sample_can_force_scenes_and_the_choice_is_locked(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "channel", lambda: OFF)
+    monkeypatch.setenv("TFS_SAMPLE_FORMAT", "scenes")
+    it, d = item("sample-vertical-20261216-0900"), tmp_path / "item"
+    assert pipeline._use_scenes(it, d) is True
+    assert json.loads((d / "format.json").read_text(encoding="utf-8")) == {"format": "scenes"}
+    monkeypatch.delenv("TFS_SAMPLE_FORMAT")
+    assert pipeline._use_scenes(it, d) is True and pipeline._use_mixed(it, d) is False
+
+
+@pytest.mark.parametrize("begun", ["atlas.json", "mixed.json", "video.mp4"])
+def test_work_begun_in_another_look_keeps_that_look(tmp_path, monkeypatch, begun):
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": True}})
+    d = tmp_path / "item"
+    d.mkdir()
+    (d / begun).write_text("{}", encoding="utf-8")
+    assert pipeline._use_scenes(item(), d) is False and not (d / "format.json").exists()
+
+
+def test_scenes_are_for_shorts_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": True}})
+    monkeypatch.setenv("TFS_SAMPLE_FORMAT", "scenes")
+    assert pipeline._use_scenes(item("sample-long_form-1", "long_form"), tmp_path / "a") is False
+    assert pipeline._use_scenes(item(), tmp_path / "b") is True
+
+
+def routes(monkeypatch, scenes):
+    called = []
+    done = (Path("video.mp4"), [0.0], None, "(no custom thumbnail)")
+    monkeypatch.setattr(pipeline, "_build_scenes", scenes(called))
+    monkeypatch.setattr(pipeline, "_build_atlas", lambda *a: called.append("atlas") or done)
+    monkeypatch.setattr(pipeline, "_build_mixed", lambda *a: called.append("mixed") or done)
+    return called, done
+
+
+def locked(tmp_path) -> Path:
+    d = tmp_path / "item"
+    d.mkdir()
+    (d / "format.json").write_text(json.dumps({"format": "scenes"}), encoding="utf-8")
+    return d
+
+
+def test_a_locked_item_is_built_with_scenes(tmp_path, monkeypatch):
+    called, done = routes(monkeypatch, lambda c: lambda *a: c.append("scenes") or (Path("video.mp4"), [0.0], None, ""))
+    pipeline._build_video(item(), locked(tmp_path), script=None, hook=None)
+    assert called == ["scenes"]
+
+
+def test_a_refused_plan_falls_back_to_the_live_look_in_production(tmp_path, monkeypatch):
+    def refuse(called):
+        def build(*a):
+            called.append("scenes")
+            raise sd.DesignError("no plan", ["quote not exact"])
+        return build
+
+    called, done = routes(monkeypatch, refuse)
+    d, it = locked(tmp_path), item()
+    assert pipeline._build_video(it, d, script=None, hook=None) == done
+    assert called == ["scenes", "atlas"]
+    lock = json.loads((d / "format.json").read_text(encoding="utf-8"))
+    assert lock["format"] == "atlas" and lock["was"] == "scenes" and it["data"]["look"] == "atlas"
+    assert pipeline._use_scenes(it, d) is False                    # the next run does not try scenes again
+
+
+def test_a_refused_plan_fails_a_sample_loudly(tmp_path, monkeypatch):
+    def refuse(called):
+        def build(*a):
+            raise sd.DesignError("no plan", ["quote not exact"])
+        return build
+
+    called, _ = routes(monkeypatch, refuse)
+    with pytest.raises(sd.DesignError):
+        pipeline._build_video(item("sample-vertical-1"), locked(tmp_path), script=None, hook=None)
+    assert called == []
+
+
+# ---------------------------------------------------------------- second review round
+MORE = DOSSIER + """
+- No bank or other supervised financial institution may require a second ID. [S2]
+- A bank may refuse the National ID unless it is authenticated. [S2]
+- The fee is 50 pesos. The cap is 6 months. [S2] A separate circular exempts e-wallets. [S3]
+"""
+
+
+@pytest.mark.parametrize("rule,ok", [
+    ("INSTITUTION MAY REQUIRE A SECOND ID", False),          # the denial sits far back in the sentence
+    ("A BANK MAY REFUSE THE NATIONAL ID", False),            # the condition follows the run
+    ("50 PESOS THE CAP IS 6 MONTHS", False),                 # two sentences joined
+    ("A SEPARATE CIRCULAR EXEMPTS E-WALLETS", False),        # tagged for another source inside the same entry
+    ("THE CAP IS 6 MONTHS", True),
+    ("NO BANK OR OTHER SUPERVISED FINANCIAL INSTITUTION MAY REQUIRE A SECOND ID", True),
+    ("THE CAP IS 6 MONTHS \u274c", False),                   # a sign the word check cannot read
+])
+def test_a_copied_rule_keeps_its_sentence_its_denial_and_its_source(rule, ok):
+    found = sd.fact_problems(change("parts.3.cards.0.rules", [rule]), script(), MORE, "2 IDs?")
+    assert (found == []) is ok, found
+
+
+@pytest.mark.parametrize("path,value,expect", [
+    ("parts.0.small", "INSTITUTIONS NEED TO REQUIRE ANOTHER ID", "leaves that word out"),
+    ("end_bubble", ["NEED TO REQUIRE", "ANOTHER ID"], "leaves that word out"),
+    ("parts.2.mark", QUOTE[1:14], "whole words"),
+    ("parts.2.mark", "need to require another ID", "starts after a word like"),
+])
+def test_a_denial_cannot_be_dropped_from_a_free_line_or_a_highlight(path, value, expect):
+    found = sd.fact_problems(change(path, value), script(), DOSSIER, "2 IDs?")
+    assert any(expect in f for f in found), found
+
+
+def test_no_with_a_number_is_a_document_number_not_a_denial():
+    assert sd.sentences("Memorandum No. 2025-012, Central Bank. Next one.") == [
+        ["memorandum", "no", "2025", "012", "central", "bank"], ["next", "one"]]
+    assert sd.fact_problems(change("labels.0.label", "Central Bank"), script(), DOSSIER, "2 IDs?") == []
+
+
+def test_every_highlight_reaches_the_plan_checker():
+    lines = sd.shown(good())
+    assert all("marked" in ln for ln in lines)
+    marks = [p.mark for p in good().parts if p.kind == "quote"] + [c.mark for p in good().parts for c in p.cards]
+    assert {m for m in marks if m} <= {ln["marked"] for ln in lines}
+
+
+@pytest.mark.parametrize("answer", ["twice", "refuse_then_ok", "unknown", "none"])
+def test_a_line_passes_only_on_one_clean_verdict(answer):
+    lines = sd.shown(good())
+    yes = [sd.Verdict(where=ln["where"], ok=True) for ln in lines]
+    no = [sd.Verdict(where=ln["where"], ok=False, why="x") for ln in lines]
+    given = {"twice": sd.PlanCheck(verdicts=yes + yes), "refuse_then_ok": sd.PlanCheck(verdicts=no + yes),
+             "unknown": sd.PlanCheck(verdicts=yes + [sd.Verdict(where="part 99", ok=True)]), "none": None}[answer]
+    assert sd.check_problems(good(), given)
+    assert sd.check_problems(good(), sd.PlanCheck(verdicts=yes)) == []
+
+
+def test_a_saved_design_that_was_edited_is_not_reused(tmp_path):
+    words, starts, total = timing()
+    saved, calls = tmp_path / "d.json", []
+
+    def call(user):
+        calls.append(1)
+        return good()
+    args = (item(), script(), DOSSIER, words, starts, total, "2 IDs?", "@handle")
+    sd.design(*args, saved=saved, notes="", call=call, check=passes)
+    sd.design(*args, saved=saved, notes="", call=call, check=passes)
+    assert len(calls) == 1                                    # the untouched file is reused
+    old = json.loads(saved.read_text(encoding="utf-8"))
+    old["design"]["parts"][5]["head"] = "THE RULES"
+    saved.write_text(json.dumps(old), encoding="utf-8")
+    sd.design(*args, saved=saved, notes="", call=call, check=passes)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("words", [None, "x", [{"w": "\u200b", "t0": 0, "t1": 1}], [None]])
+def test_timings_of_any_shape_stop_the_design_cleanly(words):
+    _, starts, total = timing()
+    with pytest.raises(sd.DesignError):
+        sd.design(item(), script(), DOSSIER, words, starts, total, "2 IDs?", "@handle", saved=None, notes="",
+                  call=lambda u: good(), check=passes)
+
+
+def test_words_out_of_order_stop_the_design():
+    words, starts, total = timing()
+    with pytest.raises(sd.DesignError):
+        sd.design(item(), script(), DOSSIER, words[::-1], starts, total, "2 IDs?", "@handle", saved=None, notes="",
+                  call=lambda u: good(), check=passes)
+
+
+def test_any_fault_of_the_new_look_falls_back_in_production(tmp_path, monkeypatch):
+    def crash(called):
+        def build(*a):
+            raise RuntimeError("render died")
+        return build
+
+    called, done = routes(monkeypatch, crash)
+    monkeypatch.setattr(pipeline.notify, "send", lambda *a, **k: None)
+    d = locked(tmp_path)
+    assert pipeline._build_video(item(), d, script=None, hook=None) == done
+    assert called == ["atlas"] and json.loads((d / "format.json").read_text(encoding="utf-8"))["format"] == "atlas"
+
+
+def test_a_usage_limit_is_not_a_fault_of_the_look(tmp_path, monkeypatch):
+    def limit(called):
+        def build(*a):
+            raise pipeline.UsageLimitError("limit")
+        return build
+
+    called, _ = routes(monkeypatch, limit)
+    d = locked(tmp_path)
+    with pytest.raises(pipeline.UsageLimitError):
+        pipeline._build_video(item(), d, script=None, hook=None)
+    assert called == [] and json.loads((d / "format.json").read_text(encoding="utf-8"))["format"] == "scenes"
