@@ -598,3 +598,33 @@ def test_the_designer_may_write_an_id_with_its_brackets():
     d["parts"][2]["source"] = " [s1] "
     assert sd.Design.model_validate(d).model_dump() == good().model_dump()
 
+
+def test_dates_are_written_for_a_reader_after_the_checks():
+    scene = {"kind": "cards", "cards": [{"label": "The Paper, 2026-12-09", "rules": ["ON 2026-12-09 THE COURT RULED"],
+                                         "mark": "ON 2026-12-09"}], "t0": 1.0}
+    assert sd._dated(scene) == {"kind": "cards", "t0": 1.0, "cards": [
+        {"label": "The Paper, Dec 9, 2026", "rules": ["ON DEC 9, 2026 THE COURT RULED"], "mark": "ON DEC 9, 2026"}]}
+    quote = {"kind": "quote", "label": "Memo, 2025-04-06", "quote": "signed 2025-04-06 in full", "mark": "2025-04-06"}
+    assert sd._dated(quote) == {**quote, "label": "Memo, Apr 6, 2025"}
+    assert sd._dated({"kind": "hook", "big": "2025-012"}) == {"kind": "hook", "big": "2025-012"}
+
+
+def test_a_quoted_block_belongs_to_the_source_named_under_it():
+    dossier = """### The rule
+
+> "The first line of the law is here."
+> "No person shall be convicted without the concurrence of two-thirds."
+
+Source: Article XI, the Constitution [S1].
+
+> "A stray block with no source under it."
+
+## Next
+- Something else entirely. [S2]
+"""
+    got = sd.entries(dossier, "S1")
+    assert any("No person shall be convicted" in e for e in got) and not any("stray" in e for e in got)
+    assert sd._quote_problem("No person shall be convicted without the concurrence of two-thirds", got) == ""
+    assert sd._quote_problem("shall be convicted without the concurrence", got) != ""
+    assert sd.entries(dossier, "S2") == ["- Something else entirely."]
+

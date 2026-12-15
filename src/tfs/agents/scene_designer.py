@@ -206,7 +206,8 @@ def bare(sid: str) -> str:
 def entries(dossier: str, sid: str) -> list[str]:
     """The dossier text tagged with this source. An entry is one bullet, numbered point or paragraph with the wrapped
     lines that continue it. Inside an entry, text belongs to the tags that follow it, so a sentence tagged for another
-    source is not counted."""
+    source is not counted. A block of quoted lines (`> ...`) with no tag of its own belongs to the tags of the
+    paragraph straight after it, where the researcher names its source."""
     found: list[str] = []
     for ln in dossier.splitlines():
         text = ln.strip()
@@ -215,9 +216,21 @@ def entries(dossier: str, sid: str) -> list[str]:
             found.append(text)
         else:
             found[-1] = f"{found[-1]} {text}"
-    out = []
+    out, waiting = [], []
     for entry in found:
+        if not entry:
+            continue
         parts = TAGS.split(entry)
+        if entry.startswith(">") and len(parts) == 1:
+            waiting.append(entry)                            # a quoted line: its source is named below the block
+            continue
+        if entry.startswith("#"):
+            waiting = []
+            continue
+        if waiting and not entry.startswith(">") and len(parts) > 1 and f"[{sid}]" in parts[1]:
+            out += waiting
+        if not entry.startswith(">"):
+            waiting = []
         out += [text.strip() for text, tags in zip(parts[0::2], parts[1::2]) if f"[{sid}]" in tags and text.strip()]
     return out
 
@@ -279,7 +292,7 @@ def _mark_problem(text: str, mark: str) -> str:
     if (i and text[i - 1].isalnum()) or (end < len(text) and text[end].isalnum()):
         return "the highlight must start and end on whole words"
     before = (sentences(text[:i]) or [[]])[-1]
-    if any(denies(before, j) for j in range(len(before))):
+    if any(denies(before, j) for j in range(max(0, len(before) - 4), len(before))):
         return "the highlight starts after a word like `not` or `without`: include that word or highlight less"
     return ""
 
@@ -580,7 +593,31 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
             "captions": captions(words, total), "scenes": scenes}
     if handle:
         plan["handle"] = handle
+    plan["scenes"] = [_dated(s) for s in scenes]
     return plan, spec.check(plan)
+
+
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+ISO_DATE = re.compile(r"(?<![\d-])(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\d-])")
+
+
+def _dated(node):
+    """The same scene with `2026-12-09` written `Dec 9, 2026` in labels, rules and highlights (in capitals where
+    the line is). Code does it after the checks, so the date itself is never retyped by a model. Quotes stay as
+    they are."""
+    def fix(text: str) -> str:
+        def one(m):
+            said = f"{MONTHS[int(m.group(2)) - 1]} {int(m.group(3))}, {m.group(1)}"
+            return said.upper() if text == text.upper() else said
+        return ISO_DATE.sub(one, text)
+    if isinstance(node, list):
+        return [_dated(n) for n in node]
+    if not isinstance(node, dict):
+        return node
+    if node.get("kind") == "quote":
+        return {k: (fix(v) if k == "label" else v) for k, v in node.items()}
+    return {k: (fix(v) if isinstance(v, str) and k in ("label", "rule", "mark") else
+                [fix(x) for x in v] if k == "rules" else _dated(v)) for k, v in node.items()}
 
 
 def _cards(p: Part, labels: dict[str, str], words: list[dict], t0: float, t1: float) -> list[dict]:
