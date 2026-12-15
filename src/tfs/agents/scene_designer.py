@@ -228,13 +228,13 @@ def _copied(text: str, sources: list[str], guard: bool = True) -> str:
     run two words or more, unless the text is a single run). Otherwise the run that was not found. With `guard`, a
     run is refused when a denying word comes before it in its sentence, or a condition (`unless`...) straight after
     it: leaving those out turns the meaning round."""
-    runs = [r for r in re.split(r"[,:;()]|\.\.\.", text) if seq(r)]
+    runs = [r for r in re.split(r"[,:;]|\.\.\.", text) if seq(r)]      # brackets are spacing: `3(6)` is `3 6`
     if not runs:
         return text or "(empty)"
     books = [s for src in sources for s in sentences(src)]
     for run in runs:
         want = seq(run)
-        if len(want) < 2 and len(runs) > 1:
+        if guard and len(want) < 2 and len(runs) > 1:        # a label may name its outlet in one word
             return f"{run.strip()} (a single word between commas)"
         found = False
         for book in books:
@@ -711,8 +711,10 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         except Exception:                                    # noqa: BLE001 - any unreadable file means design again
             log.warning("scenes %s: saved design not usable, designing again", item["id"])
     problems: list[str] = []
-    for _ in range(ATTEMPTS):
-        made = call(ask(script, dossier, words, starts, total, hook_text, problems, notes))
+    told: list[str] = []                                     # every refusal so far, so a fixed fault does not return
+    tries: list[dict] = []
+    for n in range(ATTEMPTS):
+        made = call(ask(script, dossier, words, starts, total, hook_text, told, notes))
         plan, problems = _judge(made, script, dossier, words, starts, total, hook_text, item["id"], handle)
         if not problems:
             problems = check_problems(made, check(check_ask(made, script, dossier, hook_text)))
@@ -725,4 +727,9 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
                                  encoding="utf-8")
             return plan, made
         log.warning("scenes %s: plan refused (%d problems): %s", item["id"], len(problems), "; ".join(problems[:6]))
+        told += [f"try {n + 1}: {p}" for p in problems if f"try {n}: {p}" not in told]
+        tries.append({"design": made.model_dump() if isinstance(made, Design) else None, "problems": problems})
+        if saved:                                            # kept beside the item, so a refusal can be studied
+            saved.with_name("scenes_tries.json").write_text(json.dumps(tries, ensure_ascii=False, indent=1),
+                                                            encoding="utf-8")
     raise DesignError(f"{item['id']}: no scene plan passed the checks after {ATTEMPTS} tries", problems)
