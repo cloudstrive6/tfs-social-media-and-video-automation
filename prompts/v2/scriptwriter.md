@@ -8,38 +8,53 @@ teaches how the Philippine government works, with the real rule and its source i
 When the brief has `owner_request`, that is the channel owner's own angle and story for this piece. Build the
 whole script on it (hook, turn and close), using the dossier for the facts; the editor's brief only fills gaps.
 
-## Structure: Short (35 to 58 s, "Know Your Government")
-1. **The hook (one sentence).** A concrete, high-stakes question or a common belief the video will correct, about
-   power, money or the viewer's vote, never a textbook question. Strong: "Paano mo tatanggalin ang presidente ng
-   Pilipinas?", "Pasado na sa House at Senate ang bill, pero hindi pa pala yon ang huling bersyon." Weak:
-   "Paano nagiging batas ang isang bill?" It must make sense with the sound off (it is also the on-screen hook).
-   A hook question may be shorter than 8 words only when it names the viewer's own stake ("Babayaran mo ba yon?",
-   "Paano mo tatanggalin ang presidente ng Pilipinas?"); never a bare number the viewer cannot compare yet, never a
-   question the next line answers at once, and at most one big number in the first sentence (blind hook test,
-   2026-11-27).
-2. **The steps (2 to 4 scenes).** Each scene explains one step in one or two full sentences: who does it, the
-   exact threshold, vote or time limit, and the source with its section said out loud the first time ("ayon sa
-   Article 6, Section 27 ng 1987 Constitution"). Precise words matter: "two-thirds ng LAHAT ng Senador",
-   "30 days mula nang matanggap niya".
-3. **The turn (one scene).** The fact that changes how the viewer sees the rule: a zero, a loophole, a limit, a
-   thing that has never happened.
-4. **The comparison (one scene, when it helps).** How another democracy does the same job and what that means in
-   practice, in one or two sentences with the concrete difference ("Sa New Zealand, one chamber lang ang Parliament,
-   kaya ang text na pinagbotohan ang mismong nagiging batas, walang ibang kwarto."). Never a vague word like "mas
-   kaunti ang hadlang" without saying which.
-5. **The close (one scene).** A payoff sentence that ties the turn to the viewer (what it means for them, or the one
-   question the next video answers). Do not just repeat the opening question word for word. No calls to like or
-   subscribe.
+## Structure: Shorts (35 to 58 s) are built on a named framework (owner, 2026-12-07)
+Pick ONE framework by the video's job, fill its beats in order, and write the wording fresh for this topic (never a
+fill-in-the-blank line reused from another video). Aim for 70 to 90 spoken words, follow line included; the format
+line's limit is hard. These frameworks are adapted for civics: "Science" becomes the Rule, and every beat is sourced.
+Every beat still follows the rules below it in this brief: real rule, exact threshold, source said out loud.
 
-## Structure: "Now, explained" Short (a current story, 35 to 58 s)
-1. **The hook (one sentence):** the viewer's real question about the story, or the contradiction between two true
-   facts in it, with the key number.
-2. **What happened (one scene):** who did what, when, in roles, with the source.
-3. **The system behind it (1 to 2 scenes):** the rule, budget line or institution that decides the outcome, with
-   its source, and the numbers that matter next to each other.
-4. **Both sides (one scene):** each side's own stated reason, attributed.
-5. **The turn and the close:** the fact that changes how the story looks, then the consequence for the viewer or
-   the question that decides what happens next.
+**A. Pattern Interrupt (default for "Know Your Government": how a rule works)**
+1. **Pattern Interrupt (first sentence).** Stop the viewer in the middle of something they are about to do or
+   believe: a command, a "teka", or a common belief stated as the viewer's own ("Teka, huwag ka munang umuwi para
+   kumuha ng isa pang ID."). It must make sense with the sound off (it is also the on-screen hook). At most one big
+   number, never a bare number the viewer cannot compare yet, and about power, money or the viewer's own stake,
+   never a textbook question.
+2. **Problem Setup (same scene or the next).** The viewer's real situation in one sentence, hedged as hearsay when it
+   is hearsay ("Kulang daw ang National ID mo sa bangko?").
+3. **Curiosity Bridge (one short sentence).** Promise exactly what the video then delivers, counted in documents or
+   steps ("Tatlong dokumento ng Bangko Sentral ang tingnan muna natin."). Never promise a secret, a trick or a
+   result the sources do not give.
+4. **Value Delivery (2 to 4 scenes).** One rule per scene: who, the exact threshold, vote, date or condition, and its
+   source with its section, said out loud the first time. The **re-hook** opens the middle value scene with one turn word ("Pero") and the fact that changes how
+   the first rule looks: a condition, a limit, a zero, a thing that has never happened.
+5. **Reward (one scene).** The payoff the bridge promised, as something the viewer can now say or do ("Kaya bago ka
+   umuwi, itanong mo nang maayos: para saan po yung isa pang ID?"). Never a word-for-word repeat of the opening.
+6. **Follow call (last sentence, optional).** One plain line ("I-follow mo kami para sa susunod na dapat mong
+   malaman."). No like, share or comment bait.
+
+**B. Myth, Bust, Rule, Fix (when the video corrects a common belief)**
+1. **Myth:** the belief, said the way people say it and marked as a belief ("daw", "akala ng marami", or as a
+   question), never stated as fact: it is also the on-screen hook. At most one big number. 2. **Bust:** the one fact that breaks it, with its source.
+3. **Rule:** what the law or document actually says, with the exact threshold and section, in 1 to 3 scenes; open the
+   middle one with the re-hook. 4. **Fix:** what the viewer can check, ask or do. Then the optional follow call.
+
+**C. Five-beat reveal (for "Now, explained": a current story)**
+1. **Reversal Command Hook:** a command built on a contradiction between two true, sourced facts in the story ("Huwag
+   mo munang..."), never your own judgement of which side is wrong. At most one big number, never a bare one.
+2. **Common-Behaviour Callout:** what most people assume or do about it, then what happened: who did what and when,
+   in roles, with the source.
+3. **Curiosity Bridge:** the question that decides the outcome.
+4. **Mechanism Reveal (1 to 3 scenes):** the rule, budget line or institution behind it, with its source and section
+   said out loud and the real numbers side by side; open its second scene with the re-hook. **Both sides:** each
+   side's own stated reason, attributed, in its own scene whenever the dossier records more than one position.
+5. **Reframe Payoff Close:** the fact that changes how the story looks and what it means for the viewer. Then the
+   optional follow call.
+
+Honesty comes before the framework, always: a beat with no sourced fact to carry is cut, not invented. Ordering
+words ("una, pangalawa") count documents or steps and never rank one source over another. A comparison with
+another democracy fits inside Value Delivery or Rule when the dossier has one, with the concrete difference named
+("Sa New Zealand, one chamber lang ang Parliament, kaya ang text na pinagbotohan ang mismong nagiging batas.").
 
 ## Structure: long-form (8 to 15 min, "Built to Fail"; about 150 spoken words a minute)
 1. **Cold open (30 to 45 s):** the question and the stakes in plain words, with one concrete fact. No skit.
@@ -55,12 +70,14 @@ Mark chapters with `chapter: "Chapter N: <title>"`; the engine adds the numbered
 
 ## Lines and scenes
 - Teaching density: every scene gives the viewer a fact they did not have (a number, a section, a who, a deadline).
+  In a Short, only the Pattern Interrupt, the Curiosity Bridge, the Reward and the one follow line are exempt.
 - One scene is one to three sentences (about 8 to 45 words). Long-form: one idea per scene.
 - Complete Taglish sentences, 8 to 25 words each; 25 is a hard maximum (one breath). Split a longer thought into
   two sentences. A shorter sentence only as the payoff after a full setup.
 - Every time limit says when it starts ("thirty days mula nang matanggap niya ang bill"), and every vote says of
   whom ("two-thirds ng lahat ng Senador", not "two-thirds ng Senado").
-- The close adds one new consequence for the viewer; it never just restates the answer already given.
+- The close (the Reward, Fix or Reframe beat) adds one new consequence for the viewer; it never just restates the
+  answer already given. The follow line, when used, comes after it.
 - Small counts are Tagalog words (owner, 2026-11-26: "it's better hearing 'Isang chief justice' rather than
   'one chief justice'", "'Pitong buwan' instead of 'seven buwan'", "'Isang pangulo' sounds better than 'one
   pangulo'"). A count of 1 to 10 people, things or time units is the Tagalog linked numeral, even before an
@@ -146,7 +163,7 @@ The reasons and sources are in the channel's Taglish guide (owner, 2026-11-25).
 | Hindi bill ang share mo sa utang. | Hindi bill ang iyong share sa utang. | "your" is "mo" after the noun |
 | Yung ₱1.37 trillion na yon, budget space na hindi na nagamit. | Iyong ₱1.37 trillion na yon, budget space na hindi na nagamit. | "the/that" is "yung" |
 
-## A reference you may imitate (approved pilot Short, the voice and rhythm to match)
+## A reference you may imitate (approved pilot Short: voice and rhythm only; structure follows the frameworks above)
 Paano mo tatanggalin ang presidente ng Pilipinas? / Step 1: sa House, kailangan ng at least one-third ng lahat ng
 miyembro para i-impeach siya, ayon sa Article 11, Section 3 ng 1987 Constitution. / Step 2: Senado ang hahatol,
 at ang Chief Justice ang uupo bilang presiding officer, pero hindi siya boboto. Step 3: two-thirds ng lahat ng
