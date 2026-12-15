@@ -261,7 +261,7 @@ def test_design_sends_the_reasons_back_once_then_gives_up(tmp_path):
     with pytest.raises(sd.DesignError) as e:
         sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?", call=bad,
                   check=passes, saved=tmp_path / "d.json")
-    assert len(asked) == sd.ATTEMPTS == 2
+    assert len(asked) == sd.ATTEMPTS == 3
     assert "problems_with_your_last_plan" not in asked[0]
     assert any("PENALTIES" in p.upper() for p in asked[1]["problems_with_your_last_plan"])
     assert e.value.problems and not (tmp_path / "d.json").exists()

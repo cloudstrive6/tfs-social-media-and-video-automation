@@ -28,7 +28,7 @@ from ..models import Script, Shot, ShotList
 
 log = logging.getLogger(__name__)
 AGENT, CHECKER = "scene_designer", "scene_plan_checker"
-ATTEMPTS = 2                 # designer calls for one video, at most (and as many checker calls)
+ATTEMPTS = 3                 # designer calls for one video, at most (and as many checker calls)
 TAIL = 1.8                   # seconds of film added after the last word, for the ending
 END = 1.9                    # length of the ending scene
 EARLY = 0.12                 # a scene changes this long before its first word
