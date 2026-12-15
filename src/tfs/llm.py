@@ -23,6 +23,7 @@ from typing import TypeVar
 import anthropic
 from pydantic import BaseModel, ValidationError
 
+from . import cooldown
 from .config import channel, load_prompt, style_bible
 from .private_relay import ask
 
@@ -259,6 +260,9 @@ def _claude(agent: str, user: str, extra: list[str], timeout_s: int = 3600) -> d
     exe = shutil.which("claude")
     if not exe:
         raise RuntimeError("Claude Code CLI not found on PATH (the run workflow installs it: needs_claude)")
+    until = cooldown.until_active()
+    if until:                                   # a confirmed limit is still open: do not start Claude at all
+        raise UsageLimitError(f"{agent}: Claude usage limit cooldown until {until.isoformat(timespec='minutes')}")
     model, effort = _agent_cfg(agent)
     system = style_bible() + "\n\n---\n\n" + load_prompt(agent)
     with tempfile.TemporaryDirectory(prefix="tfs-claude-") as work:   # clean cwd: no stray CLAUDE.md/settings
@@ -281,6 +285,7 @@ def _claude(agent: str, user: str, extra: list[str], timeout_s: int = 3600) -> d
     if out.get("is_error"):
         message = str(out.get("result", ""))
         if _LIMIT.search(message):
+            cooldown.start(message)
             raise UsageLimitError(f"{agent}: {message[:300]}")
         raise RuntimeError(f"{agent}: {message[:1500]}")
     if proc.returncode:

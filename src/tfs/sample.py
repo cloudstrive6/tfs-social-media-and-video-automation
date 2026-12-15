@@ -11,7 +11,7 @@ import shutil
 from datetime import timedelta
 from pathlib import Path
 
-from . import db, notify, pipeline
+from . import db, notify, pipeline, state
 from .agents import editor, trend_scout
 from .config import data_dir, env, now, schedule
 from .slots import Unit
@@ -20,6 +20,17 @@ log = logging.getLogger(__name__)
 
 
 def run(kind: str = "vertical") -> Path:
+    state.pull_cooldown()                  # a sample starts blank: fetch the marker so _claude() sees an open cooldown
+    try:
+        return _run(kind)
+    finally:
+        try:
+            state.push_cooldown()          # a limit hit here is shared with the scheduled runs
+        except Exception:
+            log.exception("could not upload the cooldown marker; the sample result stands")
+
+
+def _run(kind: str) -> Path:
     topic = (env("TFS_SAMPLE_TOPIC") or "").strip()
     if topic:
         db.add_topics([{"title": topic, "momentum_score": 100, "why_now": "requested sample topic"}])

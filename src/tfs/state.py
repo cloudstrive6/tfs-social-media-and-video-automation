@@ -93,6 +93,25 @@ def pull() -> None:
     log.info("state: pulled %d files (%d active items)", len(_seen), len(active))
 
 
+def pull_cooldown() -> None:
+    """Only the Claude usage-limit marker (a sample starts on a blank data dir and must still see an open cooldown)."""
+    if not enabled():
+        return
+    from .cooldown import FILE
+    try:
+        _download(PREFIX + FILE)
+    except Exception:
+        log.info("state: no cooldown marker in the bucket")
+
+
+def push_cooldown() -> None:
+    """Upload the marker alone, so a limit hit by a sample reaches the next scheduled run."""
+    from .cooldown import FILE
+    path = data_dir() / FILE
+    if enabled() and path.is_file():
+        _s3().upload_file(str(path), _bucket(), PREFIX + FILE)
+
+
 def pull_item(item_id: str) -> int:
     """Download one item's files (e.g. the slides of a published carousel, which pull() skips)."""
     keys = _keys(f"{PREFIX}items/{item_id}/")
