@@ -1678,6 +1678,11 @@ def shotlist(plan: dict, script: Script, starts: list[float]) -> ShotList:
 
 
 # ---------------------------------------------------------------- the last resort
+# Code cannot tell when one line on screen leans on another (a lead-in, a count, an order), so leaving a refused
+# item out can leave half a statement. The drop stays off until that is solved. A code constant only, never a setting.
+DROP_LAST_RESORT = False
+
+
 def removable(design: Design) -> dict[str, tuple]:
     """Every item of a design that a refusal can be tied to, by the words a refusal of it starts with. A refusal
     that starts with none of these, or with more than one, is tied to nothing that can be removed. Whether taking
@@ -1853,6 +1858,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
     review's notes are not the ones it was saved with, the first designer call is given it to mend. Only the very
     design that passed is trusted so: an edited or unreadable file is designed from nothing.
 
+    The rest of this is off while DROP_LAST_RESORT is False: the last refusal is then the end, as it always was.
     When the last try is refused too, and every refusal is of a small item its template can do without (see
     without), those items are taken out whole and the smaller design goes through every check once more: code, the
     plan checker, code again. Only a design that passes all of them is used. That is at most one more checker call
@@ -1930,7 +1936,8 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         if saved:                                            # kept beside the item, so a refusal can be studied
             saved.with_name("scenes_tries.json").write_text(json.dumps(tries, ensure_ascii=False, indent=1),
                                                             encoding="utf-8")
-    smaller, dropped = without(made, problems) if isinstance(made, Design) and plan else (None, [])
+    smaller, dropped = (without(made, problems) if DROP_LAST_RESORT and isinstance(made, Design) and plan
+                        else (None, []))
     if smaller is not None:
         plan, left = judge(smaller)
         if not left:

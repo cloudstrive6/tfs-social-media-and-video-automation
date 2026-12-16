@@ -364,6 +364,12 @@ BAD = "SUBJECT TO AUTHENTICATION WITHIN 30 DAYS"
 HOOK = "NATIONAL ID?"
 
 
+@pytest.fixture
+def drops(monkeypatch):
+    """The last resort is switched off in the code. These tests switch it on, to keep what it does pinned down."""
+    monkeypatch.setattr(sd, "DROP_LAST_RESORT", True)
+
+
 def roomy() -> sd.Design:
     """good() with nothing on screen that counts its cards or rows and no line that ends with `:`, and with three
     rows in its recap, so that one card or one row can be left out of it."""
@@ -419,7 +425,7 @@ def refuses(where: str, whole: sd.Design, cut_down_ok: bool = True):
     # the plan checker refuses the only rule of one card of a two-card scene
     (roomy, "part 4 (cards) card 1 rule 1", "part 4 (cards) card 1 ('SUBJECT TO AUTHENTICATION')", (3, 1, 0)),
 ])
-def test_a_run_that_fails_on_one_small_item_ends_with_a_plan_that_leaves_it_out(tmp_path, caplog, design, where, dropped, left):
+def test_a_run_that_fails_on_one_small_item_ends_with_a_plan_that_leaves_it_out(tmp_path, caplog, design, where, dropped, left, drops):
     last = design()
     seen, check = refuses(where, last)
     with caplog.at_level("WARNING"):
@@ -443,7 +449,7 @@ def test_a_run_that_fails_on_one_small_item_ends_with_a_plan_that_leaves_it_out(
                      saved=tmp_path / "d.json", call=never, check=never)[0] == plan     # and it is saved
 
 
-def test_the_cut_down_design_is_checked_again_and_a_refusal_fails_the_item(tmp_path):
+def test_the_cut_down_design_is_checked_again_and_a_refusal_fails_the_item(tmp_path, drops):
     last = rchange("parts.5.items.1.rule", BAD)
     seen, check = refuses(None, last, cut_down_ok=False)
     calls, got = stuck(tmp_path, last, check=check)
@@ -455,7 +461,7 @@ def test_the_cut_down_design_is_checked_again_and_a_refusal_fails_the_item(tmp_p
     assert tries[-1]["dropped"] and tries[-1]["problems"]      # what was tried, and why it did not pass
 
 
-def test_a_copy_refusal_shows_the_source_sentences_once_and_as_data(tmp_path):
+def test_a_copy_refusal_shows_the_source_sentences_once_and_as_data(tmp_path, drops):
     refusal, = sd.fact_problems(rchange("parts.3.cards.0.rules", [BAD]), script(), DOSSIER, HOOK)
     head, listed = refusal.split(sd.COPY_FROM)
     assert head.startswith(f"part 4 (cards) card 1 rule 1 ({BAD!r}): ") and sd.brief(refusal) == head
@@ -527,7 +533,7 @@ def test_a_run_found_in_its_sentence_but_turned_round_is_told_which_word_it_left
     ("parts.5.items", [{"source": "S2", "rule": BAD}]),        # the only row of a recap
     ("parts.1.sources", ["S1", "S9"]),                         # a document list that would be left with one sheet
 ])
-def test_the_last_resort_never_takes_out_what_a_template_cannot_do_without(tmp_path, path, value):
+def test_the_last_resort_never_takes_out_what_a_template_cannot_do_without(tmp_path, path, value, drops):
     design = rchange(path, value)
     problems = sd.fact_problems(design, script(), DOSSIER, HOOK)
     assert problems and sd.without(design, problems) == (None, [])
@@ -537,7 +543,7 @@ def test_the_last_resort_never_takes_out_what_a_template_cannot_do_without(tmp_p
     assert not (tmp_path / "d.json").exists()
 
 
-def test_one_fault_that_cannot_be_taken_out_stops_the_last_resort_for_all(tmp_path):
+def test_one_fault_that_cannot_be_taken_out_stops_the_last_resort_for_all(tmp_path, drops):
     design = sd.Design.model_validate({**rchange("parts.3.cards.0.rules", [BAD]).model_dump(), "end_bar": "ASK 5 TIMES"})
     problems = sd.fact_problems(design, script(), DOSSIER, HOOK)
     assert len(problems) >= 2 and any(p.startswith("part 4 (cards) card 1 rule 1") for p in problems)
@@ -551,7 +557,7 @@ def test_one_fault_that_cannot_be_taken_out_stops_the_last_resort_for_all(tmp_pa
     assert isinstance(got, sd.DesignError) and len(calls) == sd.ATTEMPTS
 
 
-def test_a_card_is_never_left_in_part_one_refused_rule_takes_the_whole_card(tmp_path):
+def test_a_card_is_never_left_in_part_one_refused_rule_takes_the_whole_card(tmp_path, drops):
     more = "MORE INFORMATION AND ID DOCUMENTS"
     two = rchange("parts.3.cards.1.rules", [more, BAD])
     cut, dropped = sd.without(two, sd.fact_problems(two, script(), DOSSIER, HOOK))
@@ -585,7 +591,7 @@ ROW, CARD = "part 6 (sources) item 2 ('SUBJECT TO AUTHENTICATION'): refused", \
     "part 4 (cards) card 1 rule 1 ('SUBJECT TO AUTHENTICATION'): refused"
 
 
-def test_nothing_is_dropped_from_a_scene_that_has_a_line_ending_with_a_colon(tmp_path):
+def test_nothing_is_dropped_from_a_scene_that_has_a_line_ending_with_a_colon(tmp_path, drops):
     # a recap whose first row leads in to its second: neither may go, and no two-row recap is made of it
     recap = rchange("parts.5.items", [{"source": "S3", "rule": LEAD},
                                       {"source": "S3", "rule": "MORE INFORMATION AND ID DOCUMENTS"},
@@ -632,7 +638,7 @@ def test_a_drop_is_refused_when_any_line_of_the_design_may_still_count_what_was_
     assert sd.without(rchange(path, value), [other])[0] is not None
 
 
-def test_the_plan_checker_gets_the_removed_items_as_data_and_its_orders_from_its_own_brief(tmp_path):
+def test_the_plan_checker_gets_the_removed_items_as_data_and_its_orders_from_its_own_brief(tmp_path, drops):
     last = rchange("parts.5.items.1.rule", BAD)
     asked = []
 
@@ -663,7 +669,7 @@ def test_a_refusal_is_tied_to_exactly_one_item_or_to_none(tmp_path, monkeypatch)
     assert sd.without(roomy(), [refused]) == (None, [])         # two items it could mean: nothing is taken out
 
 
-def test_a_refusal_that_comes_back_is_told_under_its_latest_try_with_its_source_text(tmp_path):
+def test_a_refusal_that_comes_back_is_told_under_its_latest_try_with_its_source_text(tmp_path, drops):
     alone = rchange("parts.3.cards", [{"source": "S2", "rules": [BAD]}])
     calls, got = stuck(tmp_path, alone)
     assert isinstance(got, sd.DesignError) and len(calls) == sd.ATTEMPTS
@@ -679,7 +685,7 @@ def test_a_refusal_that_comes_back_is_told_under_its_latest_try_with_its_source_
     assert [t[:7] for t in told] == ["try 2: ", "try 4: "] and [sd.COPY_FROM in t for t in told] == [False, True]
 
 
-def test_a_row_the_plan_checker_gave_no_verdict_on_is_not_dropped(tmp_path):
+def test_a_row_the_plan_checker_gave_no_verdict_on_is_not_dropped(tmp_path, drops):
     skipped, seen = "part 6 (sources) item 2", []
 
     def check(user):
@@ -723,7 +729,7 @@ def test_a_place_or_its_note_can_go_from_a_map_and_a_point_from_a_graph_cannot()
     assert sd.without(design, [f"part {n + 1} (map) ('X'): the plan checker refused it: no"]) == (None, [])
 
 
-def test_nothing_is_taken_out_between_tries(tmp_path):
+def test_nothing_is_taken_out_between_tries(tmp_path, drops):
     words, starts, total = timing()
     answers = [rchange("parts.3.cards.0.rules", [BAD]), roomy()]
     calls = []
@@ -739,6 +745,28 @@ def test_nothing_is_taken_out_between_tries(tmp_path):
     assert "dropped" not in (tmp_path / "scenes_tries.json").read_text(encoding="utf-8")
     assert "between `<<<` and" in (Path(sd.__file__).parents[3] / "prompts" / "v2" / "scene_designer.md").read_text(
         encoding="utf-8")
+
+
+def test_the_last_resort_is_off_a_removable_row_still_ends_the_run(tmp_path, monkeypatch):
+    assert sd.DROP_LAST_RESORT is False                        # a code constant: no setting or environment turns it on
+    source = inspect.getsource(sd)
+    assert "DROP_LAST_RESORT = False" in source and source.count("DROP_LAST_RESORT") == 3      # set, read, described
+    monkeypatch.setenv("DROP_LAST_RESORT", "1")
+    asked, real = [], sd.check_ask
+    monkeypatch.setattr(sd, "check_ask", lambda *a, **k: asked.append((a, k)) or real(*a, **k))
+    monkeypatch.setattr(sd, "without", never)                  # the drop code is not even reached
+    for n, (design, where) in enumerate([(rchange("parts.5.items.1.rule", BAD), None),       # code refuses the row
+                                         (roomy(), "part 6 (sources) item 2")]):             # the plan checker does
+        seen, check = refuses(where, design)
+        (tmp_path / str(n)).mkdir()
+        calls, got = stuck(tmp_path / str(n), design, check=check)
+        assert isinstance(got, sd.DesignError) and "no scene plan passed the checks after 5 tries" in str(got)
+        assert len(got.problems) == 1 and got.problems[0].startswith("part 6 (sources) item 2 (")
+        assert len(calls) == sd.ATTEMPTS and len(seen) == (sd.ATTEMPTS if where else 0)
+        assert not (tmp_path / str(n) / "d.json").exists()     # nothing is saved
+        tries = json.loads((tmp_path / str(n) / "scenes_tries.json").read_text(encoding="utf-8"))
+        assert len(tries) == sd.ATTEMPTS and not any("dropped" in t for t in tries)
+    assert len(asked) == sd.ATTEMPTS and not any(len(a) > 4 or "removed" in k for a, k in asked)
 
 
 def revoiced() -> tuple[Script, list[dict], list[float], float]:
