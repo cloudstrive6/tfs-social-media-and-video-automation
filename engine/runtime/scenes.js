@@ -48,6 +48,33 @@ function fit(node, max, min) {
   if (over()) misfits.push(node.textContent.slice(0, 60));
   return size;
 }
+/* the words of a text as spans, so that they can arrive a few at a time. A marked part keeps its one span */
+function worded(node) {
+  const out = [];
+  const split = (parent) => [...parent.childNodes].forEach((child) => {
+    if (child.nodeType !== 3) return split(child);
+    const bits = document.createDocumentFragment();
+    child.textContent.split(/(\s+)/).forEach((bit) => {
+      if (!bit.trim()) return bits.appendChild(document.createTextNode(bit));
+      const word = document.createElement("span");
+      word.textContent = bit; bits.appendChild(word); out.push(word);
+    });
+    parent.replaceChild(bits, child);
+  });
+  split(node);
+  return out;
+}
+/* a source's name is never drawn smaller than 38 px (capitals 22 px high): it wraps onto more lines instead */
+const CREDIT = 38;
+function credit(node, width, lines = 3) {
+  Object.assign(node.style, { whiteSpace: "normal", width: width + "px", height: Math.ceil(lines * 40 * 1.25) + 2 + "px" });
+  let size = fit(node, 40, CREDIT);
+  node.style.height = "auto";
+  const high = node.offsetHeight;
+  node.style.fontSize = CREDIT + "px";                     // the smaller size only when it saves a line
+  if (node.offsetHeight < high) size = CREDIT; else node.style.fontSize = size + "px";
+  return size;
+}
 function inLine(parent, text) {
   const span = document.createElement("span");
   span.textContent = text; span.style.whiteSpace = "nowrap"; parent.appendChild(span);
@@ -61,22 +88,22 @@ function fitLine(node, max, min, width) {
   return size;
 }
 
-/* ---------- the town: a made-up white town, one route, one pin. Seeded, so every render is the same ---------- */
+/* ---------- the town: a made-up town in the teal of the card scenes, one yellow route, one red pin. Seeded, so every render is the same ---------- */
 function town(canvas) {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-  renderer.setSize(1080, 1920, false); renderer.setClearColor(0xE9E1CC);
-  const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xE9E1CC, 70, 150);
+  renderer.setSize(1080, 1920, false); renderer.setClearColor(0x1F5F5B);
+  const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x1F5F5B, 70, 150);
   const cam = new THREE.PerspectiveCamera(38, 1080 / 1920, 0.1, 400);
   scene.add(new THREE.AmbientLight(0xffffff, 1.25));
   const sun = new THREE.DirectionalLight(0xfff1d6, 1.9); sun.position.set(-30, 60, 20); scene.add(sun);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0xD9CFB6 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0x174845 }));
   ground.rotation.x = -Math.PI / 2; scene.add(ground);
   const WP = [[-8, 20], [-8, 4], [4, 4], [4, -16], [16, -16], [16, -36]];
   const onRoute = (x, z) => WP.some((p, i) => i && Math.abs(x - (p[0] + WP[i - 1][0]) / 2) < Math.abs(p[0] - WP[i - 1][0]) / 2 + 3
     && Math.abs(z - (p[1] + WP[i - 1][1]) / 2) < Math.abs(p[1] - WP[i - 1][1]) / 2 + 3);
   const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
-  const white = mat(0xFFFDF6), cream = mat(0xF1E8D2), green = mat(0x9DB78E);
+  const white = mat(0x3F8A84), cream = mat(0x2F736E), green = mat(0x123B39);
   for (let gx = -44; gx <= 44; gx += 12) for (let gz = -84; gz <= 36; gz += 12) {
     const park = rnd() < 0.12;
     for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
@@ -94,14 +121,15 @@ function town(canvas) {
     for (let k = 1; k <= 24; k++) pts.push(new THREE.Vector3(a[0] + (p[0] - a[0]) * k / 24, 0.25, a[1] + (p[1] - a[1]) * k / 24));
   });
   const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.05);
-  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 400, 0.75, 8, false), new THREE.MeshBasicMaterial({ color: 0x1F5F5B }));
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 400, 0.75, 8, false), new THREE.MeshBasicMaterial({ color: 0xF2C230, fog: false }));
   tube.scale.y = 0.35; scene.add(tube);
-  const dot = new THREE.Mesh(new THREE.SphereGeometry(1.25, 20, 14), new THREE.MeshBasicMaterial({ color: 0x1F5F5B })); scene.add(dot);
-  const pin = new THREE.Group(); const red = mat(0xD9232F);
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(1.25, 20, 14), new THREE.MeshBasicMaterial({ color: 0xF2C230, fog: false })); scene.add(dot);
+  const pin = new THREE.Group(); const red = new THREE.MeshLambertMaterial({ color: 0xD9232F, fog: false });
   const head = new THREE.Mesh(new THREE.SphereGeometry(2.1, 24, 16), red); head.position.y = 6.2; pin.add(head);
   const cone = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4.6, 20), red); cone.rotation.x = Math.PI; cone.position.y = 2.5; pin.add(cone);
   pin.position.set(16, 0, -36); scene.add(pin);
-  const state = { p: 0.02, pin: 0, pull: 0.55 };          // route drawn 0..1, pin drop 0..1, camera pull-back 0..1
+  const state = { p: 0.02, pin: 0, pull: 0.55, lift: 0 };  // route drawn 0..1, pin drop 0..1, camera pull-back 0..1,
+                                                           // and how far the view is lifted, to seat the route higher
   const draw = () => {
     const p = Math.min(1, Math.max(0.001, state.p));
     tube.geometry.setDrawRange(0, Math.floor(400 * p) * 8 * 6);
@@ -109,7 +137,7 @@ function town(canvas) {
     pin.visible = state.pin > 0; pin.position.y = (1 - state.pin) * 26; pin.scale.setScalar(0.6 + 0.4 * state.pin);
     const look = at.clone().lerp(new THREE.Vector3(8, 0, -22), state.pull);
     cam.position.set(look.x - 9 + 6 * state.pull, 60 + 50 * state.pull, look.z + 27 + 22 * state.pull);
-    cam.lookAt(look.x, 0, look.z - 6);
+    cam.lookAt(look.x, 0, look.z - 6 + state.lift);
     renderer.render(scene, cam);
   };
   return { state, draw };
@@ -121,7 +149,8 @@ const scenes = SPEC.scenes.map((s, i) => {
   const bg = BG[s.kind];
   const root = box(stage, "sc bg-" + bg);
   root.id = "sc" + i;
-  return { ...s, i, bg, root, inner: box(root, "in") };
+  const drift = box(root, "dr");
+  return { ...s, i, bg, root, drift, inner: box(drift, "in") };
 });
 const usesTown = scenes.some((s) => s.bg === "town");
 let city = null;
@@ -153,12 +182,12 @@ const build = {
   hook(s) {
     const chip = box(s.inner, "chip", { left: 90, top: 300, width: 900, height: 330 });
     const big = box(chip, "abs anton", { left: 0, top: 34, whiteSpace: "nowrap", lineHeight: "220px" }, s.big);
-    fitLine(big, 210, 90, 840); big.style.left = (900 - big.offsetWidth) / 2 + "px";
-    if (s.small) fitLine(inLine(box(chip, "abs cour", { left: 0, width: 900, top: 262, textAlign: "center", color: "#5E4A33" }), s.small), 34, 22, 840);
+    fitLine(big, 210, 90, 840); big.style.left = (890 - big.offsetWidth) / 2 + "px";
+    if (s.small) fitLine(inLine(box(chip, "abs cour", { left: 0, width: 890, top: 256, textAlign: "center", color: "#5E4A33" }), s.small), 38, 32, 850);
     tl.fromTo(chip, { autoAlpha: 1, scale: 1.12 }, { autoAlpha: 1, scale: 1, duration: 0.3, ease: "back.out(2)" }, s.t0);
     const turn = or(s.prop_t, s.t0 + (s.t1 - s.t0) * 0.5);
     if (s.prop) {
-      const card = box(s.inner, "chip", { left: 210, top: 700, width: 660, height: 390, border: "5px solid #1E1A16", boxSizing: "border-box" });
+      const card = box(s.inner, "chip", { left: 210, top: 700, width: 660, height: 390 });
       box(card, "abs", { left: 44, top: 120, width: 170, height: 200, background: "#D8CBAA", borderRadius: 10 });
       fitLine(box(card, "abs anton", { left: 44, top: 34, whiteSpace: "nowrap" }, s.prop.title), 64, 40, 560);
       box(card, "abs", { left: 250, top: 140, width: 340, height: 22, background: "#D8CBAA" });
@@ -168,34 +197,37 @@ const build = {
       tl.to(chip, { y: -110, scale: 0.74, duration: 0.3, ease: "power2.inOut" }, turn - 0.12);
       land(card, turn, { y: 240, rotation: 6 });
     }
-    tl.fromTo(city.state, { p: 0.02, pin: 0, pull: 0.55 }, { p: 0.7, duration: s.t1 - s.t0, ease: "power1.inOut" }, s.t0);
+    /* the view is lifted, so the route runs through the middle of the frame and ends above the caption band */
+    tl.fromTo(city.state, { p: 0.02, pin: 0, pull: 0.55, lift: 22 }, { p: 0.7, duration: s.t1 - s.t0, ease: "power1.inOut" }, s.t0);
     tl.to(city.state, { pull: 0.15, duration: turn - s.t0, ease: "power2.out" }, s.t0);
     tl.to(city.state, { pull: 0.5, duration: s.t1 - turn, ease: "power1.inOut" }, turn);
   },
 
   /* two or three documents, each pinned with its full label */
   doc_list(s) {
-    const t = or(s.docs_t, s.t0 + 0.4);
-    s.docs.forEach((label, n) => {
-      const card = box(s.inner, "card", { left: 90, top: 470 + n * 230, width: 900, height: 170 });
+    const t = or(s.docs_t, s.t0 + 0.4), n = s.docs.length, high = 250, gap = 46, top = 850 - (n * high + (n - 1) * gap) / 2;
+    s.docs.forEach((label, k) => {
+      const card = box(s.inner, "card", { left: 90, top: top + k * (high + gap), width: 900, height: high });
       box(card, "pin", { left: 433, top: -14 });
-      const text = box(card, "abs cour", { top: 64, whiteSpace: "nowrap", color: "#1E1A16" }, label);
-      fitLine(text, 31, 22, 850); text.style.left = (900 - text.offsetWidth) / 2 + "px";
-      hidden(card); land(card, t + n * 0.22, n % 2 ? { rotation: 4 } : {});
+      const text = box(card, "abs cour", { left: 40, top: 0, textAlign: "center", color: "#1E1A16" }, label);
+      credit(text, 820); text.style.top = (high - text.offsetHeight) / 2 + 6 + "px";
+      hidden(card); land(card, or((s.each_t || [])[k], t + k * 0.22), k % 2 ? { rotation: 4 } : {});
     });
   },
 
   /* a source's own words on a sheet, with part of them marked as they are said */
   quote(s) {
     const label = box(s.inner, "label", { left: 59, top: 300 }, s.label);
-    fitLine(label, 37, 24, 962);
-    const to = s.to ? box(s.inner, "label", { left: 59, top: 398 }, s.to) : null;
-    if (to) fitLine(to, 29, 20, 962);
-    const sheet = box(s.inner, "abs", { left: 92, top: 520, width: 896, height: 800, background: "#FFFDF6", boxShadow: "0 18px 34px rgba(30,18,8,.42)", transformOrigin: "50% 0" });
-    const fold = box(sheet, "abs", { left: 0, top: 398, width: 896, height: 4, background: "#E4DAC2" });
-    const words = box(sheet, "abs cour", { left: 64, top: 74, width: 768, height: 650, lineHeight: 1.3, color: "#1E1A16" });
+    let under = 300 + label.offsetHeight;
+    const to = s.to ? box(s.inner, "label", { left: 59, top: under + 12 }, s.to) : null;
+    if (to) under += 12 + to.offsetHeight;
+    /* the sheet starts under the labels, however many lines they took, and ends just above the captions */
+    const top = Math.max(430, under + 26), tall = 1392 - top;
+    const sheet = box(s.inner, "abs", { left: 92, top, width: 896, height: tall, background: "#FFFDF6", boxShadow: "0 18px 34px rgba(30,18,8,.42)", transformOrigin: "50% 0" });
+    const fold = box(sheet, "abs", { left: 0, top: tall / 2 - 2, width: 896, height: 4, background: "#E4DAC2" });
+    const words = box(sheet, "abs cour", { left: 64, top: 70, width: 768, height: tall - 140, lineHeight: 1.3, color: "#1E1A16" });
     const mark = marked(words, "“" + s.quote + "”", s.mark);
-    fit(words, 63, 38);
+    fit(words, 76, 38);
     /* the times a plan leaves out are filled in, and none may come before the one it depends on */
     const tLabel = or(s.label_t, s.t0 + 0.1), tSheet = Math.max(tLabel, or(s.sheet_t, tLabel + 0.7));
     const tOpen = Math.max(tSheet + 0.3, or(s.open_t, tSheet + 0.6)), tMark = Math.max(tOpen + 0.3, or(s.mark_t, tOpen + 0.5));
@@ -207,60 +239,70 @@ const build = {
     tl.to(sheet, { scaleY: 1, duration: 0.3, ease: "power3.out" }, tOpen);
     tl.to(fold, { autoAlpha: 0, duration: 0.2 }, tOpen + 0.1);
     tl.to(words, { autoAlpha: 1, duration: 0.16 }, tOpen + 0.3);
-    if (mark) tl.to(mark, { backgroundSize: "100% 100%", duration: tEnd - tMark, ease: "none" }, tMark);
+    if (mark) tl.to(mark, { "--w": "100%", duration: tEnd - tMark, ease: "none" }, tMark);
     tl.to(sheet, { scale: 1.035, duration: 0.16, ease: "power2.out", yoyo: true, repeat: 1 }, tEnd + 0.05);
   },
 
-  /* one or two source cards. The first is shown large, then steps aside when the second arrives */
+  /* one or two source cards, each as wide as the frame. The first stands alone in the middle, then moves up when
+     the second lands under it. A card's words arrive with it: the label at once, the rule a few words at a time */
   cards(s) {
+    const two = s.cards.length > 1, W = 940, H = two ? 520 : 820, TOP = two ? [310, 860] : [430];
     const made = s.cards.map((c, n) => {
-      const card = box(s.inner, "src", { left: n ? 555 : 60, top: 520, width: 465, height: 620, transformOrigin: "0 0" });
-      const lab = box(card, "abs lab", { left: 26, top: 28, width: 410, height: 112 }, c.label);
-      fit(lab, 29, 20);
-      box(card, "abs", { left: 26, top: 150, width: 408, height: 4, background: "#1E1A16" });
-      const two = c.rules.length > 1;
+      const card = box(s.inner, "src", { left: 70, top: TOP[n], width: W, height: H, transformOrigin: "50% 50%" });
+      const lab = box(card, "abs lab", { left: 30, top: 22 }, c.label);
+      credit(lab, W - 70);
+      const under = 22 + lab.offsetHeight + 14;
+      box(card, "abs", { left: 30, top: under, width: W - 70, height: 4, background: "#1E1A16" });
+      const pair = c.rules.length > 1, room = H - 34 - (under + 22), high = pair ? (room - 14) / 2 : room;
       const rules = c.rules.map((text, k) => {
-        const rule = box(card, "abs rule", { left: 26, top: two ? [186, 420][k] : 200, width: 410, height: two ? [220, 180][k] : 390 });
+        const rule = box(card, "abs rule", { left: 30, top: under + 22 + k * (high + 14), width: W - 70, height: high });
         const mark = marked(rule, text, k === 0 ? c.mark : null);
-        fit(rule, 48, 30);
+        fit(rule, pair ? 60 : two ? 84 : 120, 40);
         return { rule, mark };
       });
       return { card, rules, c };
     });
     const [a, b] = made;
     hidden(made.map((m) => m.card));
-    tl.set(a.card, { autoAlpha: 1, x: 133, y: -90, scale: 1.5 }, s.t0 + 0.01);
+    tl.set(a.card, { autoAlpha: 1, y: two ? 270 : 0, scale: 1.08 }, s.t0 + 0.01);
     if (b) {
       const t = b.c.in_t;
-      tl.to(a.card, { x: 0, y: 0, scale: 1, duration: 0.26, ease: "power3.inOut" }, t - 0.4);
+      tl.to(a.card, { y: 0, scale: 1, duration: 0.26, ease: "power3.inOut" }, t - 0.4);
       land(b.card, t, { y: -50, rotation: 2 });
     }
-    made.forEach(({ card, rules, c }, n) => {
+    made.forEach(({ rules, c }, n) => {
       const shown = n ? c.in_t : s.t0;
       const times = rules.map((_, k) => or((c.rules_t || [])[k], shown));
-      const first = Math.min(...times);
-      if (first > shown + 0.5) {                           // grey lines stand in until the first words are said
-        const lines = [215, 285, 355, 425, 495].map((top, k) => box(card, "line", { left: 26, top, width: [400, 360, 400, 300, 380][k] }));
-        tl.set(lines, { scaleX: 0 }, 0);
-        tl.to(lines, { scaleX: 1, duration: 0.5, ease: "power2.out" }, shown + 0.3);
-        tl.to(lines, { autoAlpha: 0, duration: 0.2 }, first - 0.25);
-      }
+      times[0] = Math.min(times[0], shown + 0.25);          // real words within a quarter second: never a blank card
+      const steps = (c.build_t || []).filter((t) => typeof t === "number");
+      const words = steps.length ? worded(rules[0].rule) : [];
+      let last = times[0];
+      if (words.length) {
+        hidden(words);
+        words.forEach((word, i) => {
+          const t = steps[Math.floor(i * steps.length / words.length)];
+          last = i ? Math.max(shown + 0.05, t) : Math.max(shown + 0.05, Math.min(t, shown + 0.25));
+          tl.to(word, { autoAlpha: 1, duration: 0.14 }, last);
+        });
+      } else if (times[0] > shown + 0.05) { hidden(rules[0].rule); rise(rules[0].rule, times[0]); }
       rules.forEach(({ rule, mark }, k) => {
-        if (times[k] > shown + 0.05) { hidden(rule); rise(rule, times[k]); }
-        if (mark) tl.to(mark, { backgroundSize: "100% 100%", duration: 0.5, ease: "power1.inOut" }, or(c.mark_t, times[k] + 0.4));
+        if (k && times[k] > shown + 0.05) { hidden(rule); rise(rule, times[k]); }
+        if (!mark) return;
+        const t = Math.max(or(c.mark_t, times[k] + 0.4), last + 0.15);
+        tl.to(mark, { "--w": "100%", duration: Math.max(0.4, or(c.mark_end_t, t + 0.5) - t), ease: "power1.inOut" }, t);
       });
     });
   },
 
-  /* the question to ask, word by word in a speech bubble */
+  /* the question to ask, word by word on a card with a speech tail: the same sheet, ink line and type as the cards */
   question(s) {
     const lead = s.lead ? box(s.inner, "abs anton", { left: 0, width: 1080, top: 300, textAlign: "center", fontSize: 120, color: "#F2C230" }, s.lead) : null;
-    const bub = box(s.inner, "abs", { left: 90, top: 470, width: 900, height: 620, background: "#F5EFDF", borderRadius: 70, transformOrigin: "50% 100%" });
-    box(bub, "abs", { left: 400, top: 600, width: 0, height: 0, borderLeft: "50px solid transparent", borderRight: "50px solid transparent", borderTop: "84px solid #F5EFDF" });
-    const words = box(bub, "abs anton", { left: 0, top: 0, width: 900, height: 620, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.08, color: "#1E1A16" });
+    const bub = box(s.inner, "chip", { left: 90, top: 480, width: 900, height: 800, borderRadius: 36, transformOrigin: "50% 100%" });
+    box(bub, "abs", { left: 396, top: 752, width: 70, height: 70, background: "#FFFDF6", borderRight: "5px solid #1E1A16", borderBottom: "5px solid #1E1A16", transform: "rotate(45deg)" });
+    const words = box(bub, "abs anton", { left: 0, top: 0, width: 890, height: 790, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.12, color: "#1E1A16" });
     const lines = s.lines.map((text) => box(words, "", { whiteSpace: "nowrap" }, text));
-    let size = 150;
-    lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 70, 800)); });
+    let size = 200;
+    lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 70, 790)); });
     lines.forEach((line) => { line.style.fontSize = size + "px"; });
     const tBub = or(s.bubble_t, s.t0 + 0.6);
     hidden([bub, ...lines].concat(lead ? [lead] : []));
@@ -273,7 +315,10 @@ const build = {
   /* the country as a paper cut-out, with one to three places marked as they are named. The plan only names the
      places: every shape, pin and position is in SPEC.map, which code makes from the geo file */
   map(s) {
-    const G = SPEC.map, H = 900, k = H / G.h, W = Math.round(G.w * k), L = 40, T = 410;
+    const label = s.label ? box(s.inner, "label", { left: 59, top: 0 }, s.label) : null;
+    const base = label ? 1424 - label.offsetHeight : 1424;
+    if (label) label.style.top = base + "px";
+    const G = SPEC.map, H = Math.min(940, base - 24 - 410), k = H / G.h, W = Math.round(G.w * k), L = 40, T = 410;
     const head = box(s.inner, "abs anton", { left: 60, top: 286, whiteSpace: "nowrap", color: "#F5EFDF" }, s.heading);
     fitLine(head, 92, 44, 960);
     const art = draw(s.inner, "svg", { viewBox: `0 0 ${G.w} ${G.h}`, width: W, height: H });
@@ -301,16 +346,14 @@ const build = {
       const pin = box(s.inner, "abs", g.pin
         ? { left: x - 19, top: y - 19, width: 38, height: 38, borderRadius: "50%", background: "#D9232F", border: "6px solid #1E1A16", boxSizing: "border-box" }
         : { left: x - 9, top: y - 9, width: 18, height: 18, borderRadius: "50%", background: "#1E1A16" });
-      return { p, x, y, fill, chip, pin, tall, want: y - tall / 2, t: or(p.in_t, s.t0 + 0.9 + n * 0.6) };
+      return { p, x, y, fill, chip, pin, tall, want: y - tall / 2, t: or(p.in_t, Math.min(s.t1 - 0.5, s.t0 + 0.7 + n * (s.t1 - s.t0 - 0.7) / s.places.length)) };
     });
     /* the name chips stand in a column beside the map, each as near its place as the others allow */
     const column = made.slice().sort((a, b) => a.want - b.want);
     let floor = 420;
     column.forEach((m) => { m.top = Math.max(m.want, floor); floor = m.top + m.tall + 18; });
-    let roof = 1310;
+    let roof = base - 28;
     column.slice().reverse().forEach((m) => { m.top = Math.min(m.top, roof - m.tall); roof = m.top - 18; });
-    const label = s.label ? box(s.inner, "label", { left: 59, top: 1338 }, s.label) : null;
-    if (label) fitLine(label, 30, 20, 962);
     hidden([head, art].concat(label ? [label] : []));
     rise(head, s.t0 + 0.05, { y: 40 });
     tl.fromTo(art, { autoAlpha: 0, scale: 1.07, y: 30 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.5, ease: "power3.out" }, s.t0 + 0.1);
@@ -336,7 +379,9 @@ const build = {
     fitLine(title, 92, 44, 960);
     const unit = s.unit ? box(s.inner, "abs cour", { left: 62, top: 394, whiteSpace: "nowrap", color: "#5E4A33" }, s.unit) : null;
     if (unit) fitLine(unit, 36, 24, 956);
-    const card = box(s.inner, "src", { left: 60, top: 460, width: 960, height: 820 });
+    const label = box(s.inner, "label", { left: 59, top: 0, background: "#1E1A16", color: "#F5EFDF" }, s.label);
+    label.style.top = 1424 - label.offsetHeight + "px";
+    const card = box(s.inner, "src", { left: 60, top: 460, width: 960, height: 1424 - label.offsetHeight - 32 - 460 });
     const n = s.points.length, X0 = 150, X1 = 800, Y0 = 170, Y1 = 650;
     const values = s.points.map((p) => parseFloat(p.value.replace(/[^0-9.-]/g, "")));
     if (values.some((v) => !Number.isFinite(v))) throw new Error("a graph value is not a number");
@@ -369,8 +414,6 @@ const build = {
       value.style.top = (under ? a.y + 26 : a.y - 26 - high) + "px";
       return { dot, value, t: or(p.in_t, Math.min(s.t1 - 0.5, s.t0 + 0.6 + i * (s.t1 - s.t0 - 1.4) / n)) };
     });
-    const label = box(s.inner, "label", { left: 59, top: 1312, background: "#1E1A16", color: "#F5EFDF" }, s.label);
-    fitLine(label, 30, 20, 962);
     hidden([title, card, label, path, ...made.flatMap((m) => [m.dot, m.value])].concat(unit ? [unit] : []));
     tl.set(path, { autoAlpha: 1 }, made[0].t);
     rise(title, s.t0 + 0.05, { y: 40 });
@@ -387,44 +430,52 @@ const build = {
     });
   },
 
-  /* every source on one card, held long enough to read, with the follow line */
+  /* the recap: a heading, then one row for each source, each landing as the narrator reaches it, then the follow
+     line. A plan that gives no times has its rows spread over the scene */
   sources(s) {
-    const n = s.items.length;
-    const card = box(s.inner, "abs", { left: 50, top: 270 + (3 - n) * 152, width: 980, height: 238 + n * 304, background: "#F5EFDF", transformOrigin: "50% 50%" });
-    box(card, "abs", { left: 28, top: 28, width: 924, height: 190, background: "#1E1A16" });
-    const head = box(card, "abs anton", { top: 28, height: 190, lineHeight: "196px", whiteSpace: "nowrap", color: "#F5EFDF" });
-    marked(head, s.head, s.mark);
-    head.querySelectorAll(".mark").forEach((m) => { m.className = ""; m.style.color = "#F2C230"; });
-    fitLine(head, 66, 36, 880); head.style.left = (980 - head.offsetWidth) / 2 + "px";
-    s.items.forEach((item, k) => {
-      const row = box(card, "src", { left: 28, top: 246 + k * 304, width: 924, height: 276 });
-      fit(box(row, "abs rule", { left: 24, top: 22, width: 866, height: 170, lineHeight: 1.1 }, item.rule), 60, 34);
-      fitLine(box(row, "abs lab", { left: 24, top: 206, whiteSpace: "nowrap" }, item.label), 34, 22, 866);
+    const n = s.items.length, HIGH = 296, GAP = 22, top = 296 + (3 - n) * (HIGH + GAP) / 2;
+    const bar = box(s.inner, "abs", { left: 50, top, width: 980, height: 150, background: "#1E1A16", boxShadow: "0 14px 34px rgba(20,14,8,.35)" });
+    const head = box(bar, "abs anton", { top: 0, height: 150, lineHeight: "156px", whiteSpace: "nowrap", color: "#F5EFDF" });
+    const mark = marked(head, s.head, s.mark);
+    if (mark) mark.className = "";                           // on the dark bar the marked words turn yellow instead
+    fitLine(head, 72, 36, 920); head.style.left = (980 - head.offsetWidth) / 2 + "px";
+    const rows = s.items.map((item, k) => {
+      const row = box(s.inner, "src", { left: 50, top: top + 150 + GAP + k * (HIGH + GAP), width: 980, height: HIGH });
+      const lab = box(row, "abs lab", { left: 28 }, item.label);
+      credit(lab, 914);
+      lab.style.top = HIGH - 10 - 16 - lab.offsetHeight + "px";
+      fit(box(row, "abs rule", { left: 28, top: 18, width: 914, height: HIGH - 10 - 16 - lab.offsetHeight - 18 - 10, lineHeight: 1.12 }, item.rule), 64, 40);
+      return row;
     });
-    hidden(card);
-    tl.fromTo(card, { autoAlpha: 0, scale: 0.86, y: 60 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.3, ease: "power3.out" }, s.t0 + 0.2);
+    const spread = (s.t1 - s.t0 - 1.2) / (n + 1);
+    hidden([bar, ...rows]);
+    tl.fromTo(bar, { autoAlpha: 0, scale: 0.86, y: -40 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.3, ease: "power3.out" }, s.t0 + 0.15);
+    rows.forEach((row, k) => land(row, or(s.items[k].in_t, s.t0 + 0.4 + k * spread), k % 2 ? { rotation: 3 } : {}));
+    if (mark) tl.to(mark, { color: "#F2C230", duration: 0.3 }, or(s.mark_t, s.t0 + 0.5));
     if (typeof s.follow_t === "number") {
       tl.fromTo(fol, { autoAlpha: 0, x: -40 }, { autoAlpha: 1, x: 0, duration: 0.24, ease: "power3.out" }, s.follow_t);
-      tl.to(fol, { autoAlpha: 0, duration: 0.2 }, s.t1 - 0.2);
+      /* under the ending the follow line stays to the last frame: it has only just been read */
+      if ((SPEC.scenes[s.i + 1] || {}).kind !== "end") tl.to(fol, { autoAlpha: 0, duration: 0.2 }, s.t1 - 0.2);
     }
   },
 
   /* the ending: the route finishes, the pin drops, and the last words stay to the final frame */
   end(s) {
-    const bub = box(s.inner, "chip", { left: 110, top: 230, width: 860, height: 420, borderRadius: 60 });
-    const words = box(bub, "abs anton", { left: 0, top: 0, width: 860, height: 392, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.12 });
+    const bub = box(s.inner, "chip", { left: 110, top: 262, width: 860, height: 420, borderRadius: 36 });
+    const words = box(bub, "abs anton", { left: 0, top: 0, width: 850, height: 410, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.12 });
     const lines = s.bubble.split("\n").map((text) => box(words, "", { whiteSpace: "nowrap" }, text));
     let size = 120;
     lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 60, 780)); });
     lines.forEach((line) => { line.style.fontSize = size + "px"; });
-    box(bub, "abs", { left: 380, top: 392, width: 0, height: 0, borderLeft: "44px solid transparent", borderRight: "44px solid transparent", borderTop: "70px solid #F5EFDF" });
+    box(bub, "abs", { left: 390, top: 378, width: 60, height: 60, background: "#FFFDF6", borderRight: "5px solid #1E1A16", borderBottom: "5px solid #1E1A16", transform: "rotate(45deg)" });
     hidden(bub);
-    tl.set(city.state, { p: 0.86, pull: 0.5, pin: 0 }, s.t0 - 0.17);
+    tl.set(city.state, { p: 0.86, pull: 0.5, pin: 0, lift: 0 }, s.t0 - 0.17);
     tl.to(city.state, { p: 1, pull: 0.72, duration: 0.6, ease: "power2.out" }, s.t0);
+    tl.to(city.state, { pull: 0.8, duration: Math.max(0.1, s.t1 - s.t0 - 0.6), ease: "none" }, s.t0 + 0.6);
     tl.to(city.state, { pin: 1, duration: 0.4, ease: "bounce.out" }, s.t0 + 0.13);
     tl.fromTo(bub, { autoAlpha: 0, scale: 0.5, y: 80 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.3, ease: "back.out(1.7)" }, s.t0 + 0.23);
     if (s.bar) {
-      const bar = box(s.inner, "abs anton", { left: 70, top: 1150, width: 940, height: 200, background: "#F2C230", color: "#1E1A16", textAlign: "center", lineHeight: "206px", borderRadius: 10, whiteSpace: "nowrap" });
+      const bar = box(s.inner, "abs anton", { left: 70, top: 1130, width: 940, height: 200, background: "#F2C230", color: "#1E1A16", border: "5px solid #1E1A16", boxSizing: "border-box", textAlign: "center", lineHeight: "196px", borderRadius: 10, whiteSpace: "nowrap" });
       fitLine(inLine(bar, s.bar), 150, 70, 880);
       hidden(bar);
       tl.fromTo(bar, { autoAlpha: 0, scaleX: 0.2 }, { autoAlpha: 1, scaleX: 1, duration: 0.26, ease: "back.out(1.5)" }, s.t0 + 0.43);
@@ -439,6 +490,13 @@ await document.fonts.ready; await logo.decode();
 capText.forEach((text) => fitLine(text, 56, 38, 1000));
 scenes.forEach((s) => build[s.kind](s));
 if (misfits.length) throw new Error("text does not fit its box: " + misfits.join(" | "));
+
+/* every scene drifts and grows a little for as long as it is on screen, so no stretch of the film is a still frame.
+   The timeline drives it like everything else, so a frame captured at any time is the same on every render */
+scenes.forEach((s, n) => {
+  const from = Math.max(0, s.t0 - 0.25), long = s.t1 - from, far = Math.min(18, 2.2 * long) * (n % 2 ? 1 : -1);
+  tl.fromTo(s.drift, { y: -far, scale: 1 }, { y: far, scale: 1 + Math.min(0.03, 0.004 * long), duration: long, ease: "none" }, from);
+});
 
 /* scene changes: a colour panel crosses when the background changes; on the same background the old content lifts out */
 /* the first scene is visible in the page itself, so the first frame never depends on a timeline step at time 0 */

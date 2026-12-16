@@ -16,6 +16,8 @@ SHORTEST = {"hook": 1.5, "doc_list": 1.5, "quote": 3.0, "cards": 2.5, "question"
             "sources": 3.0, "end": 1.5}
 SHORT = 1.2                                   # seconds, for a template with no figure of its own above
 LEAD = 0.4                                    # a timed thing needs this long before its scene ends, to be seen
+HOLD = 3.0                                    # seconds a scene may stand with nothing new landing on it
+MOVING = ("hook", "end")                      # the town moves by itself for as long as these are on screen
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 HANDLE = re.compile(r"@[A-Za-z0-9._]{1,30}")
 LAST = ("end", "sources")                     # the film may only stop on a frame that still has words on it
@@ -176,6 +178,9 @@ def _sources(p, w, s):
     for n, item in enumerate(items):
         _text(p, f"{w}.items[{n}].rule", item.get("rule"), 90)
         _text(p, f"{w}.items[{n}].label", item.get("label"), 60)
+    landed = [i["in_t"] for i in items if number(i.get("in_t"))]
+    if landed != sorted(landed):
+        p.append(f"{w}.items must land in the order they are listed")
     if "follow_t" in s and number(s.get("t1")) and (not number(s["follow_t"]) or s["follow_t"] > s["t1"] - 0.5):
         p.append(f"{w}.follow_t must be at least 0.5 s before the scene ends")
 
@@ -205,6 +210,45 @@ def _times(found: list, where: str, value) -> None:
     elif isinstance(value, list):
         for n, inner in enumerate(value):
             _times(found, f"{where}[{n}]", inner)
+
+
+def _sweeps(found: list, value) -> None:
+    """Every (mark_t, mark_end_t) pair: a highlight that is still being drawn between its two times."""
+    if isinstance(value, dict):
+        if number(value.get("mark_t")) and number(value.get("mark_end_t")):
+            found.append((value["mark_t"], value["mark_end_t"]))
+        for inner in value.values():
+            _sweeps(found, inner)
+    elif isinstance(value, list):
+        for inner in value:
+            _sweeps(found, inner)
+
+
+def _hold(s: dict) -> tuple[float, float]:
+    """(seconds, from when) of the longest stretch of one scene in which the plan lands nothing new. The scene's own
+    start and end count as changes, and so does a highlight for as long as it is being drawn. The slow drift every
+    scene has does not: it keeps the frame alive, but it gives the viewer nothing new to look at. Places, points
+    and rows that a plan leaves untimed are spread over the scene by the page itself, so such a scene has no hold
+    to report."""
+    if any("in_t" not in x for k in ("places", "points", "items") for x in s.get(k) or [] if isinstance(x, dict)):
+        return 0.0, s["t0"]
+    found: list = []
+    _times(found, "", s)
+    t0, t1 = s["t0"], s["t1"]
+    points = sorted({t0, t1, *(t for _, t in found if number(t) and t0 <= t <= t1)})
+    sweeps: list = []
+    _sweeps(sweeps, s)
+    gaps = [(b - a, a) for a, b in zip(points, points[1:]) if not any(x <= a and b <= y for x, y in sweeps)]
+    return max(gaps, default=(0.0, t0))
+
+
+def hold(sp: dict) -> float:
+    """The longest time, in seconds, that any scene of a plan stands with nothing scheduled to change on it. Scenes
+    over the moving town are left out. A plan whose times cannot be read gives 0: check() names those faults."""
+    try:
+        return round(max((_hold(s)[0] for s in sp["scenes"] if s.get("kind") not in MOVING), default=0.0), 3)
+    except (AttributeError, KeyError, TypeError):
+        return 0.0
 
 
 def check(sp: dict) -> list[str]:
@@ -239,6 +283,10 @@ def check(sp: dict) -> list[str]:
             if not number(t) or not t0 <= t <= t1 - LEAD:
                 problems.append(f"{name} is {t!r}: it must be inside its scene ({t0} to {t1}) and at least "
                                 f"{LEAD} s before its end")
+        still, since = _hold(s) if kind not in MOVING else (0.0, t0)
+        if still > HOLD + 0.001:
+            problems.append(f"{where} ({kind}) stands for {still:.1f} s from {since:.1f} s with nothing new landing "
+                            f"on it, and at most {HOLD} s may pass. Give it less of the script, or more to show")
     if abs(before - duration) > 0.011:
         problems.append(f"the last scene ends at {before}, but the film is {duration} s long")
     if scenes[0].get("kind") != "hook":

@@ -93,7 +93,12 @@ toward every character limit.
   that is intended.
 - `sources`: the recap, best under the closing follow line. `head` at most 44, `mark` optional and an exact part of
   it. `items` holds 1 to 3 entries, each a `source` id and its `rule` in at most 90 characters, copied from that
-  source's dossier entries exactly as a card rule is.
+  source's dossier entries exactly as a card rule is. The rows land one at a time while the narrator talks, in the
+  order you list them, so list them in the order the script reaches them. Each item may have its own `cue`.
+
+Nothing may stand still: code refuses a part that would be on screen for more than 3 seconds with nothing new
+landing on it. Give a long stretch of script two cards, a `cue` on each rule, item, place or point, or split it
+into two parts.
 
 Copied words (quotes and rules) follow three more rules, checked by code. Each run comes from inside ONE sentence of
 the entry: never join words across a full stop. A run may not come after a denying word in its sentence (`not`, `no`,

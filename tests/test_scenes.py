@@ -185,6 +185,44 @@ def test_a_sources_card_must_stay_long_enough_to_read():
     assert any("needs 3.0 s" in problem for problem in broken(shorten))
 
 
+def test_a_scene_may_not_stand_with_nothing_landing_on_it():
+    assert spec.hold(plan()) <= spec.HOLD and spec.hold(charted()) <= spec.HOLD
+
+    def stretch(p):                                            # the recap now stands 6 s after its follow line
+        p["scenes"][5]["items"][0]["in_t"] = 24.5
+        p["scenes"][5].update(t1=31.0)
+        p["scenes"][6].update(t0=31.0, t1=33.0)
+        p["duration"] = 33.0
+    said = broken(stretch)
+    assert len(said) == 1 and "scene 6 (sources) stands for 6.0 s from 25.0 s" in said[0]
+    long = plan()
+    stretch(long)
+    assert spec.hold(long) == 6.0
+    long["scenes"][5]["items"][0]["in_t"] = 28.0               # a row that lands in the middle halves the wait
+    assert spec.hold(long) == 3.0 and spec.check(long) == []
+    long["scenes"][5]["items"][0]["in_t"] = 24.5
+    long["scenes"][5].update(mark_t=25.5, mark_end_t=28.5)     # a highlight still being drawn is not a hold
+    assert spec._hold(long["scenes"][5])[0] == 2.5 and spec.check(long) == []
+
+
+def test_the_town_and_untimed_rows_are_not_judged_as_holds():
+    sp = plan()
+    sp["scenes"][0].pop("prop_t")                              # four seconds of hook: the town moves all the while
+    assert spec.check(sp) == [] and spec.hold(sp) <= spec.HOLD
+    sp = charted()
+    for point in sp["scenes"][6]["points"]:                    # the page spreads what a plan leaves untimed
+        del point["in_t"]
+    assert spec.check(sp) == []
+    assert spec.hold({"scenes": "x"}) == 0.0 and spec.hold({}) == 0.0
+
+
+def test_recap_rows_land_in_the_order_listed():
+    def swap(p):
+        p["scenes"][5]["items"] = [{"rule": "A RULE", "label": "Memo No. 1", "in_t": 26.0},
+                                   {"rule": "B RULE", "label": "Memo No. 2", "in_t": 25.5}]
+    assert any("must land in the order they are listed" in problem for problem in broken(swap))
+
+
 def test_a_plan_with_no_scenes_or_length_is_refused_outright():
     assert spec.check({"id": "t", "duration": 0, "scenes": []}) == ["the plan has no length"]
     assert spec.check({"id": "t", "duration": float("inf"), "scenes": []}) == ["the plan has no length"]
@@ -206,6 +244,44 @@ def test_the_page_reports_its_own_build_and_asks_for_each_font_by_name():
     assert 'dataset.scenes = "ok"' in script and "dataset.scenesError" in script
     assert "text does not fit its box" in script
     assert script.index("document.fonts.load") < script.index("scenes.forEach((s) => build[s.kind](s))")
+
+
+def test_no_scene_is_a_still_frame_and_no_card_waits_empty():
+    script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
+    css = (page.RUNTIME / "scenes.css").read_text(encoding="utf-8")
+    assert "tl.fromTo(s.drift," in script and ".dr{" in css    # every scene drifts, on the timeline
+    assert "animation:" not in css and "@keyframes" not in css  # nothing the renderer cannot seek
+    assert 'box(card, "line"' not in script and ".line{" not in css   # the grey bars that stood in for words are gone
+    assert "shown + 0.25" in script                            # a card's first words come with it
+    assert "text-stroke" not in css                            # captions sit on a plate, with no outline
+    assert "const CREDIT = 38;" in script                      # a source's name: capitals 22 px high at least
+
+
+def worst() -> dict:
+    """Every template with every text as long as the plan check allows, in words of ordinary length."""
+    def long(n: int) -> str:
+        text = ("MEMORANDUM CIRCULAR NUMBER TWENTY OF THE DEPARTMENT " * 9)[:n].rstrip()
+        return text + "X" * (n - len(text))
+    sp = charted()
+    sc = sp["scenes"]
+    sc[0].update(big=long(14), small=long(40), prop={"title": long(18)})
+    sc[1]["docs"] = [long(60)] * 3
+    sc[2].update(label=long(60), to=long(70), quote=long(220), mark=long(40))
+    sc[3]["cards"][0].update(label=long(70), rules=[long(110)], mark=long(30))
+    sc[3]["cards"][1].update(label=long(70), rules=[long(60), long(60)])
+    sc[4].update(lead=long(10), lines=[long(14)] * 3, lines_t=[21, 22, 23])
+    sc[5].update(heading=long(28), label=long(60))
+    for place in sc[5]["places"]:
+        place["note"] = long(44)
+    sc[6].update(title=long(30), unit=long(30), label=long(60))
+    sc[7].update(head=long(44), mark=long(18), items=[{"rule": long(90), "label": long(60)} for _ in range(3)])
+    sc[8].update(bubble=long(16) + "\n" + long(16), bar=long(18))
+    sp["captions"] = [{"text": "Section 3 ng 1987 Constitution, at", "on": 0.1, "off": 1.4}]
+    return sp
+
+
+def test_the_longest_texts_the_check_allows_are_still_a_plan():
+    assert spec.check(worst()) == []
 
 
 def test_the_3d_library_is_pinned_to_one_exact_version():
@@ -304,6 +380,8 @@ def test_the_real_page_builds_every_template_and_names_a_text_that_cannot_fit(tm
     """Runs scenes.js itself in the engine's browser: once with every template, once with a line too wide to fit."""
     page.build_project(charted(), tmp_path / "good")
     page.confirm(tmp_path / "good")
+    page.build_project(worst(), tmp_path / "worst")            # every text at its limit still fits its box
+    page.confirm(tmp_path / "worst")
     wide = plan()
     wide["captions"][0]["text"] = "W" * 34                     # passes the length check, but is too wide to fit
     page.build_project(wide, tmp_path / "wide")

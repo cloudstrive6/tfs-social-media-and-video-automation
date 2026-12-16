@@ -33,8 +33,10 @@ from ..models import Script, Shot, ShotList
 log = logging.getLogger(__name__)
 AGENT, CHECKER = "scene_designer", "scene_plan_checker"
 ATTEMPTS = 5                 # designer calls for one video, at most (and as many checker calls)
-TAIL = 1.8                   # seconds of film added after the last word, for the ending
-END = 1.9                    # length of the ending scene
+TAIL = 0.15                  # seconds of film added after the voice track, which itself ends 0.4 s after the last
+                             # word: the film stops well inside a second of the voice, not on two seconds of music
+END = 2.2                    # length of the ending scene. It comes in over the narrator's last words, so it is read
+                             # while they are said; it gives way when the part before it needs the time
 EARLY = 0.12                 # a scene changes this long before its first word
 Kind = Literal["hook", "doc_list", "quote", "cards", "question", "map", "graph", "sources"]
 
@@ -62,6 +64,7 @@ class Card(BaseModel):
 class Item(BaseModel):
     source: str
     rule: str
+    cue: str = ""                 # the narrator's words at which this row lands
 
 
 class Place(BaseModel):
@@ -605,8 +608,29 @@ def clamp(x: float, lo: float, hi: float) -> float:
     return round(max(lo, min(hi, x)), 3)
 
 
+def in_order(words: list[dict]) -> list[dict]:
+    """The same words, in the order they were given, with start times that never run backwards. A voice's word
+    timings can put a short word a hair before the one it follows (`9 to 5` came out timed as `9 5 to`). Reading
+    such words in time order would swap them on screen, so each start is held at or after the one before it."""
+    out: list[dict] = []
+    for w in words:
+        t0 = max(float(w["t0"]), out[-1]["t0"] if out else 0.0)
+        out.append({**w, "t0": t0, "t1": max(float(w["t1"]), t0)})
+    return out
+
+
+CLOSED = (",", ".", "?", "!", ";", ":")
+
+
+def _held(a: str, b: str) -> bool:
+    """True when two caption words in a row may not be parted: one of them is a number and no comma or full stop
+    stands between them. That keeps `9 to 5`, `20 senator-judges` and `December 17` on one line."""
+    return not a.endswith(CLOSED) and any(ch.isdigit() for ch in a + b)
+
+
 def captions(words: list[dict], total: float) -> list[dict]:
-    """The narrator's words in short lines, each shown while it is spoken."""
+    """The narrator's words in short lines, each shown while it is spoken. A line is never broken inside a number
+    phrase (see _held): the phrase moves to the next line whole, unless it alone is too long for one line."""
     groups: list[list[tuple[str, float, float]]] = []
     cur: list[tuple[str, float, float]] = []
     for w in words:
@@ -614,8 +638,16 @@ def captions(words: list[dict], total: float) -> list[dict]:
         if not text:
             continue
         if cur and (len(" ".join([c[0] for c in cur] + [text])) > 22 or len(cur) >= 4):
-            groups.append(cur)
-            cur = []
+            k = len(cur)                                     # the line breaks before word k
+            while k > 0 and _held(cur[k - 1][0], cur[k][0] if k < len(cur) else text):
+                k -= 1
+            fits = len(" ".join([c[0] for c in cur[k:]] + [text])) <= spec.CAPTION and len(cur) - k < 5
+            if k > 0 and fits:
+                groups.append(cur[:k])
+                cur = cur[k:]
+            elif not fits:                                   # a phrase too long for one line breaks where it stands
+                groups.append(cur)
+                cur = []
         cur.append((text, float(w["t0"]), float(w["t1"])))
         if w.get("brk"):
             groups.append(cur)
@@ -632,6 +664,15 @@ def captions(words: list[dict], total: float) -> list[dict]:
         out.append({"text": " ".join(c[0] for c in g)[: spec.CAPTION].strip(), "on": round(on, 3),
                     "off": round(off, 3)})
     return out
+
+
+def tail(starts: list[float], voiced: float) -> float:
+    """Seconds of film to add after the voice track. Usually TAIL: the ending comes in over the narrator's last
+    words. A last script scene too short to hold both its own template and the ending gets the time it lacks, so a
+    short closing line never makes a plan impossible."""
+    longest = max(v for k, v in spec.SHORTEST.items() if k not in ("hook", "end"))
+    room = voiced - (starts[-1] - EARLY) if starts else voiced
+    return round(max(TAIL, longest + 0.2 + spec.SHORTEST["end"] - room), 3)
 
 
 def timing_problems(script: Script, words, starts, total) -> list[str]:
@@ -653,7 +694,7 @@ def timing_problems(script: Script, words, starts, total) -> list[str]:
 
 def make_plan(design: Design, script: Script, words: list[dict], starts: list[float], total: float, item_id: str,
               handle: str = "") -> tuple[dict, list[str]]:
-    """(plan, problems). `total` is the whole film, TAIL included. The plan is only usable when problems is empty."""
+    """(plan, problems). `total` is the whole film, tail() included. The plan is only usable when problems is empty."""
     ids = [sc.id for sc in script.scenes]
     covered = [sid for p in design.parts for sid in p.script_scenes]
     if covered != ids:
@@ -668,8 +709,10 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
         return {}, problems
     labels = {lab.source: lab.label for lab in design.labels}
     first = dict(zip(ids, starts))
-    end_t0 = round(total - END, 3)
-    cuts = [0.0] + [round(first[p.script_scenes[0]] - EARLY, 3) for p in design.parts[1:]] + [end_t0]
+    cuts = [0.0] + [round(first[p.script_scenes[0]] - EARLY, 3) for p in design.parts[1:]]
+    need = spec.SHORTEST.get(design.parts[-1].kind, spec.SHORT) + 0.2      # what the last part must keep
+    end_t0 = round(total - min(END, max(spec.SHORTEST["end"], total - cuts[-1] - need)), 3)
+    cuts.append(end_t0)
     scenes: list[dict] = []
     for n, p in enumerate(design.parts):
         t0, t1 = cuts[n], cuts[n + 1]
@@ -686,12 +729,15 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
         elif p.kind == "doc_list":
             s["docs"] = [labels.get(sid, "") for sid in p.sources]
             s["docs_t"] = clamp(cue if cue is not None else t0 + 0.15, t0, t1 - 0.45)
+            if t1 - s["docs_t"] > spec.HOLD:               # a long scene pins its documents one by one
+                step = min(2.4, (t1 - 0.6 - s["docs_t"]) / len(p.sources))
+                s["each_t"] = [clamp(s["docs_t"] + i * step, t0, t1 - 0.45) for i in range(len(p.sources))]
         elif p.kind == "quote":
             s |= {"label": labels.get(p.source, ""), "quote": p.quote}
             if p.mark:
                 s["mark"] = p.mark
-            sheet = round(t0 + 0.7, 3)
-            mark = clamp(cue if cue is not None else t0 + 0.4 * d, sheet + 0.9, t1 - 1.2)
+            mark = clamp(cue if cue is not None else t0 + 0.4 * d, t0 + 1.6, t1 - 1.2)
+            sheet = round(max(t0 + 0.7, mark - 0.45 - 2.4), 3)     # a folded sheet does not wait long to open
             s |= {"label_t": round(t0 + 0.1, 3), "sheet_t": sheet, "open_t": round(mark - 0.45, 3), "mark_t": mark,
                   "mark_end_t": clamp(t1 - 0.8, mark + 0.4, t1 - spec.LEAD)}
         elif p.kind == "cards":
@@ -710,9 +756,21 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
             s["head"] = p.head
             if p.mark:
                 s["mark"] = p.mark
-            s["items"] = [{"rule": it.rule, "label": labels.get(it.source, "")} for it in p.items]
+            # the rows land one by one: on their cues, or else spread over the scene with the highlight and the
+            # follow line after them, so the board is built while the narrator talks and never stands finished
+            lo, hi = t0 + 0.4, t1 - 0.7
+            step = max(0.0, hi - lo) / (len(p.items) + bool(p.mark))
+            times: list[float] = []
+            for i, it in enumerate(p.items):
+                said = find(it.cue, words, t0, t1) if it.cue else None
+                want = said if said is not None else lo + i * step
+                times.append(clamp(max(want, times[-1] + 0.3) if times else want, lo, hi))
+            s["items"] = [{"rule": it.rule, "label": labels.get(it.source, ""), "in_t": t}
+                          for it, t in zip(p.items, times)]
+            if p.mark:
+                s["mark_t"] = clamp(max(times[-1] + 0.3, (times[-1] + hi) / 2), lo, hi)
             if handle:
-                s["follow_t"] = clamp(cue if cue is not None else t0 + 0.1, t0, t1 - 0.55)
+                s["follow_t"] = clamp(cue if cue is not None else hi, t0, t1 - 0.55)
         elif p.kind == "map":
             s["heading"] = p.heading
             if labels.get(p.source):
@@ -767,7 +825,7 @@ def _landings(said: list[str], words: list[dict], t0: float, t1: float, first: f
     """A time for each place or point: when the narrator says its cue, or else spread over the scene after `first`
     seconds. With `gap`, each comes at least that long after the one before, because a line is drawn in order."""
     lo, hi = t0 + first, t1 - 0.45
-    step = min(0.9, max(0.0, hi - lo) / max(1, len(said)))
+    step = max(0.0, t1 - lo) / max(1, len(said))             # spread over the whole scene: none left standing
     out: list[float] = []
     for n, cue in enumerate(said):
         at_cue = find(cue, words, t0, t1) if cue else None
@@ -788,19 +846,28 @@ def _cards(p: Part, labels: dict[str, str], words: list[dict], t0: float, t1: fl
         first_cue = min((c for c in said if c is not None), default=None)
         in_t = clamp(first_cue - 0.4 if first_cue is not None else (t0 + t1) / 2, t0 + 0.6, t1 - 1.5)
     for n, card in enumerate(p.cards):
-        lo = t0 + 0.3 if n == 0 else in_t + 0.3
-        hi = (in_t - 0.3 if two else t1 - 0.45) if n == 0 else t1 - 0.45
+        lo = (t0 if n == 0 else in_t) + 0.25                 # real words a quarter second after the card
+        hi = max(lo, (in_t - 0.45 if two else t1 - 0.45) if n == 0 else t1 - 0.45)
         c: dict = {"label": labels.get(card.source, ""), "rules": list(card.rules)}
         if n == 1:
             c["in_t"] = in_t
-        times = []
-        for i in range(len(card.rules)):
-            said_at = find(card.cues[i], words, t0, t1) if i < len(card.cues) and card.cues[i] else None
-            times.append(clamp(said_at if said_at is not None else lo + 0.2 + 0.9 * i, lo, hi))
-        c["rules_t"] = times
+        said = [find(card.cues[i], words, t0, t1) if i < len(card.cues) and card.cues[i] else None
+                for i in range(len(card.rules))]
+        # The first rule starts with its card and is written a few words at a time up to its cue, where the
+        # highlight lands. With no cue, or one too close to the card, it takes about a second.
+        soon = min(lo + 1.3, max(lo + 0.5, hi - 0.6))           # sooner on a card that has little time left
+        peak = clamp(said[0] if said and said[0] is not None and said[0] > lo + 0.6 else soon, lo, hi)
+        done = max(lo, peak - 0.25)
+        count = len(card.rules[0].split()) if card.rules else 0
+        steps = max(1, min(count, max(2, round((done - lo) / 0.55) + 1)))
+        c["build_t"] = [round(lo + i * (done - lo) / max(1, steps - 1), 3) for i in range(steps)]
+        c["rules_t"] = [round(lo, 3)] + [clamp(said[i] if said[i] is not None else peak + 0.5 + 0.9 * (i - 1), lo, hi)
+                                         for i in range(1, len(card.rules))]
         if card.mark:
             c["mark"] = card.mark
-            c["mark_t"] = clamp((times[0] if times else lo) + 0.6, lo, hi)
+            c["mark_t"] = peak
+            # the highlight is drawn slowly enough that the card is not left standing before the next thing lands
+            c["mark_end_t"] = round(min(max(peak + 0.5, min(hi - 2.4, peak + 2.5)), t1 - spec.LEAD - 0.01), 3)
         out.append(c)
     return out
 
@@ -844,7 +911,7 @@ def shotlist(plan: dict, script: Script, starts: list[float]) -> ShotList:
 # ---------------------------------------------------------------- the model calls
 def ask(script: Script, dossier: str, words: list[dict], starts: list[float], total: float, hook_text: str,
         problems: list[str], notes: str = "", last: Design | None = None) -> str:
-    ends = [*starts[1:], total - TAIL]
+    ends = [*starts[1:], total - END]                       # the ending comes in over the last part
     body = {
         "script": [{"id": sc.id, "text": sc.text, "starts": round(st, 2), "seconds": round(en - st, 2)}
                    for sc, st, en in zip(script.scenes, starts, ends)],
@@ -886,7 +953,7 @@ def _briefs() -> str:
 def design(item: dict, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
            hook_text: str = "", handle: str = "", saved: Path | None = None, notes: str = "",
            call=None, check=None) -> tuple[dict, Design]:
-    """(plan, design) for this script, or DesignError. `total` includes TAIL. A design saved for the same script,
+    """(plan, design) for this script, or DesignError. `total` includes tail(). A design saved for the same script,
     timings and notes was already passed by the plan checker, so a resumed job makes no new call for it."""
     try:
         wrong = timing_problems(script, words, starts, total)

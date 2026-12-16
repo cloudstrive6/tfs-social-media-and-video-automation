@@ -39,7 +39,7 @@ def script() -> Script:
 
 
 def timing() -> tuple[list[dict], list[float], float]:
-    """Every word 0.3 s long, 0.35 s between scenes, 0.4 s lead and tail, plus the designer's TAIL."""
+    """Every word 0.3 s long, 0.35 s between scenes, 0.4 s lead and tail, plus the designer's tail()."""
     words, starts, t = [], [], 0.4
     for line in LINES:
         starts.append(round(t, 3))
@@ -49,7 +49,8 @@ def timing() -> tuple[list[dict], list[float], float]:
                           "brk": w.endswith((".", "?", "!")) or j == len(parts) - 1})
             t += 0.3
         t += 0.35
-    return words, starts, round(t - 0.35 + 0.4 + sd.TAIL, 3)
+    voiced = round(t - 0.35 + 0.4, 3)
+    return words, starts, round(voiced + sd.tail(starts, voiced), 3)
 
 
 def good() -> sd.Design:
@@ -249,6 +250,73 @@ def test_captions_fit_follow_the_voice_and_use_the_house_spelling():
     assert all(a["off"] <= b["on"] + 1e-6 for a, b in zip(caps, caps[1:]))
     assert not any("'yong" in c["text"] for c in caps) and any("yung" in c["text"] for c in caps)
     assert " ".join(c["text"] for c in caps).split()[:3] == ["Teka,", "kulang", "daw"]
+
+
+def test_a_caption_never_breaks_inside_a_number_phrase():
+    said = ("Pinayagan yon ng Supreme Court, 9 to 5, dahil Senado ang bibilang. Pero noong September, 20 "
+            "senator-judges lang. Isang article lang ang bobotohan sa December 17, at acquittal agad. "
+            "Kaya hindi 16 ang tanong. 16 yon sa 24.").split()
+    words = [{"w": w, "t0": 0.4 * i, "t1": 0.4 * i + 0.3, "brk": w.endswith(".")} for i, w in enumerate(said)]
+    caps = sd.captions(words, 0.4 * len(said) + 1)
+    lines = [c["text"] for c in caps]
+    assert " ".join(lines).split() == said                       # every word once, in the order spoken
+    assert all(len(line) <= spec.CAPTION for line in lines)
+    for whole in ("9 to 5,", "20 senator-judges", "December 17,", "hindi 16 ang", "16 yon sa 24."):
+        assert any(whole in line for line in lines), (whole, lines)
+    for a, b in zip(lines, lines[1:]):                           # no line ends where a number phrase goes on
+        assert not sd._held(a.split()[-1], b.split()[0]), (a, b)
+    digits = [{"w": str(n) * 6, "t0": float(n), "t1": n + 0.5} for n in range(1, 9)]
+    assert all(len(c["text"]) <= spec.CAPTION for c in sd.captions(digits, 10.0))   # too long to keep whole
+
+
+def test_words_keep_the_order_they_were_spoken_in():
+    words = [{"w": "9", "t0": 1.0, "t1": 1.2}, {"w": "to", "t0": 1.5, "t1": 1.6}, {"w": "5,", "t0": 1.4, "t1": 1.9}]
+    kept = sd.in_order(words)
+    assert [w["w"] for w in sorted(kept, key=lambda w: w["t0"])] == ["9", "to", "5,"]
+    assert all(a["t0"] <= b["t0"] for a, b in zip(kept, kept[1:])) and all(w["t0"] <= w["t1"] for w in kept)
+    assert sd.captions(sorted(kept, key=lambda w: w["t0"]), 3.0)[0]["text"] == "9 to 5,"
+    assert words[2]["t0"] == 1.4                                 # the list it was given is left alone
+
+
+def test_a_cards_words_arrive_with_it_and_nothing_stands_still():
+    for made in (good(), charted()):
+        words, starts, total = timing()
+        plan, problems = sd.make_plan(made, script(), words, starts, total, "x", "@handle")
+        assert problems == [] and spec.hold(plan) <= spec.HOLD
+        for s in plan["scenes"]:
+            for n, card in enumerate(s.get("cards", [])):
+                shown = card["in_t"] if n else s["t0"]
+                assert card["build_t"][0] == card["rules_t"][0] == round(shown + 0.25, 3)
+                assert card["build_t"] == sorted(card["build_t"]) and len(card["build_t"]) <= len(card["rules"][0].split())
+                if "mark_t" in card:
+                    assert card["build_t"][-1] <= card["mark_t"] <= card["mark_end_t"] <= s["t1"] - spec.LEAD
+
+
+def test_recap_rows_land_one_by_one_on_their_cues_or_spread_over_the_scene():
+    plan, problems = plan_of(good())
+    recap = plan["scenes"][5]
+    times = [i["in_t"] for i in recap["items"]]
+    assert problems == [] and times == sorted(times) and len(set(times)) == 2
+    assert recap["t0"] < times[0] and times[-1] < recap["follow_t"] <= recap["t1"] - 0.5
+    words, _, _ = timing()
+    said = next(w["t0"] for w in words if w["w"] == "susunod")
+    cued, problems = plan_of(change("parts.5.items.1.cue", "susunod na dapat"))
+    assert problems == [] and cued["scenes"][5]["items"][1]["in_t"] == said
+
+
+def test_the_film_ends_soon_after_the_voice_unless_the_last_line_is_too_short():
+    assert sd.tail([0.4, 10.0], 20.0) == sd.TAIL <= 0.4          # with the 0.4 s the voice track ends on: under 0.8 s
+    short = sd.tail([0.4, 10.0], 12.0)                           # two seconds of last line cannot hold both scenes
+    assert short > sd.TAIL and 12.0 + short - (10.0 - sd.EARLY) >= spec.SHORTEST["graph"] + spec.SHORTEST["end"]
+    plan, problems = plan_of(good())
+    assert problems == [] and plan["scenes"][-1]["t1"] - plan["scenes"][-1]["t0"] >= spec.SHORTEST["end"]
+    words, starts, total = timing()
+    longer = [*words, *({"w": "pa", "t0": total + 0.3 * i, "t1": total + 0.3 * i + 0.28} for i in range(8))]
+    voiced = round(longer[-1]["t1"] + 0.4, 3)
+    assert sd.tail(starts, voiced) == sd.TAIL
+    plan, problems = sd.make_plan(good(), script(), longer, starts, round(voiced + sd.TAIL, 3), "x", "@handle")
+    assert problems == [] and plan["duration"] - longer[-1]["t1"] <= 0.8
+    assert plan["scenes"][-1]["t0"] < longer[-1]["t1"]           # the ending is read while the last words are said
 
 
 def test_design_sends_the_reasons_back_once_then_gives_up(tmp_path):

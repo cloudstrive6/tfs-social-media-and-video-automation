@@ -630,8 +630,8 @@ def _scenes_video(item: dict, d: Path, script: Script, hook_text: str = "") -> l
     clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline)
     _check_names(item, d)
     voice, starts, total, _ = atlas_plan.assemble(clips, script.scenes, "vertical")
-    words = atlas_plan.caption_words(clips, starts)
-    total = round(total + sd.TAIL, 3)                       # room for the ending after the last word
+    words = sd.in_order(atlas_plan.caption_words(clips, starts))
+    total = round(total + sd.tail(starts, total), 3)        # a short breath after the voice, then the film ends
     voice = np.pad(voice.astype(np.float32), (0, max(0, int(total * atlas_plan.SR) - len(voice))))
     fixes = _fixes(d)
     done = fixes.setdefault("replanned", {})
