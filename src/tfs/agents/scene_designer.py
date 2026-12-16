@@ -541,11 +541,35 @@ def _source_sentence(text: str, tagged: list[str]) -> tuple[str, bool]:
         for quotable, passages in ((True, _quotable(entry, small=False)), (False, _copyable([entry]))):
             for passage in passages:
                 for one in re.split(r"(?<=[.!?])\s+", " ".join(passage.split())):
-                    one = one.strip().lstrip("> ").strip('"')
+                    # the statement alone: no bullet, dash or number before it, no source tag or quote mark around it
+                    one = re.sub(r"(?:\s*\[S\d+[a-z]?\])+\s*$", "", LEAD.sub("", one.strip())).strip().strip('"')
                     score = len(want & {t for t, _, _ in cut(one)})
                     if (score, quotable) > best[:2]:
                         best = (score, quotable, one)
     return best[2], best[1]
+
+
+LEAD = re.compile(r"^(?:[-*>" + chr(0x2022) + r"]+|\(?\d{1,2}[.)])\s+")     # what opens a dossier line before its own words
+TOO_LONG = re.compile(r"scene (\d+)\.(quote|cards\[(\d+)\]\.rules\[(\d+)\]) is \d+ characters, and at most")
+# What a refusal of a quote says when the quote was cut, miscopied or too long. A refusal of another kind (a
+# highlight that starts after `not`) is no sign of trimming, so it brings no note.
+QUOTE_CUT = re.compile(r"copied letter for letter|middle of its sentence|at least four words|characters, and at most|"
+                       r"\b(?:cuts?|drops?|dropp\w+|omits?|omitt\w+|leaves? out|left out|truncat\w+|qualifier|"
+                       r"conditions?|goes on|continues|mid-sentence)\b", re.I)
+
+
+def refused_at(made, problems: list[str]) -> dict[str, list[tuple[str, str]]]:
+    """The parts these problems refuse: {`part N (kind)`: [(the line refused, the problem)]}. A line the plan check
+    found too long is named there by its scene (`scene 4.quote is 230 characters`): it is the same part."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    for p in problems:
+        if m := PART.match(p):
+            out.setdefault(m.group(), []).append(("", p))    # the problem itself starts with its line
+        elif (m := TOO_LONG.match(p)) and isinstance(made, Design) and int(m.group(1)) <= len(made.parts):
+            key = f"part {m.group(1)} ({made.parts[int(m.group(1)) - 1].kind})"
+            line = key if m.group(2) == "quote" else f"{key} card {int(m.group(3)) + 1} rule {int(m.group(4)) + 1}"
+            out.setdefault(key, []).append((line, p))
+    return out
 
 
 def steer(made, problems: list[str], times: dict[str, int], dossier: str) -> list[str]:
@@ -555,14 +579,15 @@ def steer(made, problems: list[str], times: dict[str, int], dossier: str) -> lis
     and names the three ways that are open, with the sizes worked out here from the source's own sentence. A part
     with no such statement refused (a hook, a question) gets no note: there is nothing in it to trim."""
     out = []
-    for key in sorted({m.group() for p in problems if (m := PART.match(p))}):
+    for key, refused in sorted(refused_at(made, problems).items()):
         n, kind = int(PART.match(key).group(1)) - 1, PART.match(key).group(2)
         if times.get(key, 0) < 2 or not isinstance(made, Design) or n >= len(made.parts) or made.parts[n].kind != kind:
             continue
         p = made.parts[n]
-        lines = [(w, sid, t) for w, sid, t, _ in copied_lines(made) if any(q.startswith(w + " (") for q in problems)]
+        lines = [(w, sid, t) for w, sid, t, _ in copied_lines(made)
+                 if any(q.startswith(w + " (") or line == w for line, q in refused)]
         if kind == "quote":
-            lines = [(key, p.source, p.quote)]
+            lines = [(key, p.source, p.quote)] if any(QUOTE_CUT.search(q) for _, q in refused) else []
         if not lines:
             continue
         found: dict[tuple[str, bool], list[str]] = {}       # two cuts of one sentence are sized once
@@ -2150,8 +2175,8 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
     problems: list[str] = []
     told: list[str] = []                                     # every refusal so far, so a fixed fault does not return
     times: dict[str, int] = {}                               # on how many tries of this run each part was refused
-    def count(found: list[str]) -> None:
-        for key in {m.group() for p in found if (m := PART.match(p))}:
+    def count(one, found: list[str]) -> None:
+        for key in refused_at(one, found):
             times[key] = times.get(key, 0) + 1
     tries: list[dict] = []
     made, mend = None, False
@@ -2169,7 +2194,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         if plan:                                             # the first call mends it, unless it cannot be built
             made, mend = kept, True
             told = [f"try 0: {p}" for p in problems]
-            count(problems)
+            count(kept, problems)
             log.info("scenes %s: mending the saved design (%d problems)", item["id"], len(problems))
     for n in range(ATTEMPTS):
         made = call(ask(script, dossier, words, starts, total, hook_text, told, notes, made if mend else None,
@@ -2188,7 +2213,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         back = {brief(p) for p in problems}
         told = [brief(t) for t in told if brief(t).split(": ", 1)[-1] not in back and STEER not in t]
         told += [f"try {n + 1}: {p}" for p in problems]
-        count(problems)
+        count(made, problems)
         notes_now = steer(made, problems, times, dossier)    # for a part refused before in this run
         told += [f"try {n + 1}: {p}" for p in notes_now]
         tries.append({"design": made.model_dump() if isinstance(made, Design) else None, "problems": problems,

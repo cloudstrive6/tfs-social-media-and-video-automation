@@ -7,6 +7,10 @@ on:
     # main only: a merge that carries a request onto another branch must never publish it again
     branches: [main]
     paths: [publish-requests/*.json]
+# one publish at a time, never cancelled midway: two runs must not both read "not yet published"
+concurrency:
+  group: publish-file
+  cancel-in-progress: false
 jobs:
   find:
     runs-on: ubuntu-latest
