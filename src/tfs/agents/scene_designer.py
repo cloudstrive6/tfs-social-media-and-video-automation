@@ -1473,31 +1473,24 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 ISO_DATE = re.compile(r"(?<![\d-])(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\d-])")
-ISO_MONTH = re.compile(r"(?<=, )(\d{4})-(0[1-9]|1[0-2])$")       # a year and a month, closing a source's label
 
 
 def _dated(node):
     """The same scene with `2026-12-09` written `Dec 9, 2026` in labels, rules and highlights (in capitals where
     the line is). Code does it after the checks, so the date itself is never retyped by a model. Quotes stay as
-    they are. A label that ends in a comma and a year and month (`The Paper, 2026-12`) has them written
-    `Dec 2026`. Only there: anywhere else `2025-03` may be the number of an order or a circular, and so may a
-    span of two years (`2011-12`), which is left alone at the end of a label too."""
-    def fix(text: str, label: bool = False) -> str:
+    they are."""
+    def fix(text: str) -> str:
         def one(m):
-            if m.lastindex == 2 and int(m.group(2)) == (int(m.group(1)) + 1) % 100:
-                return m.group(0)
-            day = f" {int(m.group(3))}," if m.lastindex == 3 else ""
-            said = f"{MONTHS[int(m.group(2)) - 1]}{day} {m.group(1)}"
+            said = f"{MONTHS[int(m.group(2)) - 1]} {int(m.group(3))}, {m.group(1)}"
             return said.upper() if text == text.upper() else said
-        text = ISO_DATE.sub(one, text)
-        return ISO_MONTH.sub(one, text) if label else text
+        return ISO_DATE.sub(one, text)
     if isinstance(node, list):
         return [_dated(n) for n in node]
     if not isinstance(node, dict):
         return node
     if node.get("kind") == "quote":
-        return {k: (fix(v, True) if k == "label" else v) for k, v in node.items()}
-    return {k: (fix(v, k == "label") if isinstance(v, str) and k in ("label", "rule", "mark") else
+        return {k: (fix(v) if k == "label" else v) for k, v in node.items()}
+    return {k: (fix(v) if isinstance(v, str) and k in ("label", "rule", "mark") else
                 [fix(x) for x in v] if k == "rules" else _dated(v)) for k, v in node.items()}
 
 

@@ -373,12 +373,11 @@ def test_no_box_with_words_is_laid_out_past_the_button_column():
     css = (page.RUNTIME / "scenes.css").read_text(encoding="utf-8")
     assert "scale: 1 + Math.min(0.03, 0.004 * long)" in script       # the drift these sums assume
     assert f".label{{position:absolute;box-sizing:border-box;max-width:{w['reach']:.0f}px" in css
-    # a box placed by plain numbers must be inside the safe width too: none is as wide as the old layouts were
-    for at, wide in re.findall(r"box\(s\.inner, \"[a-z ]*\", \{ left: (\d+), [^}]*?\bwidth: (\d+)", script):
-        assert int(at) >= w["edge"] and int(at) + int(wide) <= w["edge"] + w["reach"], (at, wide)
-    for old in ("W = 940", "width: 980", "width: 940", "width: 900", "width: 896", "width: 960", "left: 612"):
-        assert old not in script, old
-    assert re.search(r"swell = \(node, t, to = GROW\)", script) and "scale: 1.08" not in script and "scale: 1.12 }" not in script
+    # the map's name chips end where the safe width ends, whatever their own width is
+    assert "CX = EDGE + REACH - CHIP," in script and 'box(s.inner, "chip", { left: CX, top: 0, width: CHIP });' in script
+    assert re.search(r"swell = \(node, t, to = GROW\)", script)
+    # every other placement is measured on the real page (test_on_the_real_page_no_box_passes...): a list of
+    # numbers that may not appear here would pass a layout it did not think of
 
 
 def test_a_card_that_waits_for_its_words_shows_faint_bars_and_no_cue_moves():
@@ -387,7 +386,7 @@ def test_a_card_that_waits_for_its_words_shows_faint_bars_and_no_cue_moves():
     assert cards.count("waits(card, ") == 2 and 'background: "#D8CBAA"' in cards     # written-in words, and a late rule
     assert "tl.to(bar, { autoAlpha: 0, duration: 0.12 }, run.t - 0.06);" in cards     # gone as the words arrive
     assert "times[0] = Math.min(times[0], shown + 0.25);" in cards and "rise(rule, times[k]);" in cards
-    assert "land(b.card, t, { y: -50, rotation: 2 });" in cards                       # cues are where they were
+    assert "landWide(b.card, t, { y: -50, rotation: 2 });" in cards                       # cues are where they were
 
 
 def test_the_3d_library_is_pinned_to_one_exact_version():
@@ -515,6 +514,42 @@ def test_the_real_page_builds_late_beats_and_a_quote_written_in_by_stages(tmp_pa
     assert "s.beats_t" in script and "immediateRender: false" in script
 
 
+def widest() -> dict:
+    """The longest-text plan with the widest letters this face has (W and M) in every single line at its budget, in
+    words of ordinary length and in two words as long as the budget allows."""
+    def wide(n: int, word: int = 8) -> str:
+        text = " ".join(("W" if k % 2 == 0 else "M") * word for k in range(n))[:n]
+        return text[:-1] + "W" if text.endswith(" ") else text
+    sp = worst()
+    sc = sp["scenes"]
+    sc[0].update(big=wide(14), small=wide(40), prop={"title": wide(18)})
+    sc[4].update(lead=wide(10, 4), lines=[wide(14)] * 3)
+    sc[5]["heading"] = wide(28)
+    sc[6].update(title=wide(30), unit=wide(30))
+    sc[7].update(head=wide(44), mark=None)
+    sc[8].update(bubble=wide(16) + "\n" + wide(16), bar=wide(18))
+    return sp
+
+
+@pytest.mark.skipif(bool(_real_browser()), reason=_real_browser() or "ready")
+def test_the_real_page_fits_every_single_line_at_its_budget_in_the_widest_letters(tmp_path):
+    """What the plan check lets through, the page must be able to draw. A recap heading that built before the boxes
+    were narrowed (`MINIMUM WAGE COMMONWEALTH HOMEOWNERS MAXIMUM`) and the widest ones the budget allows."""
+    left, right = page.SAFE
+    plans = {"widest": widest()}
+    for name, head in (("was", "MINIMUM WAGE COMMONWEALTH HOMEOWNERS MAXIMUM"), ("two", "W" * 21 + " " + "M" * 22)):
+        plans[name] = worst()
+        plans[name]["scenes"][7].update(head=head, mark=head.split()[-1])
+        plans[name]["scenes"][4]["lead"] = "WWWW MMMMM"
+    for name, sp in plans.items():
+        assert spec.check(sp) == [], name
+        page.build_project(sp, tmp_path / name)
+        said = page.confirm(tmp_path / name, edges=True)
+        assert left <= said["left"] and said["right"] <= right, (name, said)
+    script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
+    assert "if (lead) fitLine(inLine(lead, s.lead), 120, 60, WIDE - 40);" in script     # the lead is one fitted line
+
+
 def _beaten(sp: dict) -> dict:
     """The plan with a beat or two on every scene that can stand, so every box is measured at its largest."""
     for s in sp["scenes"]:
@@ -526,9 +561,10 @@ def _beaten(sp: dict) -> dict:
 
 @pytest.mark.skipif(bool(_real_browser()), reason=_real_browser() or "ready")
 def test_on_the_real_page_no_box_passes_the_button_column_at_any_time(tmp_path):
-    """Plays the real page through and measures every box that is fully shown, ten times a second: the plan of every
-    template, the plan of the longest texts, and the plan with the blank sheets. Then the same page with its boxes
-    made as wide as they used to be, which must be caught."""
+    """Plays the real page through and measures every box that is at least half shown, twenty times a second, so
+    a box that slides or swings in is measured on its way: the plan of every template, the plan of the longest
+    texts, and the plan with the blank sheets. Then the same page with its boxes made as wide as they used to be,
+    and one with the map's name chips back where they were: both must be caught."""
     left, right = page.SAFE
     for name, sp in (("good", _beaten(charted())), ("worst", _beaten(worst())), ("shells", shelled())):
         page.build_project(sp, tmp_path / name)
@@ -540,6 +576,11 @@ def test_on_the_real_page_no_box_passes_the_button_column_at_any_time(tmp_path):
     made.write_text(text.replace("const X0 = 90, WIDE = 800,", "const X0 = 70, WIDE = 940,"), encoding="utf-8")
     said = page.confirm(tmp_path / "old", edges=True)
     assert said["right"] > right and said["widest"], said
+    chips = "const CHIP = 376, CX = EDGE + REACH - CHIP,"
+    assert text.count(chips) == 1
+    made.write_text(text.replace(chips, "const CHIP = 428, CX = 612,"), encoding="utf-8")
+    said = page.confirm(tmp_path / "old", edges=True)
+    assert said["right"] > right, said
 
 
 def shelled() -> dict:

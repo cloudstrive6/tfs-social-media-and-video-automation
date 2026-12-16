@@ -74,8 +74,8 @@ def confirm(project: Path, limit: float = 180, edges: bool = False) -> dict:
     keep this waiting past the limit.
 
     With `edges` the page is also played through, and the answer says how far its boxes reach to the left and the
-    right at their largest (`left`, `right`, `widest`). Rendering does not ask for it: the tests do, and hold the
-    answer against SAFE."""
+    right at their largest, counted from when they are half shown (`left`, `right`, `leftmost`, `widest`).
+    Rendering does not ask for it: the tests do, and hold the answer against SAFE."""
     node = shutil.which("node") or "node"
     with tempfile.TemporaryFile() as out:
         try:

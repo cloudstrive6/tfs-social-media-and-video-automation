@@ -1175,18 +1175,14 @@ def test_dates_are_written_for_a_reader_after_the_checks():
     assert sd._dated({"kind": "hook", "big": "2025-012"}) == {"kind": "hook", "big": "2025-012"}
 
 
-def test_a_label_that_ends_in_a_year_and_month_is_written_like_the_other_dates():
-    cards = {"kind": "cards", "cards": [{"label": "Philippine News Agency, 2026-12", "rules": ["ORDER NO. 2025-03 APPLIES"],
-                                         "mark": "2025-03"}]}
-    assert sd._dated(cards)["cards"][0] == {"label": "Philippine News Agency, Dec 2026",
-                                            "rules": ["ORDER NO. 2025-03 APPLIES"], "mark": "2025-03"}
-    recap = {"kind": "sources", "items": [{"rule": "IN 2026-12 IT RULED", "label": "THE PAPER, 2026-01"}]}
-    assert sd._dated(recap)["items"] == [{"rule": "IN 2026-12 IT RULED", "label": "THE PAPER, JAN 2026"}]
-    for same in ("Department Order No. 2025-03", "Circular 2025-03, Section 2", "School calendar, 2011-12",
-                 "The Paper, 2026-13", "The Paper, 12026-12", "The Paper 2026-12"):
+def test_a_year_and_month_is_never_rewritten_and_a_label_cannot_respell_it():
+    """`2025-03` may be a circular's number, and a label is copied from its source's line, so code leaves a year and
+    month as written and the label check refuses a respelling of it."""
+    for same in ("Philippine News Agency, 2026-12", "DBM, Circular Letter, 2025-03", "Survey, 2008-12"):
         assert sd._dated({"kind": "map", "label": same}) == {"kind": "map", "label": same}
-    assert sd._dated({"kind": "quote", "label": "Memo, 2025-04", "quote": "signed, 2025-04"}) == {
-        "kind": "quote", "label": "Memo, Apr 2025", "quote": "signed, 2025-04"}
+    line = "Philippine News Agency, 2026-12"
+    assert sd._copied("Philippine News Agency, 2026-12", [line], guard=False) == ""
+    assert sd._copied("Philippine News Agency, Dec 2026", [line], guard=False) == "Dec 2026"
 
 
 def test_the_visual_reviewer_is_told_when_the_look_is_the_scene_templates(tmp_path):

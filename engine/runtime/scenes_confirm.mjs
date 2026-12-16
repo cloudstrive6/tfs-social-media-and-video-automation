@@ -4,8 +4,8 @@
    machine: anything that is not a file of the page is refused.
    With a third word, `edges`, a page that built is also played through, and the line gains how far its boxes
    reach: {"left": .., "right": .., "widest": ".."} are the lowest left edge and the highest right edge, in page
-   pixels, of anything fully shown inside a scene at any sampled time, and the words of the box that reached furthest
-   right. The drawings (svg) are left out: only boxes can carry words.
+   pixels, of anything at least half shown inside a scene at any sampled time (twenty a second), and the words of
+   the boxes that reached furthest (`widest` to the right, `leftmost` to the left). The drawings (svg) are left out: only boxes can carry words.
    Usage: node scenes_confirm.mjs <browser file> <page folder> [edges] */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -47,22 +47,26 @@ try {
   said = await page.evaluate(() => ({ ok: document.documentElement.dataset.scenes === "ok", error: document.documentElement.dataset.scenesError || "" }));
   if (!said.ok && !said.error) said.error = errors.join(" | ") || "its script never finished";
   if (said.ok && extra === "edges") Object.assign(said, await page.evaluate(() => {
-    const tl = window.__film.tl, total = tl.duration(), found = { left: 1080, right: 0, widest: "" };
+    const tl = window.__film.tl, total = tl.duration(), found = { left: 1080, right: 0, widest: "", leftmost: "" };
     const shown = (node) => {
+      let seen = 1;
       for (let n = node; n && n.id !== "stage"; n = n.parentElement) {
         const css = getComputedStyle(n);
-        if (css.visibility !== "visible" || +css.opacity < 0.999 || css.display === "none") return false;
+        if (css.visibility !== "visible" || css.display === "none") return false;
+        seen *= +css.opacity;
       }
-      return true;
+      return seen >= 0.5;
     };
-    for (let t = 0; t <= total; t += 0.1) {
-      tl.time(Math.min(t, total));
+    const said = (t, node) => t.toFixed(2) + " s: " + (node.textContent || node.className).slice(0, 60);
+    for (let k = 0; k * 0.05 <= total; k++) {
+      const t = Math.min(k * 0.05, total);
+      tl.time(t);
       document.querySelectorAll(".in *").forEach((node) => {
         if (!(node instanceof HTMLElement) || !shown(node)) return;
         const r = node.getBoundingClientRect();
         if (r.width < 1 || r.height < 1) return;
-        found.left = Math.min(found.left, r.left);
-        if (r.right > found.right) { found.right = r.right; found.widest = t.toFixed(1) + " s: " + (node.textContent || node.className).slice(0, 60); }
+        if (r.left < found.left) { found.left = r.left; found.leftmost = said(t, node); }
+        if (r.right > found.right) { found.right = r.right; found.widest = said(t, node); }
       });
     }
     return found;

@@ -177,6 +177,8 @@ const tl = gsap.timeline({ paused: true });
 const hidden = (nodes) => tl.set(nodes, { autoAlpha: 0 }, 0);
 const land = (node, t, from = {}) => tl.fromTo(node, { autoAlpha: 0, y: -70, rotation: -5, scale: 1.12, ...from },
   { autoAlpha: 1, y: 0, rotation: 0, scale: 1, duration: 0.34, ease: "back.out(1.6)" }, t);
+/* a box as wide as the safe width lands with less swing, so that it is inside that width by the time it is half shown */
+const landWide = (node, t, from = {}) => land(node, t, { scale: 1.03, rotation: -3, ...from });
 const rise = (node, t, from = { y: 26 }) => tl.fromTo(node, { autoAlpha: 0, ...from },
   { autoAlpha: 1, x: 0, y: 0, duration: 0.24, ease: "power3.out" }, t);
 const pop = (node, t, from = 0.5) => tl.fromTo(node, { autoAlpha: 0, scale: from },
@@ -194,7 +196,7 @@ const build = {
   hook(s) {
     const chip = box(s.inner, "chip", { left: X0, top: 300, width: WIDE, height: 330 });
     const big = box(chip, "abs anton", { left: 0, top: 34, whiteSpace: "nowrap", lineHeight: "220px" }, s.big);
-    fitLine(big, 210, 90, WIDE - 60); big.style.left = (WIDE - 10 - big.offsetWidth) / 2 + "px";
+    fitLine(big, 210, 72, WIDE - 60); big.style.left = (WIDE - 10 - big.offsetWidth) / 2 + "px";
     if (s.small) fitLine(inLine(box(chip, "abs cour", { left: 0, width: WIDE - 10, top: 256, textAlign: "center", color: "#5E4A33" }), s.small), 38, 32, WIDE - 36);
     tl.fromTo(chip, { autoAlpha: 1, scale: 1.06 }, { autoAlpha: 1, scale: 1, duration: 0.3, ease: "back.out(2)" }, s.t0);
     const turn = or(s.prop_t, s.t0 + (s.t1 - s.t0) * 0.5);
@@ -226,7 +228,7 @@ const build = {
       credit(text, WIDE - 80); text.style.top = (high - text.offsetHeight) / 2 + 6 + "px";
       const named = or((s.each_t || [])[k], t + k * 0.22), shell = (s.shells_t || [])[k];
       const at = typeof shell === "number" ? Math.min(shell, named) : named;
-      hidden(card); land(card, at, k % 2 ? { rotation: 4 } : {});
+      hidden(card); landWide(card, at, k % 2 ? { rotation: 3 } : {});
       if (at < named) {
         const blank = [box(card, "abs", { left: WIDE / 2 - 280, top: high / 2 - 33, width: 560, height: 22, background: "#D8CBAA" }),
           box(card, "abs", { left: WIDE / 2 - 190, top: high / 2 + 17, width: 380, height: 22, background: "#D8CBAA" })];
@@ -260,7 +262,7 @@ const build = {
     const tEnd = Math.max(tMark + 0.6, or(s.mark_end_t, s.t1 - 0.6));
     hidden([label, sheet, words].concat(to ? [to] : []));
     rise(label, tLabel, { y: 40 });
-    if (to) rise(to, tLabel + 0.3, { x: -60 });
+    if (to) rise(to, tLabel + 0.3, { y: 30 });
     tl.fromTo(sheet, { autoAlpha: 0, y: -90, scaleY: 0.5 }, { autoAlpha: 1, y: 0, scaleY: 0.5, duration: 0.3, ease: "back.out(1.4)" }, tSheet);
     tl.to(sheet, { scaleY: 1, duration: 0.3, ease: "power3.out" }, tOpen);
     tl.to(fold, { autoAlpha: 0, duration: 0.2 }, tOpen + 0.1);
@@ -302,7 +304,7 @@ const build = {
     if (b) {
       const t = b.c.in_t;
       tl.to(a.card, { y: 0, scale: 1, duration: 0.26, ease: "power3.inOut" }, t - 0.4);
-      land(b.card, t, { y: -50, rotation: 2 });
+      landWide(b.card, t, { y: -50, rotation: 2 });
     }
     /* a faint bar under every run of words that is still to be written: the words of one line that arrive at the
        same time. Each bar goes just before its words do, so a still frame reads as a card that is being filled.
@@ -357,13 +359,14 @@ const build = {
 
   /* the question to ask, word by word on a card with a speech tail: the same sheet, ink line and type as the cards */
   question(s) {
-    const lead = s.lead ? box(s.inner, "abs anton", { left: X0, width: WIDE, top: 300, textAlign: "center", fontSize: 120, color: "#F2C230" }, s.lead) : null;
+    const lead = s.lead ? box(s.inner, "abs anton", { left: X0, width: WIDE, top: 300, height: 130, lineHeight: "130px", textAlign: "center", color: "#F2C230" }) : null;
+    if (lead) fitLine(inLine(lead, s.lead), 120, 60, WIDE - 40);
     const bub = box(s.inner, "chip", { left: X0, top: 480, width: WIDE, height: 800, borderRadius: 36, transformOrigin: "50% 100%" });
     box(bub, "abs", { left: WIDE / 2 - 54, top: 752, width: 70, height: 70, background: "#FFFDF6", borderRight: "5px solid #1E1A16", borderBottom: "5px solid #1E1A16", transform: "rotate(45deg)" });
     const words = box(bub, "abs anton", { left: 0, top: 0, width: WIDE - 10, height: 790, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.12, color: "#1E1A16" });
     const lines = s.lines.map((text) => box(words, "", { whiteSpace: "nowrap" }, text));
     let size = 200;
-    lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 70, WIDE - 100)); });
+    lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 62, WIDE - 100)); });
     lines.forEach((line) => { line.style.fontSize = size + "px"; });
     const tBub = or(s.bubble_t, s.t0 + 0.6);
     /* with shell_t the bubble comes first with three dots in it, as someone about to speak, and the words take the
@@ -397,7 +400,7 @@ const build = {
     const CHIP = 376, CX = EDGE + REACH - CHIP, L = 60, room = base - 24 - 410;
     const G = SPEC.map, H = Math.min(940, room, (CX - 14 - L) * G.h / G.w), k = H / G.h, W = Math.round(G.w * k), T = 410 + (room - H) / 2;
     const head = box(s.inner, "abs anton", { left: EDGE, top: 286, whiteSpace: "nowrap", color: "#F5EFDF" }, s.heading);
-    fitLine(head, 92, 44, REACH);
+    fitLine(head, 92, 38, REACH);
     const art = draw(s.inner, "svg", { viewBox: `0 0 ${G.w} ${G.h}`, width: W, height: H });
     Object.assign(art.style, { position: "absolute", left: L + "px", top: T + "px", overflow: "visible", transformOrigin: "50% 50%" });
     draw(art, "path", { d: G.land, fill: "#0F3F3C", transform: "translate(7 9)" });          // a flat shadow
@@ -441,7 +444,7 @@ const build = {
     hidden([head, art].concat(label ? [label] : []));
     rise(head, s.t0 + 0.05, { y: 40 });
     tl.fromTo(art, { autoAlpha: 0, scale: 1.07, y: 30 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.5, ease: "power3.out" }, s.t0 + 0.1);
-    if (label) rise(label, s.t0 + 0.5, { x: -40 });
+    if (label) rise(label, s.t0 + 0.5, { y: 30 });
     made.forEach((m) => {
       m.chip.style.top = m.top + "px";
       const to = { x: CX, y: m.top + m.tall / 2 }, far = Math.hypot(to.x - m.x, to.y - m.y);
@@ -452,7 +455,7 @@ const build = {
       if (m.fill) tl.to(m.fill, { autoAlpha: 1, duration: 0.22, ease: "power1.out" }, m.t);
       pop(m.pin, m.t, 2.4);
       tl.fromTo(line, { strokeDashoffset: far }, { strokeDashoffset: 0, duration: 0.2, ease: "power2.out", immediateRender: false }, m.t + 0.08);
-      rise(m.chip, m.t + 0.2, { x: 40 });
+      rise(m.chip, m.t + 0.2, { x: -40 });
       m.pin.dataset.swell = 1.5;
     });
     /* a beat on a map: the pins that have landed swell */
@@ -463,7 +466,7 @@ const build = {
      The line is drawn point by point, each as the narrator reaches it */
   graph(s) {
     const title = box(s.inner, "abs anton", { left: EDGE, top: 286, whiteSpace: "nowrap", color: "#1E1A16" }, s.title);
-    fitLine(title, 92, 44, REACH);
+    fitLine(title, 92, 38, REACH);
     const unit = s.unit ? box(s.inner, "abs cour", { left: EDGE + 2, top: 394, whiteSpace: "nowrap", color: "#5E4A33" }, s.unit) : null;
     if (unit) fitLine(unit, 36, 24, REACH - 4);
     const label = box(s.inner, "label", { left: EDGE, top: 0, background: "#1E1A16", color: "#F5EFDF" }, s.label);
@@ -507,7 +510,7 @@ const build = {
     rise(title, s.t0 + 0.05, { y: 40 });
     if (unit) rise(unit, s.t0 + 0.15, { y: 30 });
     rise(card, s.t0 + 0.1, { y: 50 });
-    rise(label, s.t0 + 0.5, { x: -40 });
+    rise(label, s.t0 + 0.5, { y: 30 });
     made.forEach((m, i) => {
       if (i) {
         const took = Math.max(0.05, Math.min(0.45, m.t - made[i - 1].t));
@@ -529,7 +532,16 @@ const build = {
     const head = box(bar, "abs anton", { top: 0, height: 150, lineHeight: "156px", whiteSpace: "nowrap", color: "#F5EFDF" });
     const mark = marked(head, s.head, s.mark);
     if (mark) mark.className = "";                           // on the dark bar the marked words turn yellow instead
-    fitLine(head, 72, 36, WIDE - 60); head.style.left = (WIDE - head.offsetWidth) / 2 + "px";
+    /* one line down to 48 px. A longer heading takes two lines, and may then go down to 36 px */
+    let size = 72;
+    head.style.fontSize = size + "px";
+    while (head.offsetWidth > WIDE - 60 && size > 48) { size -= 1; head.style.fontSize = size + "px"; }
+    if (head.offsetWidth > WIDE - 60) {
+      Object.assign(head.style, { whiteSpace: "normal", width: WIDE - 60 + "px", height: "138px", lineHeight: "1.1", textAlign: "center" });
+      fit(head, 60, 36);
+      head.style.height = "auto"; head.style.top = (150 - head.offsetHeight) / 2 + 3 + "px";
+    }
+    head.style.left = (WIDE - head.offsetWidth) / 2 + "px";
     const rows = s.items.map((item, k) => {
       const row = box(s.inner, "src", { left: X0, top: top + 150 + GAP + k * (HIGH + GAP), width: WIDE, height: HIGH });
       const lab = box(row, "abs lab", { left: 28 }, item.label);
@@ -541,7 +553,7 @@ const build = {
     const spread = (s.t1 - s.t0 - 1.2) / (n + 1);
     hidden([bar, ...rows]);
     tl.fromTo(bar, { autoAlpha: 0, scale: 0.86, y: -40 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.3, ease: "power3.out" }, s.t0 + 0.15);
-    rows.forEach((row, k) => land(row, or(s.items[k].in_t, s.t0 + 0.4 + k * spread), k % 2 ? { rotation: 3 } : {}));
+    rows.forEach((row, k) => landWide(row, or(s.items[k].in_t, s.t0 + 0.4 + k * spread), k % 2 ? { rotation: 3 } : {}));
     /* a beat on the recap: the rows that have landed swell in turn */
     beats(s, (at, k) => {
       const up = rows.filter((row, n) => or(s.items[n].in_t, s.t0 + 0.4 + n * spread) + 0.4 <= at);
@@ -561,7 +573,7 @@ const build = {
     const words = box(bub, "abs anton", { left: 0, top: 0, width: WIDE - 10, height: 410, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.12 });
     const lines = s.bubble.split("\n").map((text) => box(words, "", { whiteSpace: "nowrap" }, text));
     let size = 120;
-    lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 60, WIDE - 80)); });
+    lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 55, WIDE - 80)); });
     lines.forEach((line) => { line.style.fontSize = size + "px"; });
     box(bub, "abs", { left: WIDE / 2 - 40, top: 378, width: 60, height: 60, background: "#FFFDF6", borderRight: "5px solid #1E1A16", borderBottom: "5px solid #1E1A16", transform: "rotate(45deg)" });
     hidden(bub);
@@ -572,7 +584,7 @@ const build = {
     tl.fromTo(bub, { autoAlpha: 0, scale: 0.7, y: 80 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.3, ease: "back.out(1.7)" }, s.t0 + 0.23);
     if (s.bar) {
       const bar = box(s.inner, "abs anton", { left: X0, top: 1130, width: WIDE, height: 200, background: "#F2C230", color: "#1E1A16", border: "5px solid #1E1A16", boxSizing: "border-box", textAlign: "center", lineHeight: "196px", borderRadius: 10, whiteSpace: "nowrap" });
-      fitLine(inLine(bar, s.bar), 150, 70, WIDE - 60);
+      fitLine(inLine(bar, s.bar), 150, 58, WIDE - 60);
       hidden(bar);
       tl.fromTo(bar, { autoAlpha: 0, scaleX: 0.6 }, { autoAlpha: 1, scaleX: 1, duration: 0.26, ease: "back.out(1.5)" }, s.t0 + 0.43);
     }

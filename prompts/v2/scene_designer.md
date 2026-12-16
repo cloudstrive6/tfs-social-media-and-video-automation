@@ -128,8 +128,9 @@ toward every character limit.
   point may have its own `cue`. The line starts from zero, so small changes look small: that is intended.
 - `sources`: the recap, best under the closing follow line. `head` at most 44, `mark` optional and an exact part of
   it. `items` holds 1 to 3 entries, each a `source` id and its `rule` in at most 90 characters (at most 72 when
-  there are 3 entries: three rows are lower), copied from that source's dossier entries exactly as a card rule is. The rows land one at a time while the narrator talks, in the
-  order you list them, so list them in the order the script reaches them. Each item may have its own `cue`.
+  there are 3 entries: three rows are lower), copied from that source's dossier entries exactly as a card rule is.
+  The rows land one at a time while the narrator talks, in the order you list them, so list them in the order the
+  script reaches them. Each item may have its own `cue`.
 
 Nothing may stand still for more than 3 seconds, and code sees to that itself: it spreads the rules, lines, rows,
 places and points of a part over its time, writes a quote or a card in step by step, and when a part still has
