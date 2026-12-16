@@ -916,7 +916,10 @@ def test_each_piece_is_read_against_its_own_neighbours(studio, monkeypatch):
     seen, real = [], vu.nearest_shift
     monkeypatch.setattr(vu, "nearest_shift", lambda *a: seen.append(a) or real(*a))
     pieces, why = vu.split_take(LINES[:3], unit_take(studio, LINES[:3]), 0.85, 0.15, 0.05, studio.tmp, skip={1})
-    assert why == "" and seen == [("", LINES[0], LINES[1], LINES[0]), (LINES[1], LINES[2], "", LINES[2])]
+    assert why == "" and seen == [("", LINES[0], LINES[1], LINES[0]), (LINES[0], LINES[1], LINES[2], LINES[1]),
+                                  (LINES[1], LINES[2], "", LINES[2])]
+    assert [p["ok"] for p in pieces] == [True, False, True]  # the line already voiced is checked, never written
+    assert [p["heard"] for p in pieces] == LINES[:3] and pieces[1]["match"] == 1.0
 
 
 # a phrase said twice beside the boundary: k words move across and both pieces still begin and end with the right word
@@ -1072,6 +1075,54 @@ def test_the_search_does_find_wrong_cuts_without_the_shifted_readings(studio, mo
     monkeypatch.setattr(vu, "SHIFT_MARGIN", -1.0)
     got = search(studio, 20261217, 300, planned=False)
     assert got["WRONG"] == 5                                    # the search is sharp enough to find them
+
+
+def skip_search(studio, seed, takes, edge):
+    """The search again as a later take: some lines are already voiced (a random `skip`), and the listener of a
+    cut piece drops that piece's first or last word half the time, the way a stray word at a clip's edge is
+    missed. A piece that would be written must hold exactly its own line."""
+    rng, luck, got = random.Random(seed), random.Random(seed + 1), Counter()
+    while got["takes"] < takes:
+        take = one_take(studio, rng, False, False)
+        lines, true, heard, texts = take
+        got["takes"] += 1
+        skip = {i for i in range(len(texts)) if luck.random() < 0.5} or {0}
+        if len(skip) == len(texts):
+            skip.discard(luck.randrange(len(texts)))
+        studio.voice.mishear = lambda path, words: (
+            words if len(words) < 3 or luck.random() < 0.5 else words[1:] if edge == "first" else words[:-1])
+        pieces, why = vu.split_take(texts, {"path": studio.tmp / "search.wav", "words": heard}, 0.85, 0.15, 0.05,
+                                    studio.tmp, "search", skip=skip)
+        studio.voice.mishear = None
+        if pieces is None:
+            got["refused"] += 1
+            continue
+        assert not any(pieces[i]["ok"] for i in skip)
+        got[judge(lines, true, pieces)] += 1
+    return dict(got)
+
+
+SKIP_SEARCH = {"first": {"takes": 500, "right": 54, "refused": 446},
+               "last": {"takes": 500, "right": 53, "refused": 447}}
+
+
+@pytest.mark.parametrize("edge", list(SKIP_SEARCH))
+def test_no_later_take_writes_a_wrong_piece_when_the_line_that_lost_words_is_already_voiced(edge, studio):
+    """A wrong cut leaves one piece short of words, and that piece is what shows it. When that line was voiced by
+    an earlier take it must be listened to all the same, or the other piece, heard without its stray edge word,
+    is written with a neighbour's word in it."""
+    got = skip_search(studio, 20261217, 500, edge)
+    assert got.get("WRONG", 0) == 0 and got.get("wrong, failed", 0) == 0
+    assert got == SKIP_SEARCH[edge]
+
+
+def test_a_last_word_timed_a_hair_past_the_end_of_the_take_is_still_inside_its_piece(studio):
+    texts, seq = CASES["normal"]
+    last = len(" ".join(texts).split()) - 1
+    got, holds, _ = cut_case(studio, texts, seq, shift={last: 0.02})
+    assert (got, holds) == ("C", texts)
+    got, why, _ = cut_case(studio, texts, seq, shift={last: 5.0})          # a word that starts past the end is not
+    assert got == "R" and "is not inside the line's own piece" in why
 
 
 # ---------------------------------------------------------------- the bar and the redo

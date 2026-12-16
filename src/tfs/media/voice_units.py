@@ -33,6 +33,8 @@ voiced like this:
       the line with up to SHIFT_MOST words of a neighbour added at either end, or with up to that many of its own
       missing there. A piece cut some words off reads exactly like one of those, whatever its edges look like, so
       this needs no rule about which words meet. A tie is refused as well.
+   Every piece of every take goes through a. to d., the lines voiced by an earlier take too: a take whose cut
+   is not proven on every piece writes nothing.
    The pieces are an exact partition of the take: nothing is dropped and nothing is doubled.
 4. Bar: each line is then judged twice with the letter-match threshold and heard rule a single line must pass: on
    its share of the unit's transcript, and on a transcript of its own cut piece, listened to again on its own.
@@ -364,7 +366,9 @@ def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, d
     """Cuts one scored unit take into its lines and judges each. Returns (pieces, "") or (None, why the take is
     refused). Each piece: audio, sr, dur, words (script words with times from the piece's own start), heard and
     match (of the piece's own transcript), unit_heard and unit_match (its share of the unit's transcript), rule, ok.
-    Positions in `skip` are cut but not listened to again (ok is False for them)."""
+    Every piece is listened to and must pass every check on the cut, in every take: `skip` (the lines already
+    voiced) only says which pieces are not to be written again, and ok is False for them. A line that is not
+    listened to could have lost words to its neighbour with nothing to show it."""
     y, sr = vx.read_wav(Path(pick["path"]).read_bytes())
     dur = len(y) / sr
     words = vx.map_words(" ".join(texts), pick["words"], dur)
@@ -388,6 +392,9 @@ def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, d
     for i in range(len(texts)):                                # every word inside its own piece, none of zero length
         a, b = cuts[i] / sr, cuts[i + 1] / sr
         for k, (w, s, e) in enumerate(words[start:ends[i]], start):
+            if said[k] and s < dur < e:                        # a last word timed a hair past the end of the take
+                e = dur
+                words[k] = (w, s, e)
             if said[k] and not (a <= s < e <= b):
                 return None, (f"the time of {w!r} in line {i + 1} ({s:.2f} to {e:.2f} s) is not inside the line's "
                               f"own piece ({a:.2f} to {b:.2f} s)")
@@ -406,22 +413,22 @@ def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, d
                  "heard": "", "match": 0.0, "rule": "", "ok": False,
                  "unit_heard": " ".join(w for w, s, e in pick["words"] if a <= (s + e) / 2 * sr < b)}
         piece["unit_match"] = vx.letter_match(text, piece["unit_heard"])
-        if i not in skip:
-            wav = tmp / f"{tag}_line{i}.wav"
-            vx.write_wav(wav, piece["audio"], sr)
-            piece["heard"] = vx._transcribe(wav)[0]            # the cut piece, listened to on its own
-            mine = [w for k, (w, _, _) in enumerate(words[start:ends[i]], start) if said[k]]
-            own_heard = [w for w in piece["heard"].split() if vx.norm(w)]
-            for word, end, verb in ((mine[0], False, "begins"), (mine[-1], True, "ends")):
-                if not _edge(mine, own_heard, end):
-                    got = repr(own_heard[-1 if end else 0]) if own_heard else "nothing"
-                    return None, f"the piece cut for line {i + 1} {verb} with {got} where the line {verb} with {word!r}"
-            own_match, shifted, moved = nearest_shift(texts[i - 1] if i else "", text,
-                                                      texts[i + 1] if i + 1 < len(texts) else "", piece["heard"])
-            if own_match - shifted <= SHIFT_MARGIN:
-                return None, (f"the piece cut for line {i + 1} reads no more like its line ({own_match:.3f}) than "
-                              f"like the line with {moved} ({shifted:.3f})")
-            piece["match"] = vx.letter_match(text, piece["heard"])
+        wav = tmp / f"{tag}_line{i}.wav"
+        vx.write_wav(wav, piece["audio"], sr)
+        piece["heard"] = vx._transcribe(wav)[0]                # the cut piece, listened to on its own
+        mine = [w for k, (w, _, _) in enumerate(words[start:ends[i]], start) if said[k]]
+        own_heard = [w for w in piece["heard"].split() if vx.norm(w)]
+        for word, end, verb in ((mine[0], False, "begins"), (mine[-1], True, "ends")):
+            if not _edge(mine, own_heard, end):
+                got = repr(own_heard[-1 if end else 0]) if own_heard else "nothing"
+                return None, f"the piece cut for line {i + 1} {verb} with {got} where the line {verb} with {word!r}"
+        own_match, shifted, moved = nearest_shift(texts[i - 1] if i else "", text,
+                                                  texts[i + 1] if i + 1 < len(texts) else "", piece["heard"])
+        if own_match - shifted <= SHIFT_MARGIN:
+            return None, (f"the piece cut for line {i + 1} reads no more like its line ({own_match:.3f}) than "
+                          f"like the line with {moved} ({shifted:.3f})")
+        piece["match"] = vx.letter_match(text, piece["heard"])
+        if i not in skip:                                      # the bar is asked only of a line still to be written
             piece["rule"] = vx.heard_problem(text, piece["unit_heard"]) or vx.heard_problem(text, piece["heard"])
             piece["ok"] = min(piece["unit_match"], piece["match"]) >= threshold and not piece["rule"]
         start = ends[i]
