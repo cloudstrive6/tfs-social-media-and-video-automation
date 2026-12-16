@@ -328,6 +328,12 @@ PER_DAY = PER_MINUTE.replace("PerMinute", "PerDay").replace("limit: 10", "limit:
     ('{"error": {"message": "limit: 100 requests per day"}}', True),
     ('{"error": {"message": "limit: 10 requests per minute"}}', False),
     ("", False),
+    ('{"quotaId": "RequestsPerDay"}', True), ('{"metric": "voice.example/requests_per_day"}', True),
+    ('{"message": "the daily limit is reached"}', True), ('{"message": "Daily quota"}', True),
+    ('{"message": "limit per-day reached"}', True),
+    ('{"quotaId": "RequestsPerDaylightHour"}', False), ('{"quotaId": "SuperDayPass"}', False),
+    ('{"message": "a super day for it"}', False), ('{"message": "per daytime hour"}', False),
+    ('{"message": "undaily"}', False), ('{"metric": "daily_ish"}', False), ('{"metric": "requests_per_dayx"}', False),
 ])
 def test_only_a_body_that_names_a_per_day_quota_ends_the_day(body, daily, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
@@ -420,7 +426,7 @@ def test_endless_conflicts_are_a_ledger_fault():
 
 
 CORRUPT = [
-    b"", b"not json", b"[]", b'{"v": 2}', b'{"v":1,"day":"2026-12-17"',
+    b"", b"not json", b"[]", b'{"v": 0}', b'{"v": "2"}', b'{"v":1,"day":"2026-12-17"',
     json.dumps(fresh_doc(day="2026-12-16")).encode(),
     json.dumps(fresh_doc(spent=[{"item": "x", "kind": "vertical", "sample": False, "n": -4,
                                  "first": "2026-12-17T08:00:00+00:00", "last": "2026-12-17T08:00:00+00:00"}])).encode(),
@@ -463,6 +469,25 @@ def test_a_production_short_replaces_a_corrupt_object_with_a_fresh_one(body, cap
         "voice requests: the object of 2026-12-17 was corrupt; vertical-a wrote a fresh one, so today's earlier "
         "requests are no longer counted"]
     assert led.reserve(SAMPLE, 82, at(9, 30))[0] == 82       # and the others can use the day again
+
+
+@pytest.mark.parametrize("body", [b'{"v": 2}', json.dumps(fresh_doc(v=2, units=[])).encode(), b'{"v": 99, "day": 7}'])
+def test_an_object_from_newer_code_is_never_rebuilt(body, caplog):
+    led, bucket = ledger()
+    bucket.objects["2026-12-17"] = (body, 1)
+    for w in (SHORT, SAMPLE, LONG):
+        with pytest.raises(vr.LedgerError) as e:
+            led.reserve(w, 2, at())
+        assert not isinstance(e.value, vr.Corrupt)
+        assert str(e.value) == "the request ledger was written by newer code than this"
+    made = []
+    with lease(led, SHORT, 18) as job:                       # the Short goes on, uncounted
+        job.spend()
+        made.append(1)
+    with pytest.raises(tts.VoiceQuotaWait, match="only a production Short may voice without it"):
+        with lease(led, SAMPLE, 2):
+            raise AssertionError("the body must not run")
+    assert made == [1] and bucket.objects["2026-12-17"] == (body, 1) and bucket.writes == 0
 
 
 def test_the_fresh_object_replaces_only_the_corrupt_version_it_read():
@@ -548,8 +573,7 @@ def test_the_ledgers_bucket_client_gives_up_in_seconds(monkeypatch):
 
 
 def test_the_production_ledger_uses_that_client_and_one_object_a_day(monkeypatch):
-    from tfs import state
-    monkeypatch.setattr(state, "enabled", lambda: True)
+    monkeypatch.setenv("S3_BACKUP_BUCKET", "test-bucket")
     led = vr.from_config()
     obj = led.store("2026-12-17")
     assert isinstance(obj, vr._Object) and obj.key == "voice_requests/gemini/2026-12-17.json"
@@ -661,6 +685,57 @@ def test_a_refusal_that_does_not_name_the_day_marks_nothing(error):
     assert led.reserve(SHORT, 18, at(10))[0] == 18 and led.reserve(LONG, 5, at(10))[0] == 5
 
 
+def test_a_request_turned_away_without_using_the_quota_is_taken_back_off_the_count(caplog):
+    led, bucket = ledger()
+    caplog.set_level(logging.INFO, logger="tfs.media.voice_requests")
+    with pytest.raises(RuntimeError):
+        with lease(led, SAMPLE, 20) as job:
+            for _ in range(3):
+                job.spend()
+            raise refused(daily=False)                       # the third request got a per-minute 429
+    assert rows(bucket.doc(), "spent") == [("sample-a", "vertical", True, 2)]
+    assert bucket.doc()["holds"] == [] and bucket.doc()["exhausted"] is None
+    assert caplog.records[-1].getMessage() == (
+        "voice requests: sample-a (sample) made 3, released 17; the last one was turned away (not the per-day "
+        "limit) and is not counted. voice requests 2026-12-17: used 2 of 100 (sample 2), reserved 0, set aside for "
+        "the Short 18, left 80")
+
+
+def test_a_per_day_refusal_and_any_other_error_stay_counted():
+    for error, n in ((refused(), 3), (RuntimeError("Gemini TTS HTTP 500: internal"), 3), (ZeroDivisionError(), 3)):
+        led, bucket = ledger()
+        with pytest.raises(type(error)):
+            with lease(led, SAMPLE, 20) as job:
+                for _ in range(3):
+                    job.spend()
+                raise error
+        assert rows(bucket.doc(), "spent") == [("sample-a", "vertical", True, n)]
+
+
+def test_a_take_back_that_cannot_be_written_leaves_the_request_counted():
+    led, bucket = ledger()
+    with pytest.raises(RuntimeError):
+        with lease(led, SAMPLE, 20) as job:
+            for _ in range(3):
+                job.spend()
+            bucket.write_error = OSError("read-only")
+            raise refused(daily=False)
+    assert rows(bucket.doc(), "spent") == [("sample-a", "vertical", True, 3)]
+    assert rows(bucket.doc(), "holds") == [("sample-a", "vertical", True, 17)]         # it expires on its own
+
+
+def test_a_short_that_ran_uncounted_owes_one_less_after_a_turned_away_request():
+    led, bucket = ledger()
+    bucket.read_error = OSError("down")
+    with pytest.raises(RuntimeError):
+        with lease(led, SHORT, 18) as job:
+            for _ in range(4):
+                job.spend()
+            bucket.read_error = None
+            raise refused(daily=False)
+    assert rows(bucket.doc(), "spent") == [("vertical-a", "vertical", False, 3)]
+
+
 def test_a_job_with_everything_voiced_never_touches_the_bucket():
     led, bucket = ledger()
     bucket.read_error = OSError("down")
@@ -761,10 +836,45 @@ def test_a_bad_config_lets_only_the_short_through():
 
 
 # ---------------------------------------------------------------- a machine with no bucket at all
+BUCKET = {"S3_BACKUP_BUCKET": "test-bucket", "S3_ACCESS_KEY_ID": "test-id", "S3_SECRET_ACCESS_KEY": "test-secret-not-real"}
+
+
+def bucket_settings(monkeypatch, names):
+    for name, value in BUCKET.items():
+        if name in names:
+            monkeypatch.setenv(name, value)
+        else:
+            monkeypatch.delenv(name, raising=False)
+
+
 def test_without_any_bucket_setting_there_is_no_ledger(monkeypatch):
-    from tfs import state
-    monkeypatch.setattr(state, "enabled", lambda: False)
+    assert vr.BUCKET_SETTINGS == tuple(BUCKET)
+    bucket_settings(monkeypatch, ())
     assert vr.from_config() is None
+
+
+@pytest.mark.parametrize("names", [
+    ("S3_BACKUP_BUCKET",), ("S3_ACCESS_KEY_ID",), ("S3_SECRET_ACCESS_KEY",),
+    ("S3_BACKUP_BUCKET", "S3_ACCESS_KEY_ID"), ("S3_BACKUP_BUCKET", "S3_SECRET_ACCESS_KEY"),
+    ("S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"),
+])
+def test_a_partly_set_bucket_is_a_failing_ledger_not_an_uncounted_machine(names, monkeypatch, caplog):
+    import boto3
+    bucket_settings(monkeypatch, names)
+    monkeypatch.setattr(boto3, "client", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no network in tests")))
+    vr._client.cache_clear()
+    led = vr.from_config()
+    assert isinstance(led, vr.Ledger)
+    made = []
+    with vr.Lease(led, SHORT, 18, clock=lambda: at(9)) as job:           # the Short goes on
+        job.spend()
+        made.append(1)
+    for w in (SAMPLE, LONG, LONG_SAMPLE, UNKNOWN):
+        with pytest.raises(tts.VoiceQuotaWait, match="only a production Short may voice without it"):
+            with vr.Lease(led, w, 2, clock=lambda: at(9)):
+                raise AssertionError("the body must not run")
+    assert made == [1] and not any("NOT COUNTED" in r.getMessage() for r in caplog.records)
+    vr._client.cache_clear()
 
 
 @pytest.mark.parametrize("w", [SHORT, SAMPLE, LONG, LONG_SAMPLE, UNKNOWN])
@@ -952,7 +1062,7 @@ def test_a_per_minute_refusal_waits_but_does_not_mark_the_day(narrator):
     with pytest.raises(tts.VoiceRateLimited):
         tts.synthesize(script(3), narrator.out, item="sample-a", kind="vertical", sample=True)
     doc = narrator.bucket.doc()
-    assert rows(doc, "spent") == [("sample-a", "vertical", True, 2)] and doc["exhausted"] is None
+    assert rows(doc, "spent") == [("sample-a", "vertical", True, 1)] and doc["exhausted"] is None  # 1 sent, 1 turned away
     narrator.plan["error_at"] = None
     assert len(tts.synthesize(script(3), narrator.out, item="sample-a", kind="vertical", sample=True)) == 3
 
@@ -1030,7 +1140,7 @@ PIECE = {"id": "vertical-2026-12-17", "kind": "vertical", "status": "planned", "
 def test_a_quota_wait_has_its_own_alert_with_the_numbers(monkeypatch):
     wait = tts.VoiceQuotaWait("vertical-2026-12-17 (vertical) waits for the voice: " + why(20, 18, 0, 82, 18))
     assert produce(monkeypatch, PIECE, wait) == [(
-        "voice_quota", "Voice requests: vertical-2026-12-17 (vertical) waits for the voice: needs 20 voice requests "
+        "voice_quota_short", "Voice requests: vertical-2026-12-17 (vertical) waits for the voice: needs 20 voice requests "
         "in the worst case; 18 are left for it today (used 0 of 100, reserved 82, set aside for the Short 18); the "
         f"day ends {ENDS}. No request was wasted; it is retried every run and no other voice is used.")]
 
@@ -1043,7 +1153,7 @@ def test_a_rate_limited_voice_keeps_its_own_alert(monkeypatch):
 def test_a_partly_voiced_long_form_is_waiting_too(monkeypatch):
     it = {"id": "long-2026-12-17", "kind": "long_form", "status": "planned", "data": {}}
     wait = tts.VoiceQuotaWait("long-2026-12-17 (long_form) voiced 41 lines in this sitting (50 requests) and waits")
-    assert [key for key, _ in produce(monkeypatch, it, wait)] == ["voice_quota"]
+    assert [key for key, _ in produce(monkeypatch, it, wait)] == ["voice_quota"]         # not the Short's key
 
 
 @pytest.mark.parametrize("it", [

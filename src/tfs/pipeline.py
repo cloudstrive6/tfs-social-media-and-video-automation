@@ -1167,7 +1167,8 @@ def produce(item_id: str) -> bool:
             if _voice_who(item)["sample"]:
                 log.warning("%s: a sample waits for voice requests; no alert is sent (%s)", item_id, e)
             else:
-                _alert_once("voice_quota", f"Voice requests: {str(e)[:600]}. No request was wasted; it is retried "
+                key = "voice_quota_short" if item.get("kind") == "vertical" else "voice_quota"   # one never hides the other
+                _alert_once(key, f"Voice requests: {str(e)[:600]}. No request was wasted; it is retried "
                             "every run and no other voice is used.")
         elif isinstance(e, VoiceRateLimited):        # the owner hears once that a Short is waiting for its voice
             _alert_once("voice_limit", f"\u23f8\ufe0f {item_id}: the narrator voice is rate-limited. The piece waits "

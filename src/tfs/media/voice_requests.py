@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-from .tts import VoiceQuotaWait
+from .tts import VoiceQuotaWait, _gemini_rate_limited
 from .voice_budget import Conflict, R2Store
 
 log = logging.getLogger(__name__)
@@ -49,7 +49,10 @@ PREFIX = "voice_requests/gemini/"   # outside state/ and voice/, so no sync or c
 TRIES = 20                          # attempts when other runs change the object at the same moment
 ZONE = "America/Los_Angeles"        # the provider's quota day is this zone's calendar day
 CONNECT_S, READ_S, ATTEMPTS = 3, 5, 3   # the ledger's own bucket client: a hung bucket costs seconds
-_PER_DAY = re.compile(r"per[\s_-]?day|\bdaily\b", re.I)
+# a per-day quota named in a refusal: the quota-id segment "PerDay", or the words "per day" / "daily"
+_PER_DAY = re.compile(r"PerDay(?![a-z])|(?i:(?<![a-z0-9])per[ _-]day(?![a-z0-9])|(?<![a-z0-9_])daily(?![a-z0-9_]))")
+VERSION = 1                         # the object format this code reads and writes
+BUCKET_SETTINGS = ("S3_BACKUP_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY")
 _zone_warned = False
 
 
@@ -149,7 +152,7 @@ def quota_day(now: datetime, reset_hour: int) -> tuple[str, datetime, datetime]:
 
 # ---------------------------------------------------------------- the day's document
 def _fresh(cfg: _Config, name: str, start: datetime, end: datetime) -> dict:
-    return {"v": 1, "day": name, "starts": start.isoformat(), "ends": end.isoformat(), "limit": cfg.limit,
+    return {"v": VERSION, "day": name, "starts": start.isoformat(), "ends": end.isoformat(), "limit": cfg.limit,
             "spent": [], "holds": [], "exhausted": None, "rebuilt": None, "updated": start.isoformat()}
 
 
@@ -168,7 +171,7 @@ def _entry_ok(e, times: tuple[str, ...]) -> bool:
 def _parse(body: bytes, name: str) -> dict:
     try:
         doc = json.loads(body)
-        if not isinstance(doc, dict) or doc["v"] != 1 or doc["day"] != name:
+        if not isinstance(doc, dict) or doc["v"] != VERSION or doc["day"] != name:
             raise ValueError("not this day's object")
         for t in ("starts", "ends", "updated"):
             _utc(datetime.fromisoformat(doc[t]))
@@ -189,6 +192,15 @@ def _parse(body: bytes, name: str) -> dict:
         return doc
     except (LedgerError, KeyError, TypeError, ValueError, AttributeError) as e:
         raise LedgerError("the request ledger is corrupt") from e
+
+
+def _newer(body: bytes) -> bool:
+    """True when the object says it has a higher format version than this code knows."""
+    try:
+        v = json.loads(body)["v"]
+    except (KeyError, TypeError, ValueError):
+        return False
+    return type(v) is int and v > VERSION
 
 
 def _is_short(e: dict) -> bool:
@@ -227,7 +239,13 @@ def _mine(rows: list[dict], w: Who) -> dict | None:
 
 
 def _count(doc: dict, w: Who, n: int, now: datetime) -> None:
-    if n <= 0:
+    """Adds `n` requests to the item's row. A negative `n` takes requests back off it (never below zero)."""
+    if n < 0:
+        row = _mine(doc["spent"], w)
+        if row is not None:
+            row["n"] = max(0, row["n"] + n)
+        return
+    if n == 0:
         return
     at, row = _utc(now).isoformat(), _mine(doc["spent"], w)
     if row is None:
@@ -254,6 +272,8 @@ class Ledger:
         try:
             return store, _parse(body, name), version, False
         except LedgerError as e:
+            if _newer(body):                               # newer code wrote it: never replaced, by anyone
+                raise LedgerError("the request ledger was written by newer code than this") from e
             if healer is None or not healer.short:
                 raise Corrupt(version) from e
         doc = _fresh(cfg, name, start, end)
@@ -327,8 +347,9 @@ class Ledger:
         return self._change(now, change, healer=w)
 
     def settle(self, w: Who, n: int, now: datetime, refused: bool = False) -> dict:
-        """Ends a job: counts `n` requests not counted yet, releases the item's reserve, and records that the voice
-        refused a request because of its per-day limit (`refused`)."""
+        """Ends a job: counts `n` requests not counted yet (a negative `n` takes back requests that were counted
+        but that the voice turned away without using the day's quota), releases the item's reserve, and records
+        that the voice refused a request because of its per-day limit (`refused`)."""
         def change(cfg: _Config, doc: dict):
             before = json.dumps(doc, sort_keys=True)
             _count(doc, w, n, now)
@@ -373,10 +394,10 @@ class _Object(R2Store):
 
 def from_config() -> Ledger | None:
     """The production ledger, or None on a machine with no state bucket configured at all (nothing to share the
-    count through): the caller then runs uncounted and says so loudly."""
-    from .. import state
-    from ..config import channel
-    if not state.enabled():
+    count through): the caller then runs uncounted and says so loudly. "Not at all" means the bucket name and
+    both keys are absent; with only some of them set the bucket counts as configured and failing."""
+    from ..config import channel, env
+    if not any(env(name) for name in BUCKET_SETTINGS):
         return None
     raw = (channel().get("tts", {}).get("gemini", {}) or {}).get("quota")
     return Ledger(raw, lambda day: _Object(f"{PREFIX}{day}.json"))
@@ -472,9 +493,12 @@ class Lease:
     def __exit__(self, kind, exc, tb) -> bool:
         if self.ledger is None or (self.need <= 0 and not self.made):
             return False
-        refused = exc is not None and not isinstance(exc, VoiceQuotaWait) and day_limit(exc)
+        ours = exc is not None and not isinstance(exc, VoiceQuotaWait)
+        refused = ours and day_limit(exc)
+        # a 429 that is not the per-day limit did not use the day's quota: its request comes back off the count
+        back = 1 if ours and not refused and self.made and _gemini_rate_limited(exc) else 0
         try:
-            numbers = self.ledger.settle(self.who, self.owed, self.clock(), refused=refused)
+            numbers = self.ledger.settle(self.who, self.owed - back, self.clock(), refused=refused)
         except LedgerError as e:
             log.warning("voice requests: %s made %d (%d not in the books): settle failed (%s)",
                         self._tag(), self.made, self.owed, e)
@@ -482,5 +506,7 @@ class Lease:
         self.owed = 0
         log.info("voice requests: %s made %d, released %d%s. %s", self._tag(), self.made,
                  max(0, self.granted - self.made),
-                 "; the voice refused (per-day limit), the day is marked exhausted" if refused else "", _text(numbers))
+                 "; the voice refused (per-day limit), the day is marked exhausted" if refused
+                 else "; the last one was turned away (not the per-day limit) and is not counted" if back else "",
+                 _text(numbers))
         return False
