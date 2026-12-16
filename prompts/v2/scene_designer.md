@@ -134,11 +134,13 @@ toward every character limit.
 Nothing may stand still for more than 3 seconds, and code sees to that itself: it spreads the rules, lines, rows,
 places and points of a part over its time, writes a quote or a card in step by step, and when a part still has
 nothing new to land it makes what is on screen move again. So a part of 7 to 12 seconds is fine with any template.
-A `cue` is followed only when it lands within 3 seconds of the thing before it; a later cue is ignored and the
-thing lands sooner. The first document of a `doc_list`, and the bubble of a `question` with no `lead`, land as the
-part opens whatever their cue, because the screen is empty until then. A long stretch still reads better with
-more on it: two cards, a rule or a row for each thing
-the narrator says.
+A thing with a `cue` lands on that cue, never before it, however long the wait: code fills the wait itself. Before
+the cue of a `doc_list` the blank sheets are pinned and the names are written on the cue; before the cue of a
+`question` with no `lead` the bubble stands empty and its words land on the cue; a quote or a card is written in
+and its highlight lands on the cue. So give a cue only where the narrator really says the thing, give the cues of
+one part in the order they are spoken (a thing whose cue comes before the cue of the thing above it lands late),
+and do not cue the last word of a part. A long stretch still reads better with more on it: two cards, a rule or a
+row for each thing the narrator says.
 
 Copied words (quotes and rules) follow three more rules, checked by code. Each run comes from inside ONE sentence of
 the entry: never join words across a full stop. A run may not come after a denying word in its sentence (`not`, `no`,

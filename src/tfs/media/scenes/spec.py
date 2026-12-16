@@ -17,6 +17,7 @@ SHORTEST = {"hook": 1.5, "doc_list": 1.5, "quote": 3.0, "cards": 2.5, "question"
 SHORT = 1.2                                   # seconds, for a template with no figure of its own above
 LEAD = 0.4                                    # a timed thing needs this long before its scene ends, to be seen
 HOLD = 3.0                                    # seconds a scene may stand with nothing new landing on it
+EPS = 1e-6                                    # times are sums of rounded seconds: 31.342 - 29.842 is not quite 1.5
 MOVING = ("hook", "end")                      # the town moves by itself for as long as these are on screen
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 HANDLE = re.compile(r"@[A-Za-z0-9._]{1,30}")
@@ -64,7 +65,7 @@ def _hook(p, w, s):
     _text(p, f"{w}.small", s.get("small"), 40, needed=False)
     if s.get("prop") is not None:
         _text(p, f"{w}.prop.title", s["prop"].get("title") if isinstance(s["prop"], dict) else None, 18)
-    if number(s.get("prop_t")) and number(s.get("t0")) and s["prop_t"] < s["t0"] + 0.2:
+    if number(s.get("prop_t")) and number(s.get("t0")) and s["prop_t"] < s["t0"] + 0.2 - EPS:
         p.append(f"{w}.prop_t must be at least 0.2 s after the scene starts")
 
 
@@ -99,7 +100,7 @@ def _cards(p, w, s):
     if "in_t" in cards[0]:
         p.append(f"{w}.cards[0].in_t is not used: the first card is there from the start of the scene")
     if len(cards) == 2 and number(s.get("t0")):
-        if not number(cards[1].get("in_t")) or cards[1]["in_t"] < s["t0"] + 0.5:
+        if not number(cards[1].get("in_t")) or cards[1]["in_t"] < s["t0"] + 0.5 - EPS:
             p.append(f"{w}.cards[1].in_t must be a time at least 0.5 s after the scene starts")
 
 
@@ -183,7 +184,7 @@ def _sources(p, w, s):
     landed = [i["in_t"] for i in items if number(i.get("in_t"))]
     if landed != sorted(landed):
         p.append(f"{w}.items must land in the order they are listed")
-    if "follow_t" in s and number(s.get("t1")) and (not number(s["follow_t"]) or s["follow_t"] > s["t1"] - 0.5):
+    if "follow_t" in s and number(s.get("t1")) and (not number(s["follow_t"]) or s["follow_t"] > s["t1"] - 0.5 + EPS):
         p.append(f"{w}.follow_t must be at least 0.5 s before the scene ends")
 
 
@@ -280,7 +281,7 @@ def check(sp: dict) -> list[str]:
             break
         if abs(t0 - before) > 0.011:
             problems.append(f"{where} starts at {t0}, but the scene before it ends at {before}")
-        if t1 - t0 < SHORTEST.get(kind, SHORT):
+        if t1 - t0 < SHORTEST.get(kind, SHORT) - EPS:
             problems.append(f"{where} ({kind}) lasts {t1 - t0:.2f} s, and needs {SHORTEST.get(kind, SHORT)} s")
         before = t1
         FIELDS[kind](problems, where, s)
@@ -289,7 +290,7 @@ def check(sp: dict) -> list[str]:
         found: list = []
         _times(found, where, s)
         for name, t in found:
-            if not number(t) or not t0 <= t <= t1 - LEAD:
+            if not number(t) or not t0 - EPS <= t <= t1 - LEAD + EPS:
                 problems.append(f"{name} is {t!r}: it must be inside its scene ({t0} to {t1}) and at least "
                                 f"{LEAD} s before its end")
         still, since = _hold(s) if kind not in MOVING else (0.0, t0)

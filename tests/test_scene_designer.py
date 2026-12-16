@@ -307,7 +307,8 @@ def test_recap_rows_land_one_by_one_on_their_cues_or_spread_over_the_scene():
 def test_the_film_ends_soon_after_the_voice_unless_the_last_line_is_too_short():
     assert sd.tail([0.4, 10.0], 20.0) == sd.TAIL <= 0.4          # with the 0.4 s the voice track ends on: under 0.8 s
     short = sd.tail([0.4, 10.0], 12.0)                           # two seconds of last line cannot hold both scenes
-    assert short > sd.TAIL and 12.0 + short - (10.0 - sd.EARLY) >= spec.SHORTEST["graph"] + spec.SHORTEST["end"]
+    assert short > sd.TAIL
+    assert 12.0 + short - (10.0 - sd.EARLY) >= spec.SHORTEST["graph"] + spec.SHORTEST["end"] - spec.EPS
     plan, problems = plan_of(good())
     assert problems == [] and plan["scenes"][-1]["t1"] - plan["scenes"][-1]["t0"] >= spec.SHORTEST["end"]
     words, starts, total = timing()
@@ -1375,8 +1376,12 @@ def test_the_film_ends_as_soon_as_its_own_last_part_allows():
     plan, problems = alone("doc_list", 4.0, None, 1.0)        # a one-second closing line under a recap
     words, starts, voiced, longest = timed(0.35, [" ".join("w" * 9), "w " * 11, "w w w"])
     assert problems == [] and plan["duration"] < longest and plan["scenes"][-2]["kind"] == "sources"
-    need = spec.SHORTEST["sources"] + 0.2 + spec.SHORTEST["end"]
-    assert plan["duration"] - plan["scenes"][-2]["t0"] == pytest.approx(need, abs=0.01)
+    need = spec.SHORTEST["sources"] + spec.SHORTEST["end"]     # no more than the two templates need, to the hair
+    assert plan["duration"] - plan["scenes"][-2]["t0"] == pytest.approx(need, abs=0.002)
+    recap, end = plan["scenes"][-2:]
+    assert recap["t1"] - recap["t0"] >= spec.SHORTEST["sources"] - spec.EPS
+    assert end["t1"] - end["t0"] >= spec.SHORTEST["end"] - spec.EPS
+    assert plan["duration"] - voiced < 2.95                    # the worst case: a one-second last line under a recap
 
 
 # ---------------------------------------------------------------- templates on trial
@@ -1430,7 +1435,8 @@ def test_only_a_sample_is_offered_the_templates_on_trial(monkeypatch):
     assert pipeline._trial_kinds({"id": "sample-vertical-1", "data": {}}) == ["map", "graph"]       # the id alone
     assert pipeline._trial_kinds({"id": "vertical-1", "data": {"sample": True}}) == ["map", "graph"]
     monkeypatch.setattr(pipeline, "channel", lambda: {"video": {}})
-    assert pipeline._trial_kinds(item()) == []
+    assert pipeline._trial_kinds(item()) == ["map", "graph"]      # a setting left out takes nothing off trial
+    assert "TRIAL_KINDS" in settings                              # and the settings file says where the rest is
     brief = (ROOT / "prompts" / "v2" / "scene_designer.md").read_text(encoding="utf-8")
     assert "A kind in `kinds_off` must not be used" in brief
 
@@ -1635,10 +1641,272 @@ def test_one_wild_word_time_does_not_drag_the_words_after_it():
 
 
 @pytest.mark.parametrize("name", ["question", "doc_list"])
-def test_a_scene_that_opens_empty_shows_its_first_thing_at_once_whatever_its_cue(name):
+def test_a_scene_that_opens_empty_shows_a_shell_at_once_and_its_words_on_the_cue(name):
     for at in (None, 0.3, 0.9):
-        scene = alone(name, 9.0, at)[0]["scenes"][1]
-        first = scene["bubble_t"] if name == "question" else scene["docs_t"]
-        assert first - scene["t0"] <= sd.FIRST + 0.001, (at, first, scene["t0"])
-    led = alone("question led", 9.0, 0.3)[0]["scenes"][1]     # a lead is on screen first, so the bubble keeps its cue
-    assert led["lead_t"] - led["t0"] <= sd.FIRST and led["bubble_t"] - led["t0"] > 2.0
+        plan, problems = alone(name, 9.0, at)
+        scene = plan["scenes"][1]
+        thing = scene["bubble_t"] if name == "question" else scene["docs_t"]
+        shell = scene.get("shell_t", (scene.get("shells_t") or [thing])[0])
+        assert problems == [] and min(shell, thing) - scene["t0"] <= sd.FIRST + 0.001, (at, shell, thing)
+        if at is not None:                                    # the thing itself keeps step with the voice
+            assert thing == said(min(25, int(at * 26))), (at, thing)
+            assert shell < thing and spec.hold(plan) <= spec.HOLD
+    led = alone("question led", 9.0, 0.3)[0]["scenes"][1]     # a lead is on screen first, so no shell is needed
+    assert led["lead_t"] - led["t0"] <= sd.FIRST and led["bubble_t"] == said(7) and "shell_t" not in led
+
+
+def said(i: int) -> float:
+    """The second the narrator of alone() starts word i of the part under test."""
+    return round(0.4 + 9 * 0.35 + 0.35 + 0.35 * i, 3)
+
+
+def lone(part: sd.Part, seconds: float, last: float = 6.0) -> tuple[dict, list[str]]:
+    """alone() for a part made by the test, with its own cues."""
+    ALONE["made here"] = lambda: part
+    try:
+        return alone("made here", seconds, None, last)
+    finally:
+        del ALONE["made here"]
+
+
+def test_a_cued_thing_lands_on_its_cue_however_long_the_wait_and_beats_fill_it():
+    cue, at = "w1x20", said(20)                               # seven seconds into a twelve-second part
+    for part in (
+            sd.Part(kind="doc_list", script_scenes=[2], sources=["S1", "S2", "S3"], cue=cue),
+            sd.Part(kind="question", script_scenes=[2], lines=["OTHER ID FOR?"], cue=cue),
+            sd.Part(kind="question", script_scenes=[2], lead="ASK:", lines=["OTHER ID", "FOR?"], cue=cue),
+            sd.Part(kind="quote", script_scenes=[2], source="S1", quote=QUOTE, mark="valid and sufficient", cue=cue),
+            sd.Part(kind="cards", script_scenes=[2], cards=[
+                sd.Card(source="S2", rules=[RULE2], mark="AUTHENTICATION", cues=[cue])]),
+            sd.Part(kind="cards", script_scenes=[2], cards=[
+                sd.Card(source="S3", rules=["STRICTER CHECKS", RULE3], cues=["", cue])]),
+            sd.Part(kind="cards", script_scenes=[2], cards=[
+                sd.Card(source="S2", rules=[RULE2]), sd.Card(source="S3", rules=["STRICTER CHECKS"], cues=[cue])]),
+            sd.Part(kind="sources", script_scenes=[2], head="ASK FIRST", items=[
+                sd.Item(source="S1", rule="VALID AND SUFFICIENT PROOF OF IDENTITY", cue=cue)])):
+        plan, problems = lone(part, 12.0)
+        s = plan["scenes"][1]
+        assert problems == [] and spec.hold(plan) <= spec.HOLD, (part.kind, problems, spec.hold(plan))
+        cards = s.get("cards") or [{}]
+        landed = (s.get("docs_t") or s.get("bubble_t") or s.get("mark_t") or cards[0].get("mark_t")
+                  or (cards[-1]["in_t"] + 0.4 if "in_t" in cards[-1] else None)
+                  or (cards[0]["rules_t"][1] if "cards" in s else s["items"][0]["in_t"]))
+        assert landed == pytest.approx(at, abs=0.001), (part.kind, landed, at)
+        first = min(t for _, t in walk(s))                    # and the frame is never empty while it waits
+        assert part.kind == "sources" or first - s["t0"] <= sd.FIRST + 0.001, (part.kind, first)   # a recap: heading
+    docs = lone(sd.Part(kind="doc_list", script_scenes=[2], sources=["S1", "S2", "S3"], cue=cue), 12.0)[0]["scenes"][1]
+    assert docs["shells_t"] == sorted(docs["shells_t"]) and docs["shells_t"][-1] < docs["docs_t"] <= docs["each_t"][0]
+    asked = lone(sd.Part(kind="question", script_scenes=[2], lines=["OTHER ID", "FOR?"], cue=cue), 12.0)[0]["scenes"][1]
+    assert asked["shell_t"] < asked["bubble_t"] == asked["lines_t"][0] and "beats_t" in asked
+    quote = lone(sd.Part(kind="quote", script_scenes=[2], source="S1", quote=QUOTE, mark="valid and sufficient",
+                         cue=cue), 12.0)[0]["scenes"][1]
+    assert quote["open_t"] - quote["t0"] <= 1.3 + spec.EPS and quote["build_t"][-1] < quote["mark_t"]
+
+
+def walk(node, path: str = ""):
+    """Every (name, time) a scene holds."""
+    found: list = []
+    spec._times(found, path, {k: v for k, v in node.items() if k not in ("t0", "t1")})
+    return found
+
+
+def test_a_cue_at_the_very_end_of_a_part_is_met_within_half_a_second_and_the_plan_still_passes():
+    for name in ("doc_list", "question", "question led", "quote marked", "cards marked", "two cards", "sources"):
+        for seconds in (4.0, 7.0, 12.0):
+            plan, problems = alone(name, seconds, 0.999)
+            s, count = plan["scenes"][1], max(1, round(seconds / 0.35))
+            assert problems == [] and spec.hold(plan) <= spec.HOLD, (name, seconds, problems)
+            cards = s.get("cards") or [{}]
+            landed = (s.get("docs_t") or s.get("bubble_t") or s.get("mark_t") or cards[0].get("mark_t")
+                      or (s["items"][0]["in_t"] if "items" in s else None))
+            if landed is not None:
+                assert said(count - 1) - landed <= 0.5, (name, seconds, landed, said(count - 1))
+
+
+def test_cues_spoken_in_the_wrong_order_keep_the_listed_order_and_nothing_comes_ahead_of_the_voice():
+    def rows(*cues):
+        part = sd.Part(kind="sources", script_scenes=[2], head="ASK FIRST", items=[
+            sd.Item(source="S1", rule="VALID AND SUFFICIENT PROOF OF IDENTITY", cue=c) for c in cues])
+        plan, problems = lone(part, 12.0)
+        assert problems == [] and spec.hold(plan) <= spec.HOLD
+        return [i["in_t"] for i in plan["scenes"][1]["items"]]
+    assert rows("w1x4", "w1x12", "w1x24") == [said(4), said(12), said(24)]
+    swapped = rows("w1x20", "w1x5", "w1x24")                  # the second row waits for the first: late, never early
+    assert swapped[0] == said(20) and swapped[1] == pytest.approx(said(20) + 0.3) and swapped[2] == said(24)
+    between = rows("w1x4", "", "w1x24")                       # a row with no cue goes between the two that have one
+    assert between[0] == said(4) and between[2] == said(24) and said(4) + 0.3 <= between[1] <= said(24) - 0.3
+    assert between[1] - between[0] <= spec.HOLD               # and that one never waits longer than the hold
+    opening = rows("", "w1x20")                               # with no cue before it, it opens the board
+    assert opening[0] - (said(0) - sd.EARLY) <= sd.FIRST and opening[1] == said(20)
+    assert sd._placed([None, None], 0.0, 0.4, 9.3, 9.55, 0.3, 1) == [0.4, pytest.approx(3.367, abs=0.001)]
+
+
+def test_a_later_rule_never_lands_before_the_rule_above_it_is_written_and_highlighted():
+    def card(seconds, cues, mark="AUTHENTICATION", rules=(RULE2, RULE3)):
+        plan, problems = lone(sd.Part(kind="cards", script_scenes=[2], cards=[
+            sd.Card(source="S2", rules=list(rules), mark=mark, cues=list(cues))]), seconds)
+        assert problems == [] and spec.hold(plan) <= spec.HOLD, (seconds, cues, problems)
+        return plan["scenes"][1]["cards"][0], plan["scenes"][1]
+    c, _ = card(12.0, ["w1x20", "w1x6"])                      # the second rule's cue is spoken first
+    assert c["mark_t"] == said(20) and c["rules_t"][1] == pytest.approx(said(20) + 0.3)
+    assert c["build_t"][-1] < c["mark_t"] <= c["rules_t"][1]
+    c, _ = card(12.0, ["w1x6", "w1x20"])                      # in spoken order both keep their cues
+    assert c["mark_t"] == said(6) and c["rules_t"][1] == said(20)
+    c, _ = card(12.0, ["", "w1x4"])                           # a first rule with no cue is done before the second's
+    assert c["build_t"][-1] < c["mark_t"] <= c["rules_t"][1] - 0.3 and c["rules_t"][1] == said(4)
+    for seconds in (2.6, 3.0, 3.5):                           # too short for both: the first is written faster
+        count = max(1, round(seconds / 0.35))
+        c, s = card(seconds, [f"w1x{count - 1}", f"w1x{count - 1}"])
+        assert c["build_t"][-1] <= c["mark_t"] <= c["rules_t"][1] - 0.3 + 0.001, (seconds, c)
+        assert c["rules_t"][1] <= s["t1"] - spec.LEAD
+    c, _ = card(12.0, ["w1x20", "w1x6"], mark="")             # with no highlight the same floor holds
+    assert c["build_t"][-1] < c["rules_t"][1] and c["rules_t"][1] >= said(20)
+
+
+def test_a_card_with_no_cue_does_not_push_the_cued_things_of_the_card_before_it_ahead_of_the_voice():
+    part = sd.Part(kind="cards", script_scenes=[2], cards=[
+        sd.Card(source="S2", rules=[RULE2, RULE3], mark="AUTHENTICATION", cues=["w1x20", "w1x26"]),
+        sd.Card(source="S3", rules=["STRICTER CHECKS"])])
+    plan, problems = lone(part, 12.0)
+    first, second = plan["scenes"][1]["cards"]
+    assert problems == [] and first["mark_t"] == said(20) and first["rules_t"][1] == said(26)
+    assert second["in_t"] >= first["rules_t"][1] + 0.45 - 0.001 and second["in_t"] <= plan["scenes"][1]["t1"] - 1.2
+
+
+# ---------------------------------------------------------------- times that are sums of rounded seconds
+def test_a_scene_of_exactly_its_shortest_time_is_not_refused_for_a_rounding_hair():
+    assert 32.324 - 30.824 < spec.SHORTEST["end"]             # the two rounded times are 1.4999999999999964 apart
+    sp = {"id": "a", "duration": 32.324, "captions": [], "scenes": [
+        {"kind": "hook", "t0": 0.0, "t1": 30.824, "big": "2 IDs?"},
+        {"kind": "end", "t0": 30.824, "t1": 32.324, "bubble": "ASK FIRST"}]}
+    assert spec.check(sp) == []
+    sp["scenes"][1]["t0"] = sp["scenes"][0]["t1"] = 30.834    # a hundredth short is still refused
+    assert any("(end) lasts" in p for p in spec.check(sp))
+    assert 6.3 - spec.LEAD < 5.9                              # and a time exactly LEAD before the end is inside
+    edge = {"id": "a", "duration": 6.3, "captions": [], "handle": "@h", "scenes": [
+        {"kind": "hook", "t0": 0.0, "t1": 2.1, "big": "2 IDs?", "prop": {"title": "ID"}, "prop_t": 0.2},
+        {"kind": "sources", "t0": 2.1, "t1": 6.3, "head": "ASK", "follow_t": 5.8, "beats_t": [4.2],
+         "items": [{"rule": "A B", "label": "L", "in_t": 5.9}]}]}
+    assert spec.check(edge) == [], spec.check(edge)
+    edge["scenes"][1]["items"][0]["in_t"] = 5.91
+    assert any("at least 0.4 s before its end" in p for p in spec.check(edge))
+
+
+def test_the_short_last_line_that_failed_every_try_now_makes_a_plan():
+    starts, voiced = [0.4, 27.744], 31.192                    # a 3.4 s closing line under a recap
+    words = [{"w": f"w{i}", "t0": round(0.4 + i * 0.3, 3), "t1": round(0.65 + i * 0.3, 3), "brk": False}
+             for i in range(90)]
+    words += [{"w": f"z{i}", "t0": round(27.744 + i * 0.3, 3), "t1": round(27.994 + i * 0.3, 3), "brk": False}
+              for i in range(10)]
+    told = Script(scenes=[Scene(id=1, chapter="", speaker="N", text="a b", visual=""),
+                          Scene(id=2, chapter="", speaker="N", text="c d", visual="")], sources=SOURCES)
+    design = sd.Design.model_validate({"labels": [{"source": "S1", "label": "Memorandum No. 2025-012"}], "parts": [
+        {"kind": "hook", "script_scenes": [1], "big": "2 IDs?"},
+        {"kind": "sources", "script_scenes": [2], "head": "ASK WHAT THE OTHER ID IS FOR",
+         "items": [{"source": "S1", "rule": "VALID AND SUFFICIENT PROOF OF IDENTITY"}]}], "end_bubble": ["ASK FIRST"]})
+    for total, voice in ((round(voiced + sd.tail(starts, voiced), 3), voiced), (32.324, None)):
+        plan, problems = sd.make_plan(design, told, words, starts, total, "v-1", "@h", voice)
+        assert problems == [], (total, problems)
+        end = plan["scenes"][-1]
+        assert end["t1"] - end["t0"] >= spec.SHORTEST["end"] - spec.EPS
+    assert end["t1"] == 32.324                                # the film length whose ending was refused five times
+    made = sd.design({"id": "vertical-1"}, told, "- x y z valid and sufficient proof of identity [S1]\n", words, starts,
+                     round(voiced + sd.tail(starts, voiced), 3), "2 IDs?", "@h", call=lambda user: design,
+                     check=passes, voiced=voiced)
+    assert made[0]["scenes"][-1]["kind"] == "end"
+
+
+def test_no_length_of_last_line_makes_the_ending_a_hair_too_short():
+    import random
+    rng, kinds = random.Random(1), ("sources", "question", "cards", "quote")
+    lasts = {"sources": sd.Part(kind="sources", script_scenes=[3], head="ASK WHAT THE OTHER ID IS FOR",
+                                items=[sd.Item(source="S1", rule="VALID AND SUFFICIENT PROOF")]),
+             "question": sd.Part(kind="question", script_scenes=[3], lead="ASK:", lines=["WHAT IS THE", "OTHER ID?"]),
+             "cards": sd.Part(kind="cards", script_scenes=[3], cards=[sd.Card(source="S2", rules=[RULE2])]),
+             "quote": sd.Part(kind="quote", script_scenes=[3], source="S1", quote=QUOTE)}
+    told = Script(scenes=[Scene(id=i + 1, chapter="", speaker="N", text="x y", visual="") for i in range(3)],
+                  sources=SOURCES)
+    for trial in range(1500):
+        kind = kinds[trial % 4]
+        words, starts, t = [], [], 0.4
+        for d in (rng.uniform(3, 8), rng.uniform(3, 8), rng.uniform(1.0, 5.0)):
+            starts.append(round(t, 3))
+            n = max(2, int(d / 0.33))
+            words += [{"w": f"w{j}", "t0": round(t + j * d / n, 3), "t1": round(t + (j + 0.8) * d / n, 3),
+                       "brk": j == n - 1} for j in range(n)]
+            t = round(t + d + 0.35, 3)
+        voiced = round(t - 0.35 + 0.4, 3)
+        design = sd.Design(labels=good().labels, end_bubble=["ASK FIRST"], parts=[
+            sd.Part(kind="hook", script_scenes=[1], big="2 IDs?"),
+            sd.Part(kind="cards", script_scenes=[2], cards=[sd.Card(source="S2", rules=[RULE2])]), lasts[kind]])
+        longest = round(voiced + sd.tail(starts, voiced), 3)
+        plan, problems = sd.make_plan(design, told, sd.in_order(words), starts, longest, "v-1", "@h", voiced)
+        assert problems == [], (trial, kind, starts, voiced, problems)
+
+
+# ---------------------------------------------------------------- templates on trial: closed whatever the settings
+@pytest.mark.parametrize("settings,extra", [
+    ({"video": {"scenes_trial_kinds": ["map", "graph"]}}, []),
+    ({"video": {}}, []),                                      # the line left out
+    ({"video": {"scenes_trial_kinds": None}}, []),
+    ({"video": {"scenes_trial_kinds": False}}, []),
+    ({"video": {"scenes_trial_kinds": []}}, []),
+    ({"video": {"scenes_trial_kinds": "map"}}, []),           # one name as text is one name, not three letters
+    ({"video": {"scenes_trial_kinds": "map, graph"}}, []),
+    ({"video": {"scenes_trial_kinds": "quote, Cards "}}, ["quote", "cards"]),
+    ({"video": {"scenes_trial_kinds": ["Map", "GRAPH", " quote "]}}, ["quote"]),
+    ({"video": {"scenes_trial_kinds": [["map", "graph"]]}}, []),             # a list inside the list
+    ({"video": {"scenes_trial_kinds": {"map": True}}}, []),
+    ({"video": {"scenes_trial_kinds": [3, None, True, "", "question"]}}, ["question"]),
+    ({"video": None}, []),
+    ({"video": "yes"}, []),
+    ({}, []),
+])
+def test_no_shape_of_the_setting_takes_a_template_off_trial(monkeypatch, settings, extra):
+    monkeypatch.setattr(pipeline, "channel", lambda: settings)
+    assert pipeline._trial_kinds(item()) == ["map", "graph", *extra]
+    assert pipeline._trial_kinds({"id": "sample-vertical-1", "data": {"sample": True}}) == []
+    words, starts, total = timing()
+    with pytest.raises(sd.DesignError):                       # and a plan that shows one is refused with that list
+        sd.design(item(), script(), DATA, words, starts, total, "2 IDs?", "@handle", call=lambda user: charted(),
+                  check=passes, kinds_off=pipeline._trial_kinds(item()))
+
+
+def test_a_plan_with_a_template_on_trial_is_never_drawn_for_a_short_that_will_be_posted(monkeypatch):
+    import inspect
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {}})
+    words, starts, total = timing()
+    plan, _ = sd.design(item(), script(), DATA, words, starts, total, "2 IDs?", "@handle",
+                        call=lambda user: charted(), check=passes)            # a plan that came to hold a map
+    with pytest.raises(sd.DesignError) as refused:
+        pipeline._no_trial_scene(item(), plan)
+    assert "still on trial" in str(refused.value) and len(refused.value.problems) == 2
+    pipeline._no_trial_scene({"id": "sample-vertical-1", "data": {"sample": True}}, plan)     # a sample may show it
+    pipeline._no_trial_scene(item(), plan_of(good())[0])
+    with pytest.raises(sd.DesignError):                       # the id alone does not make a sample
+        pipeline._no_trial_scene({"id": "sample-vertical-1", "data": {}}, plan)
+    made = inspect.getsource(pipeline._scenes_video)          # and the gate stands between the plan and the page
+    assert made.index("sd.design(") < made.index("_no_trial_scene(item, plan)") < made.index("scenes_page.render(")
+
+
+# ---------------------------------------------------------------- a refusal names what to mend
+@pytest.mark.parametrize("rule,source,why", [
+    ("THE RATE ROSE 6.5", "The rate rose 6.5% in 2024.", "the source writes 6.5%: keep its sign"),
+    ("A FEE OF 5,000", "It sets a fee of " + chr(0x20b1) + "5,000 for each card.",
+     "the source writes " + chr(0x20b1) + "5,000: keep its sign"),
+    ("FELL BY 3.2%", "The index fell by -3.2% last year.", "the source writes -3.2%: keep its sign"),
+    ("THE AGENCY SPENT " + chr(0x20b1) + "45", "The agency spent " + chr(0x20b1) + "45 million on machines.",
+     "the source goes on with 'million': keep it or stop before the number"),
+    ("ABOUT 1.2", "About 1.2 milyong tao ang sakop.", "the source goes on with 'milyong': keep it or stop before"),
+    ("EFFECTIVE JANUARY 15 2026", "The order is effective January 15, 2026 for all banks.",
+     "the source writes January 15, 2026: keep its comma"),
+    ("12400 ENROLLED IN CEBU", "12,400 enrolled in Cebu in the first month.",
+     "the source writes 12,400: keep its commas"),
+])
+def test_a_changed_or_cut_number_is_refused_with_its_cause_in_plain_words(rule, source, why):
+    miss = sd._copied(rule, [source])
+    assert why in miss, miss
+    card = change("parts.3.cards.0", {"source": "S2", "rules": [rule], "mark": "", "cues": []})
+    found = sd.fact_problems(card, script(), DOSSIER + f"- {source} [S2]\n", "2 IDs?")
+    assert len(found) == 1 and "card 1 rule 1" in found[0] and why in found[0], found
+    assert sd._copied("WORDS THAT ARE NOT THERE", [source]) == "WORDS THAT ARE NOT THERE"     # no cause is made up

@@ -462,6 +462,35 @@ def test_the_real_page_builds_late_beats_and_a_quote_written_in_by_stages(tmp_pa
     assert "s.beats_t" in script and "immediateRender: false" in script
 
 
+def shelled() -> dict:
+    """The plan with what code adds before a late cue: blank sheets on a doc_list and an empty bubble on a question."""
+    sp = plan()
+    sp["scenes"][1].update(docs_t=6.0, shells_t=[4.15, 5.0], beats_t=[5.5])
+    sp["scenes"][4].pop("lead")
+    sp["scenes"][4].update(shell_t=20.3, bubble_t=23.0, lines_t=[23.0, 23.5], beats_t=[21.6])
+    sp["scenes"][5]["beats_t"] = [24.9]                         # a beat before the first row: the heading swells
+    return sp
+
+
+def test_a_wait_for_a_late_cue_is_drawn_with_blank_sheets_and_an_empty_bubble():
+    assert spec.check(shelled()) == []
+    assert spec.hold(shelled()) <= spec.HOLD
+    script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
+    assert "s.shells_t" in script and "s.shell_t" in script   # the page draws what the plan times
+    assert ": at >= s.t0 + 0.6 ? bar : null" in script        # a recap with no row yet swells its heading
+    doc = script[script.index("  doc_list(s) {"):script.index("  quote(s) {")]
+    ask = script[script.index("  question(s) {"):script.index("  map(s) {")]
+    for layout in (doc, ask):                                  # every step is on the one timeline, so a frame at any
+        assert "setTimeout" not in layout and "requestAnimationFrame" not in layout    # time is the same each render
+        assert "Math.random" not in layout and "Date." not in layout
+
+
+@pytest.mark.skipif(bool(_real_browser()), reason=_real_browser() or "ready")
+def test_the_real_page_builds_the_blank_sheets_and_the_empty_bubble(tmp_path):
+    page.build_project(shelled(), tmp_path / "shells")
+    page.confirm(tmp_path / "shells")
+
+
 def _has_glyph(path, code: int) -> bool:
     """True when a TrueType file maps this character (read from its format 4 table, with no font library)."""
     import struct

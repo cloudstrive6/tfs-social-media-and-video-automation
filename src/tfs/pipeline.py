@@ -642,6 +642,7 @@ def _scenes_video(item: dict, d: Path, script: Script, hook_text: str = "") -> l
     handle = str(channel().get("channel", {}).get("handle") or "")
     plan, _ = sd.design(item, script, _dossier(d), words, starts, longest, hook_text, handle,
                         saved=d / "scenes_design.json", notes=notes, kinds_off=_trial_kinds(item), voiced=voiced)
+    _no_trial_scene(item, plan)
     total = plan["duration"]                                # a short breath after the voice, then the film ends
     voice = np.pad(voice.astype(np.float32), (0, max(0, int(total * atlas_plan.SR) - len(voice))))
     (d / "scenes.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -1089,10 +1090,37 @@ def _is_sample(item: dict) -> bool:
     return item["id"].startswith("sample-") and (item.get("data") or {}).get("sample") is True
 
 
+TRIAL_KINDS = ("map", "graph")       # scene templates on trial, whatever the settings say or leave out
+
+
 def _trial_kinds(item: dict) -> list[str]:
-    """The scene templates this item may not use: the ones still on trial (`video.scenes_trial_kinds`), for anything
-    that will be posted. Only a sample may show them."""
-    return [] if _is_sample(item) else [str(k) for k in channel().get("video", {}).get("scenes_trial_kinds") or []]
+    """The scene templates this item may not use: the ones still on trial, for anything that will be posted. Only a
+    sample may show them. The list is TRIAL_KINDS plus whatever `video.scenes_trial_kinds` names, so a setting that
+    is missing, empty or mistyped can only add to it. The setting may be a list of names or one text with commas;
+    names are read in small letters without spaces round them, and anything that is not a name is left out."""
+    if _is_sample(item):
+        return []
+    settings = channel()
+    video = settings.get("video") if isinstance(settings, dict) else None
+    listed = video.get("scenes_trial_kinds") if isinstance(video, dict) else None
+    if isinstance(listed, str):
+        listed = listed.split(",")
+    out = list(TRIAL_KINDS)
+    for name in listed if isinstance(listed, (list, tuple, set, frozenset)) else ():
+        name = name.strip().lower() if isinstance(name, str) else ""
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def _no_trial_scene(item: dict, plan: dict) -> None:
+    """A second gate, after the designer's own: a plan for anything that will be posted is never drawn when one of
+    its scenes uses a template on trial, however the plan came to hold it."""
+    held = [k for k in _trial_kinds(item) if any(s.get("kind") == k for s in plan.get("scenes") or [])]
+    if held:
+        from .agents.scene_designer import DesignError
+        raise DesignError(f"{item['id']}: the plan uses a scene template that is still on trial",
+                          [f"the `{k}` template is switched off for this Short and may not be used" for k in held])
 
 
 def produce(item_id: str) -> bool:

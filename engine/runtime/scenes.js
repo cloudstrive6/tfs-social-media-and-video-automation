@@ -209,7 +209,8 @@ const build = {
     tl.to(city.state, { pull: 0.5, duration: s.t1 - turn, ease: "power1.inOut" }, turn);
   },
 
-  /* two or three documents, each pinned with its full label */
+  /* two or three documents, each pinned with its full label. With shells_t the sheets are pinned first, with two
+     faint lines where the name will go, and each name is typed on its sheet when its own time comes */
   doc_list(s) {
     const t = or(s.docs_t, s.t0 + 0.4), n = s.docs.length, high = 250, gap = 46, top = 850 - (n * high + (n - 1) * gap) / 2;
     const made = s.docs.map((label, k) => {
@@ -217,8 +218,17 @@ const build = {
       box(card, "pin", { left: 433, top: -14 });
       const text = box(card, "abs cour", { left: 40, top: 0, textAlign: "center", color: "#1E1A16" }, label);
       credit(text, 820); text.style.top = (high - text.offsetHeight) / 2 + 6 + "px";
-      const at = or((s.each_t || [])[k], t + k * 0.22);
+      const named = or((s.each_t || [])[k], t + k * 0.22), shell = (s.shells_t || [])[k];
+      const at = typeof shell === "number" ? Math.min(shell, named) : named;
       hidden(card); land(card, at, k % 2 ? { rotation: 4 } : {});
+      if (at < named) {
+        const blank = [box(card, "abs", { left: 170, top: 92, width: 560, height: 22, background: "#D8CBAA" }),
+          box(card, "abs", { left: 260, top: 142, width: 380, height: 22, background: "#D8CBAA" })];
+        hidden(text);
+        tl.to(blank, { autoAlpha: 0, duration: 0.12 }, named - 0.06);
+        rise(text, named, { y: 14 });
+        tl.fromTo(card, { scale: 1 }, { scale: 1.035, duration: 0.15, ease: "power2.out", yoyo: true, repeat: 1, immediateRender: false }, named);
+      }
       return { card, at };
     });
     /* the pinned documents swell in turn */
@@ -328,12 +338,25 @@ const build = {
     lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 70, 790)); });
     lines.forEach((line) => { line.style.fontSize = size + "px"; });
     const tBub = or(s.bubble_t, s.t0 + 0.6);
+    /* with shell_t the bubble comes first with three dots in it, as someone about to speak, and the words take the
+       place of the dots at bubble_t */
+    const tShell = typeof s.shell_t === "number" && s.shell_t < tBub ? s.shell_t : null, tIn = tShell === null ? tBub : tShell;
     hidden([bub, ...lines].concat(lead ? [lead] : []));
     if (lead) rise(lead, or(s.lead_t, s.t0 + 0.15), { y: 40 });
-    tl.fromTo(bub, { autoAlpha: 0, scale: 0.4 }, { autoAlpha: 1, scale: 1, duration: 0.34, ease: "back.out(1.7)" }, tBub);
+    tl.fromTo(bub, { autoAlpha: 0, scale: 0.4 }, { autoAlpha: 1, scale: 1, duration: 0.34, ease: "back.out(1.7)" }, tIn);
+    let dots = null;
+    if (tShell !== null) {
+      dots = box(bub, "abs", { left: 295, top: 345, width: 300, height: 100 });
+      const each = [0, 1, 2].map((k) => box(dots, "abs", { left: k * 110, top: 15, width: 70, height: 70, borderRadius: "50%", background: "#1E1A16" }));
+      hidden(each);
+      each.forEach((dot, k) => pop(dot, tShell + 0.3 + k * 0.16, 0.2));
+      tl.to(dots, { autoAlpha: 0, scale: 0.6, duration: 0.1, ease: "power2.in" }, tBub - 0.1);
+      tl.fromTo(bub, { scale: 1 }, { scale: 1.05, duration: 0.15, ease: "power2.out", yoyo: true, repeat: 1, immediateRender: false }, tBub);
+      dots.dataset.swell = 1.25;
+    }
     lines.forEach((line, n) => tl.fromTo(line, { autoAlpha: 0, scale: 1.35 }, { autoAlpha: 1, scale: 1, duration: 0.18, ease: "back.out(2.2)" },
       or((s.lines_t || [])[n], tBub + 0.4 + n * 0.35)));
-    beats(s, (at) => (at >= tBub + 0.4 ? bub : lead));
+    beats(s, (at) => (at >= tBub + 0.4 ? bub : dots && at >= tShell + 0.9 && at < tBub - 0.5 ? dots : lead));
   },
 
   /* the country as a paper cut-out, with one to three places marked as they are named. The plan only names the
@@ -484,7 +507,7 @@ const build = {
     /* a beat on the recap: the rows that have landed swell in turn */
     beats(s, (at, k) => {
       const up = rows.filter((row, n) => or(s.items[n].in_t, s.t0 + 0.4 + n * spread) + 0.4 <= at);
-      return up.length ? up[k % up.length] : null;
+      return up.length ? up[k % up.length] : at >= s.t0 + 0.6 ? bar : null;
     });
     if (mark) tl.to(mark, { color: "#F2C230", duration: 0.3 }, or(s.mark_t, s.t0 + 0.5));
     if (typeof s.follow_t === "number") {

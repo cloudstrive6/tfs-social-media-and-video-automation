@@ -358,7 +358,40 @@ def _copied(text: str, sources: list[str], guard: bool = True, tie=None) -> str:
                              and _scale_next(sentence[marks[end - 1][2]:marks[end][2]]))
                 found = found or (tied and not apart and not cut_short and not (guard and turned))
         if not found:
-            return run.strip()
+            why = _number_slip(plain(run), said, books)
+            return run.strip() + (f" ({why})" if why else "")
+    return ""
+
+
+def _unsigned(token: str) -> str:
+    """A number token without its minus, peso and percent signs and its commas; a word as it is."""
+    return token.strip("-%\u20b1").replace(",", "") if _digits(token) else token
+
+
+def _number_slip(run: str, said: list[tuple[str, int, int]], books: list[tuple[str, list]]) -> str:
+    """Why a run was not found, in plain words, when its words are all there in a row and only a number is written
+    another way or cut off: a dropped sign, a dropped comma, or a `million` left behind. "" for any other fault."""
+    want = [t for t, _, _ in said]
+    loose = [_unsigned(t) for t in want]
+    for sentence, marks in books:
+        book = [t for t, _, _ in marks]
+        for i in at([_unsigned(t) for t in book], loose):
+            end = i + len(want)
+            for k, token in enumerate(want):
+                if token != book[i + k]:
+                    theirs = sentence[marks[i + k][1]:marks[i + k][2]]
+                    same = token.replace(",", "") == book[i + k].replace(",", "")
+                    return f"the source writes {theirs}: keep its {'commas' if same else 'sign'}"
+            for k in range(len(want) - 1):
+                if _digits(want[k]) and _digits(want[k + 1]):
+                    theirs = _between(sentence, marks[i + k], marks[i + k + 1])
+                    if _between(run, said[k], said[k + 1]) != theirs:
+                        whole = sentence[marks[i + max(0, k - 1)][1]:marks[i + k + 1][2]]
+                        return (f"the source writes {whole}: " +
+                                ("keep its comma" if "," in theirs else "write the two numbers as it does"))
+            if _digits(want[-1]) and end < len(marks) and _scale_next(sentence[marks[end - 1][2]:marks[end][2]]):
+                return (f"the source goes on with '{sentence[marks[end][1]:marks[end][2]]}': keep it or stop "
+                        "before the number")
     return ""
 
 
@@ -1205,7 +1238,7 @@ def tail(starts: list[float], voiced: float, kind: str = "") -> float:
     assumed: that is the most film a plan may ask for, and make_plan gives back what its own last part leaves over."""
     longest = max(v for k, v in spec.SHORTEST.items() if k not in ("hook", "end"))
     room = voiced - (starts[-1] - EARLY) if starts else voiced
-    return round(max(TAIL, spec.SHORTEST.get(kind, longest) + 0.2 + spec.SHORTEST["end"] - room), 3)
+    return round(max(TAIL, spec.SHORTEST.get(kind, longest) + spec.SHORTEST["end"] - room), 3)
 
 
 def timing_problems(script: Script, words, starts, total) -> list[str]:
@@ -1243,6 +1276,42 @@ def _paced(wants: list[float], since: float, lo: float, hi: float, gap: float | 
         if gap is not None and out:
             t = max(t, before + gap)
         out.append(clamp(t, lo, hi))
+    return out
+
+
+def _placed(said: list[float | None], since: float, lo: float, hi: float, last: float, gap: float,
+            spare: int = 0) -> list[float]:
+    """Times for things that land one after another on a scene. `said` gives, for each, the second the narrator
+    says its cue, or None. A thing with a cue lands on that cue (up to `last`, the latest a thing can still be
+    seen): it is never moved earlier to fill a wait, and it is only later when the thing listed before it has not
+    landed yet. So cues spoken in the wrong order keep the listed order, and none comes ahead of the voice. The
+    things with no cue are spread between the cued ones on either side of them (from lo, and up to hi after the
+    last cue, with `spare` empty places kept at the end), and those never wait longer than the hold allows (see
+    _soon). Each comes at least `gap` after the one before."""
+    out: list[float] = []
+    i, n = 0, len(said)
+    while i < n:
+        before = out[-1] if out else None
+        if said[i] is not None:
+            out.append(clamp(said[i] if before is None else max(said[i], before + gap), lo, last))
+            i += 1
+            continue
+        j = i
+        while j < n and said[j] is None:
+            j += 1
+        k, start = j - i, lo if before is None else before
+        if j < n:                                            # up to the next cue
+            end = max(start, min(said[j], last))
+            wants = [start + (m + (before is not None)) * (end - start) / (k + (before is not None)) for m in range(k)]
+        elif before is None:                                 # no cue at all: over the whole scene
+            wants = [lo + m * max(0.0, hi - lo) / (k + spare) for m in range(k)]
+        else:                                                # after the last cue
+            wants = [start + (m + 1) * max(0.0, hi - start) / (k + 1) for m in range(k)]
+        for want in wants:
+            prev = out[-1] if out else since
+            t = _soon(want, prev)
+            out.append(clamp(max(t, prev + gap) if out else t, lo, last))
+        i = j
     return out
 
 
@@ -1287,8 +1356,9 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
     first = dict(zip(ids, starts))
     cuts = [0.0] + [round(first[p.script_scenes[0]] - EARLY, 3) for p in design.parts[1:]]
     if voiced is not None and len(cuts) > 1:               # no more film after the voice than this last part needs
-        total = min(total, round(voiced + tail([cuts[-1] + EARLY], voiced, design.parts[-1].kind), 3))
-    need = spec.SHORTEST.get(design.parts[-1].kind, spec.SHORT) + 0.2      # what the last part must keep
+        total = min(total, voiced + tail([cuts[-1] + EARLY], voiced, design.parts[-1].kind))
+    total = round(total, 3)                                # every scene boundary is a whole millisecond
+    need = spec.SHORTEST.get(design.parts[-1].kind, spec.SHORT)            # what the last part must keep
     end_t0 = round(total - min(END, max(spec.SHORTEST["end"], total - cuts[-1] - need)), 3)
     cuts.append(end_t0)
     scenes: list[dict] = []
@@ -1306,8 +1376,13 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
                 s["prop_t"] = clamp(cue if cue is not None else t0 + 0.55 * d, t0 + 0.25, t1 - 0.45)
         elif p.kind == "doc_list":
             s["docs"] = [labels.get(sid, "") for sid in p.sources]
-            # the screen is empty until the first document lands, so a cue later than FIRST is not waited for
-            s["docs_t"] = clamp(min(cue, t0 + FIRST) if cue is not None else t0 + 0.15, t0, t1 - 0.45)
+            # The documents are named on their cue. A cue later than FIRST would leave the board empty until
+            # then, so their blank sheets are pinned first, one by one over the wait, and the names are written
+            # on them when the narrator gets there.
+            s["docs_t"] = clamp(cue if cue is not None else t0 + 0.15, t0, t1 - 0.45)
+            if s["docs_t"] > t0 + FIRST:
+                step = min(STEP, (s["docs_t"] - (t0 + 0.15)) / len(p.sources))
+                s["shells_t"] = [clamp(t0 + 0.15 + i * step, t0, t1 - 0.45) for i in range(len(p.sources))]
             if t1 - s["docs_t"] > spec.HOLD:               # a long scene pins its documents one by one
                 step = min(STEP, (t1 - s["docs_t"]) / max(1, len(p.sources)))
                 s["each_t"] = [clamp(s["docs_t"] + i * step, t0, t1 - 0.45) for i in range(len(p.sources))]
@@ -1316,15 +1391,18 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
             if p.mark:
                 s["mark"] = p.mark
             # The sheet lands and opens early, whatever the cue, and the words are written in a few at a time. The
-            # highlight starts on its cue when that comes within STEP of the words, and is drawn to the end of the
-            # scene. With nothing to highlight the words alone are spread, and beats fill what is left.
-            mark = clamp(cue if cue is not None else t0 + 0.4 * d, t0 + 1.6, t1 - 1.2)
+            # highlight starts on its cue, however long that is after the words, and is drawn to the end of the
+            # scene: beats fill the wait. With nothing to highlight the words alone are spread.
+            mark = (clamp(cue, t0 + 1.6, t1 - 0.45) if cue is not None
+                    else clamp(t0 + 0.4 * d, t0 + 1.6, t1 - 1.2))
             opened = round(min(mark - 0.45, t0 + 1.3), 3)
             shown, count = round(opened + 0.3, 3), len(p.quote.split())
             s |= {"label_t": round(t0 + 0.1, 3), "sheet_t": round(t0 + 0.7, 3), "open_t": opened}
             if p.mark:
-                mark = _soon(mark, shown)
-                s |= {"mark_t": mark, "mark_end_t": clamp(t1 - 0.8, mark + 0.4, t1 - spec.LEAD)}
+                if cue is None:
+                    mark = _soon(mark, shown)
+                drawn = min(t1 - spec.LEAD, max(mark + 0.4, t1 - 0.8))       # a late cue leaves a short sweep
+                s |= {"mark_t": mark, "mark_end_t": round(max(mark + 0.05, drawn), 3)}
                 done = max(shown, mark - 0.25)
             else:
                 done = shown + max(0.0, min(0.5 * (count - 1), 0.6 * (t1 - 0.6 - shown)))
@@ -1336,12 +1414,20 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
                 s["lead"] = p.lead
                 s["lead_t"] = clamp(t0 + 0.25, t0, t1 - 0.45)
             s["lines"] = list(p.lines)
-            bubble = clamp(cue if cue is not None else t0 + 0.3 * d, t0 + 0.3, t1 - 1.2)
-            # with no lead the screen is empty until the bubble comes, so it comes at once
-            bubble = s["bubble_t"] = _soon(bubble, s["lead_t"]) if p.lead else min(bubble, round(t0 + FIRST, 3))
+            if cue is not None:
+                # The question is asked on its cue. With no lead the screen would be empty until then, so the
+                # bubble itself comes at once, with nothing in it yet, and its words land on the cue.
+                bubble = clamp(cue, t0 + 0.3, t1 - 0.45)
+                if not p.lead and bubble > t0 + FIRST:
+                    s["shell_t"] = round(t0 + 0.3, 3)
+            else:
+                bubble = clamp(t0 + 0.3 * d, t0 + 0.3, t1 - 1.2)
+                bubble = _soon(bubble, s["lead_t"]) if p.lead else min(bubble, round(t0 + FIRST, 3))
+            s["bubble_t"] = bubble
             # the lines are spread over the rest of the scene, as the rows of a recap are
-            step = min(STEP, max(0.0, t1 - (bubble + 0.4)) / max(1, len(p.lines)))
-            s["lines_t"] = [clamp(bubble + 0.4 + i * step, bubble, t1 - 0.45) for i in range(len(p.lines))]
+            said = bubble if "shell_t" in s else bubble + 0.4
+            step = min(STEP, max(0.0, t1 - said) / max(1, len(p.lines)))
+            s["lines_t"] = [clamp(said + i * step, bubble, t1 - 0.45) for i in range(len(p.lines))]
         elif p.kind == "sources":
             s["head"] = p.head
             if p.mark:
@@ -1349,13 +1435,13 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
             # the rows land one by one: on their cues, or else spread over the scene with the highlight and the
             # follow line after them, so the board is built while the narrator talks and never stands finished
             lo, hi = t0 + 0.4, t1 - 0.7
-            step = max(0.0, hi - lo) / (len(p.items) + bool(p.mark))
             said = [find(it.cue, words, t0, t1) if it.cue else None for it in p.items]
-            times = _paced([at if at is not None else lo + i * step for i, at in enumerate(said)], t0, lo, hi, 0.3)
+            times = _placed(said, t0, lo, hi, t1 - 0.45, 0.3, bool(p.mark))
             s["items"] = [{"rule": it.rule, "label": labels.get(it.source, ""), "in_t": t}
                           for it, t in zip(p.items, times)]
             if p.mark and times:
-                s["mark_t"] = clamp(_soon(max(times[-1] + 0.3, (times[-1] + hi) / 2), times[-1]), lo, hi)
+                s["mark_t"] = clamp(_soon(max(times[-1] + 0.3, (times[-1] + hi) / 2), times[-1]), lo,
+                                    max(hi, times[-1]))
             if handle:
                 s["follow_t"] = clamp(cue if cue is not None else hi, t0, t1 - 0.55)
         elif p.kind == "map":
@@ -1423,27 +1509,39 @@ def _cards(p: Part, labels: dict[str, str], words: list[dict], t0: float, t1: fl
     """One or two cards with their times. The caller has already refused three or more."""
     out: list[dict] = []
     two = len(p.cards) == 2
-    in_t = None
+    cued = [[find(card.cues[i], words, t0, t1) if i < len(card.cues) and card.cues[i] else None
+             for i in range(len(card.rules))] for card in p.cards]
+    in_t = first_cue = None
     if two:
-        said = [find(c, words, t0, t1) for c in p.cards[1].cues if c]
-        first_cue = min((c for c in said if c is not None), default=None)
-        in_t = clamp(first_cue - 0.4 if first_cue is not None else (t0 + t1) / 2, t0 + 0.6, t1 - 1.5)
+        # The second card comes just before its own first cue. With no cue it comes half way, or after the last
+        # cue of the first card when that is later: a thing with no cue never pushes a cued one ahead of the voice.
+        first_cue = min((c for c in cued[1] if c is not None), default=None)
+        in_t = first_cue - 0.4 if first_cue is not None else (t0 + t1) / 2
+        in_t = max([in_t, *(c + 0.45 for c in cued[0] if c is not None)])
+        in_t = clamp(in_t, t0 + 0.6, t1 - (0.85 if first_cue is not None else 1.2))
     for n, card in enumerate(p.cards):
         lo = (t0 if n == 0 else in_t) + 0.25                 # real words a quarter second after the card
         hi = max(lo, (in_t - 0.45 if two else t1 - 0.45) if n == 0 else t1 - 0.45)
         c: dict = {"label": labels.get(card.source, ""), "rules": list(card.rules)}
         if n == 1:
             c["in_t"] = in_t
-        said = [find(card.cues[i], words, t0, t1) if i < len(card.cues) and card.cues[i] else None
-                for i in range(len(card.rules))]
+        said = cued[n]
         # The first rule starts with its card and is written a few words at a time up to its cue, where the
-        # highlight lands. With no cue, or one too close to the card, it takes about a second, and longer on a
-        # long scene with many words. A cue never parts two words by more than STEP.
+        # highlight lands, however long the wait: beats fill it. With no cue, or one too close to the card, it
+        # takes about a second, and longer on a long scene with many words. A card with a second rule keeps room
+        # for it after the first: when the scene is too short for both, the first is written faster.
         count = len(card.rules[0].split()) if card.rules else 0
+        top = max(lo, hi - 0.3 * (len(card.rules) - 1))
         soon = min(lo + 1.3, max(lo + 0.5, hi - 0.6))           # sooner on a card that has little time left
         soon = max(soon, lo + 0.25 + min(0.5 * (count - 1), 0.45 * (hi - lo)))
-        peak = clamp(said[0] if said and said[0] is not None and said[0] > lo + 0.6 else soon, lo, hi)
-        peak = min(peak, round(lo + STEP * max(1, count - 1), 3))
+        if said and said[0] is not None and said[0] > lo + 0.6:
+            peak = clamp(said[0], lo, top)
+        else:
+            # with no cue of its own it is done before the cue of the rule under it, when there is time
+            below = min((c for c in said[1:] if c is not None), default=None)
+            if below is not None:
+                top = max(lo, min(top, max(lo + 0.5, below - 0.3)))
+            peak = min(clamp(soon, lo, top), round(lo + STEP * max(1, count - 1), 3))
         done = max(lo, peak - 0.25)
         c["build_t"] = _write_in(count, lo, done)
         last = peak
@@ -1452,10 +1550,15 @@ def _cards(p: Part, labels: dict[str, str], words: list[dict], t0: float, t1: fl
             c["mark_t"] = peak
             # the highlight is drawn across what is left of a long scene, for SWEEP seconds at most
             last = c["mark_end_t"] = round(min(max(peak + 0.5, min(hi - 0.9, peak + SWEEP)), t1 - spec.LEAD - 0.01), 3)
-        later = _paced([said[i] if said[i] is not None else peak + 0.5 + 0.9 * (i - 1)
-                        for i in range(1, len(card.rules))], last, lo, hi)
+        # A later rule lands on its cue, and never before the rule above it is written and its highlight has
+        # started. With no cue it follows half a second after.
+        later: list[float] = []
+        for i in range(1, len(card.rules)):
+            above = later[-1] if later else peak
+            want = said[i] if said[i] is not None else peak + 0.5 + 0.9 * (i - 1)
+            later.append(clamp(max(want, above + 0.3), lo, hi))
         c["rules_t"] = [round(lo, 3), *later]
-        if n == 0 and two and in_t > max(last, *later, done) + STEP:
+        if n == 0 and two and first_cue is None and in_t > max(last, *later, done) + STEP:
             in_t = round(max(last, *later, done) + STEP, 3)   # the second card does not wait on a first that is done
         out.append(c)
     return out
