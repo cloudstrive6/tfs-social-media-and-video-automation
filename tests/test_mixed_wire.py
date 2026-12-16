@@ -58,7 +58,7 @@ def test_build_video_routes_to_mixed_when_locked(tmp_path, monkeypatch):
 
     monkeypatch.setattr(pipeline, "_build_mixed", fake_mixed)
     monkeypatch.setattr(pipeline, "_build_atlas", fake_atlas)
-    item = {"id": "sample-vertical-1", "kind": "vertical", "status": "planned", "data": {}}
+    item = {"id": "sample-vertical-1", "kind": "vertical", "status": "planned", "data": {"sample": True}}
     out = pipeline._build_video(item, d, script=None, hook=None)
     assert called == {"mixed": True}
     assert out[0].name == "video.mp4"

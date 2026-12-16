@@ -236,10 +236,14 @@ class LookError(RuntimeError):
     """A Short that is not in the scene look while that is the only look Shorts are made and posted in."""
 
 
+class SceneFault(RuntimeError):
+    """The scene look broke while building, with a plan that had passed. `produce` gives it one more go."""
+
+
 def _scenes_only(item: dict) -> bool:
     """True for a real Short while video.scenes_vertical is on: the scene look or nothing (owner, 2026-12-16).
     Samples keep every look, so another look can still be tried without being posted."""
-    return (item.get("kind") == "vertical" and not item["id"].startswith("sample-")
+    return (item.get("kind") == "vertical" and not _is_sample(item)      # the same test that keeps a sample unbooked
             and channel().get("video", {}).get("scenes_vertical") is True)
 
 
@@ -256,7 +260,13 @@ def _build_video(item: dict, d: Path, script: Script, hook: HookReview) -> tuple
     Mixed and scenes run only when format.json (or a channel switch / sample override) says so. No look stands in
     for the scene look: a Short whose scene plan is refused or faulty fails, and nothing is posted for it."""
     if _use_scenes(item, d):
-        return _build_scenes(item, d, script, hook)
+        from .agents.scene_designer import DesignError
+        try:
+            return _build_scenes(item, d, script, hook)
+        except (UsageLimitError, VoiceDeferred, RoundDeferred, DesignError):
+            raise                                      # resumes later as usual, or a refused plan: never retried
+        except Exception as e:                         # noqa: BLE001 - a fault while drawing (browser, encoder)
+            raise SceneFault(f"{type(e).__name__}: {e}") from e
     if _scenes_only(item):
         raise LookError(f"{item['id']}: begun in another look; Shorts are made in the scene look only")
     if _use_mixed(item, d):
@@ -1105,6 +1115,12 @@ def produce(item_id: str) -> bool:
                     "Top up / upgrade and it resumes by itself.")
     except Exception as e:
         log.exception("production failed for %s", item_id)
+        again = (db.get_item(item_id) or {}).get("data", {}).get("look_retries", 0)
+        if isinstance(e, SceneFault) and _scenes_only(item) and again < 1:
+            # no other look stands in now, so a one-off fault (browser, encoder, a model hiccup) gets one more go
+            db.set_status(item_id, item["status"], str(e)[:2000], look_retries=again + 1)
+            notify.send(f"\u26a0\ufe0f {item_id}: the scene look hit a fault ({type(e).__name__}); one retry on the next run")
+            return True
         db.set_status(item_id, "failed", str(e)[:2000])
         notify.send(f"❌ Production failed: {item_id}: {e}")
     return True
@@ -1240,6 +1256,8 @@ def _publish_due() -> int:
         if held and _scenes_only(held) and _look(held["id"]) != "scenes":
             db.finish_post(post["id"], "skipped", error="not in the scene look; Shorts post in that look only")
             log.warning("%s: %s not posted, it is not in the scene look", post["item_id"], post["platform"])
+            _alert_once(f"look_{post['item_id']}", f"\u23ed\ufe0f {post['item_id']}: not posted, it is not in the scene "
+                        "look and Shorts post in that look only.", hours=48)
             continue
         if now() - datetime.fromisoformat(post["slot_at"]) > timedelta(hours=6):
             db.finish_post(post["id"], "skipped", error="missed slot by >6h")

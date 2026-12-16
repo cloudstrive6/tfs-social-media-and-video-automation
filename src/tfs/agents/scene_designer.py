@@ -752,9 +752,9 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
     problems: list[str] = []
     told: list[str] = []                                     # every refusal so far, so a fixed fault does not return
     tries: list[dict] = []
-    made = None
+    made, mend = None, False
     for n in range(ATTEMPTS):
-        made = call(ask(script, dossier, words, starts, total, hook_text, told, notes, made))
+        made = call(ask(script, dossier, words, starts, total, hook_text, told, notes, made if mend else None))
         plan, problems = _judge(made, script, dossier, words, starts, total, hook_text, item["id"], handle)
         if not problems:
             problems = check_problems(made, check(check_ask(made, script, dossier, hook_text)))
@@ -766,6 +766,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
                                              "design": made.model_dump()}, ensure_ascii=False, indent=1),
                                  encoding="utf-8")
             return plan, made
+        mend = bool(plan)                                    # a plan that could not be built is not one to mend
         log.warning("scenes %s: plan refused (%d problems): %s", item["id"], len(problems), "; ".join(problems[:6]))
         told += [f"try {n + 1}: {p}" for p in problems if f"try {n}: {p}" not in told]
         tries.append({"design": made.model_dump() if isinstance(made, Design) else None, "problems": problems})

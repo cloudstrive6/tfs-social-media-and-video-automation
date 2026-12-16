@@ -484,8 +484,11 @@ def test_only_a_short_in_the_scene_look_is_posted(tmp_path, monkeypatch, lock, p
     monkeypatch.setattr(pipeline, "_publish_one", lambda p: ("published", "x"))
     monkeypatch.setattr(pipeline, "_notify_live", lambda *a: None)
     monkeypatch.setattr(pipeline, "reconcile", lambda: None)
+    told = []
+    monkeypatch.setattr(pipeline, "_alert_once", lambda key, text, **k: told.append(key))
     pipeline._publish_due()
     assert done == (["published"] if posted else ["skipped"])
+    assert told == ([] if posted else [f"look_{it['id']}"])            # the owner hears of a held post, once
 
 
 def test_a_refused_plan_fails_a_sample_loudly(tmp_path, monkeypatch):
@@ -601,7 +604,7 @@ def test_any_fault_of_the_new_look_fails_the_short_in_production(tmp_path, monke
 
     called, _ = routes(monkeypatch, crash)
     d = locked(tmp_path)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(pipeline.SceneFault):
         pipeline._build_video(item(), d, script=None, hook=None)
     assert called == [] and json.loads((d / "format.json").read_text(encoding="utf-8"))["format"] == "scenes"
 
@@ -672,3 +675,30 @@ Source: Article XI, the Constitution [S1].
     assert sd._quote_problem("shall be convicted without the concurrence", got) != ""
     assert sd.entries(dossier, "S2") == ["- Something else entirely."]
 
+
+def fails_with(monkeypatch, error, data):
+    it = {"id": "vertical-2026-12-16", "kind": "vertical", "status": "planned", "data": dict(data)}
+    saved = []
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": True}})
+    monkeypatch.setattr(pipeline, "paused_kinds", lambda: set())
+    monkeypatch.setattr(pipeline.db, "get_item", lambda i: it)
+    monkeypatch.setattr(pipeline.db, "set_status", lambda i, status, *a, **k: saved.append((status, k)))
+    monkeypatch.setattr(pipeline.notify, "send", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline, "cached_text", lambda *a: "dossier")
+
+    def boom(*a):
+        raise error
+    monkeypatch.setattr(pipeline, "_produce_video", boom)
+    assert pipeline.produce(it["id"]) is True
+    return saved
+
+
+def test_a_one_off_fault_of_the_scene_look_gets_one_retry_and_no_more(monkeypatch):
+    assert fails_with(monkeypatch, pipeline.SceneFault("browser died"), {}) == [("planned", {"look_retries": 1})]
+    assert fails_with(monkeypatch, pipeline.SceneFault("browser died"), {"look_retries": 1}) == [("failed", {})]
+
+
+def test_a_refused_plan_is_not_retried(monkeypatch):
+    assert fails_with(monkeypatch, sd.DesignError("no plan", ["x"]), {}) == [("failed", {})]
+    assert fails_with(monkeypatch, pipeline.LookError("other look"), {}) == [("failed", {})]
+    assert fails_with(monkeypatch, RuntimeError("a fault after the build"), {}) == [("failed", {})]
