@@ -72,9 +72,24 @@ def test_synthesize_caches_mp3_and_meta(tmp_path, monkeypatch):
     monkeypatch.setattr(vx, "map_words", lambda script, heard, dur: [[w, 0.0, 0.1] for w in script.split()])
     monkeypatch.setattr(vx, "write_wav", lambda *a, **k: None)
     monkeypatch.setattr(vx, "norm", lambda t: bool(t and t.strip()))
+    from tfs.media import voice_requests as vr
+    days = {}                                             # the day's request ledger, kept in memory
+
+    class Day:
+        def __init__(self, day):
+            self.day = day
+
+        def read(self):
+            got = days.get(self.day)
+            return (None, None) if got is None else (got, str(len(got)))
+
+        def write(self, body, version):
+            days[self.day] = body
+    quota = {"daily_requests": 100, "reset_hour_utc": 8, "short_reserve": 18, "reserve_hours": 2}
+    monkeypatch.setattr(vr, "from_config", lambda: vr.Ledger(quota, Day))
 
     scenes = [SimpleNamespace(id=1, text="Binayaran ang flood control. [S1]")]
-    clips = g.synthesize(scenes, tmp_path / "audio")
+    clips = g.synthesize(scenes, tmp_path / "audio", item="vertical-1", kind="vertical")
     assert len(clips) == 1
     assert clips[0].path.name == "001.mp3"
     meta = json.loads((tmp_path / "audio" / "001.json").read_text(encoding="utf-8"))
@@ -82,8 +97,10 @@ def test_synthesize_caches_mp3_and_meta(tmp_path, monkeypatch):
     assert meta["voice"] == "Charon"
     assert meta["letter_match"] == 0.95
     assert calls and "[S1]" not in calls[0]
+    spent = [(e["item"], e["n"]) for day in days.values() for e in json.loads(day)["spent"]]
+    assert spent == [("vertical-1", 1)]
     # second call hits the cache
-    clips2 = g.synthesize(scenes, tmp_path / "audio")
+    clips2 = g.synthesize(scenes, tmp_path / "audio", item="vertical-1", kind="vertical")
     assert len(calls) == 1
     assert clips2[0].path == clips[0].path
 
@@ -94,7 +111,7 @@ def test_tts_dispatch_uses_gemini(monkeypatch):
     monkeypatch.setattr(tts_mod, "channel", lambda: {"tts": {"provider": "gemini"}})
     seen = {}
 
-    def fake_synth(scenes, out_dir, item=None, deadline=None):
+    def fake_synth(scenes, out_dir, item=None, deadline=None, **who):
         seen["ok"] = True
         return []
 
@@ -112,7 +129,7 @@ def test_tts_gemini_429_waits_and_never_uses_voxcpm(tmp_path, monkeypatch):
     (audio / "001.mp3").write_bytes(b"partial")
     (audio / "001.json").write_text("{}", encoding="utf-8")
 
-    def boom(scenes, out_dir, item=None, deadline=None):
+    def boom(scenes, out_dir, item=None, deadline=None, **who):
         raise RuntimeError("Gemini TTS HTTP 429: Rate limit exceeded for Free Tier")
 
     seen = {}

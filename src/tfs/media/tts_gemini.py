@@ -127,8 +127,16 @@ def _call(text: str) -> bytes:
     return _audio_from_response(body)
 
 
-def synthesize_scenes(texts: list[str], out_dir: Path, ids: list[int] | None = None) -> list[Clip]:
-    """One mp3 per scene from cleaned texts, cached as <id:03d>.mp3 + .json."""
+def requests_needed(texts: list[str], out_dir: Path, ids: list[int] | None = None) -> int:
+    """The most requests synthesize_scenes can make now: every line not voiced yet, times the takes."""
+    ids = list(range(len(texts))) if ids is None else list(ids)
+    todo = [t for t, sid in zip(texts, ids) if not (out_dir / f"{sid:03d}.json").exists() and vx.norm(t)]
+    return len(todo) * max(1, int(_cfg().get("takes", TAKES)))
+
+
+def synthesize_scenes(texts: list[str], out_dir: Path, ids: list[int] | None = None, before_call=None) -> list[Clip]:
+    """One mp3 per scene from cleaned texts, cached as <id:03d>.mp3 + .json. `before_call()` runs just before each
+    real request (the request ledger counts there); if it raises, that request is not made."""
     ids = list(range(len(texts))) if ids is None else list(ids)
     out_dir.mkdir(parents=True, exist_ok=True)
     meta = {i: out_dir / f"{sid:03d}.json" for i, sid in zip(range(len(texts)), ids)}
@@ -149,6 +157,8 @@ def synthesize_scenes(texts: list[str], out_dir: Path, ids: list[int] | None = N
             line = vx.spoken(texts[i])
             cands = []
             for k in range(max(1, takes)):
+                if before_call:
+                    before_call()
                 data = _call(line)
                 pick = vx.score_take(texts[i], data, tmp, f"{ids[i]:03d}_t{k}")
                 pick["take"] = k
@@ -195,8 +205,13 @@ def synthesize_scenes(texts: list[str], out_dir: Path, ids: list[int] | None = N
     return clips
 
 
-def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=None) -> list[Clip]:
-    """Drop-in for tts.synthesize. `item` and `deadline` are accepted for call compatibility and unused."""
-    del item, deadline
+def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=None, kind: str | None = None,
+               sample: bool = False) -> list[Clip]:
+    """Drop-in for tts.synthesize. `deadline` is accepted for call compatibility and unused. Every request goes
+    through the day's request ledger: the worst case is reserved first, and a job that does not fit makes none."""
+    del deadline
+    from . import voice_requests
     texts, ids = [clean(s.text, False) for s in scenes], [s.id for s in scenes]
-    return synthesize_scenes(texts, out_dir, ids=ids)
+    need = requests_needed(texts, out_dir, ids)
+    with voice_requests.Lease(voice_requests.from_config(), voice_requests.who(item, kind, sample), need) as lease:
+        return synthesize_scenes(texts, out_dir, ids=ids, before_call=lease.spend)

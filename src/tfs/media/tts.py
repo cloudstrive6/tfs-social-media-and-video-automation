@@ -57,14 +57,22 @@ class VoiceRateLimited(VoiceDeferred):
     """The chosen voice is rate-limited. The item waits for it and is retried on the next run."""
 
 
-def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=None) -> list[Clip]:
-    """One clip per scene, cached on disk. `item` and `deadline` let the local GPU worker narrate first (voxcpm)."""
+class VoiceQuotaWait(VoiceRateLimited):
+    """The day's voice requests do not cover this job (media/voice_requests.py). No request is made; the item waits."""
+
+
+def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=None, kind: str | None = None,
+               sample: bool = False) -> list[Clip]:
+    """One clip per scene, cached on disk. `item` and `deadline` let the local GPU worker narrate first (voxcpm).
+    `item`, `kind` and `sample` say who spends the Gemini voice requests of the day."""
     provider = (channel().get("tts", {}) or {}).get("provider", "voxcpm")
     if provider == "gemini":
         from ..llm import UsageLimitError
         from . import tts_gemini
         try:
-            return tts_gemini.synthesize(scenes, out_dir, item=item, deadline=deadline)
+            return tts_gemini.synthesize(scenes, out_dir, item=item, deadline=deadline, kind=kind, sample=sample)
+        except VoiceDeferred:
+            raise
         except (RuntimeError, UsageLimitError) as exc:
             if not _gemini_rate_limited(exc):
                 raise

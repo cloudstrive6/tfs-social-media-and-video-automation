@@ -24,7 +24,7 @@ def test_atlas_long_form_end_to_end(tmp_path, monkeypatch):
                                   text="Wala pang presidente na natanggal: zero.", visual="")],
                     sources=[])
 
-    def fake_tts(scenes, out_dir, item=None, deadline=None):
+    def fake_tts(scenes, out_dir, item=None, deadline=None, **who):
         out_dir.mkdir(parents=True, exist_ok=True)
         clips = []
         for sc in scenes:

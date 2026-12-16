@@ -154,6 +154,13 @@ def _fixes(d: Path) -> dict:
     return {"images": {}, "audio": {}, "attempts": {}, "drop": [], **fixes}
 
 
+def _voice_who(item: dict) -> dict:
+    """Who spends the day's voice requests: the kind, and whether it is a sample (either sign of one is enough,
+    so a half-marked sample never spends what is kept for the daily Short)."""
+    sample = item["id"].startswith("sample-") or (item.get("data") or {}).get("sample") is True
+    return {"kind": item.get("kind"), "sample": sample}
+
+
 def _voiced(script: Script, d: Path) -> list[Scene]:
     """Scenes as the narrator reads them (the Proofreader or the owner may respell a line so numbers/names come out
     right). Nothing is filtered here: an owner's correction (`tfs names`) may change an amount on purpose."""
@@ -391,7 +398,7 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     deadline = datetime.fromisoformat(item["anchor_at"]) - timedelta(hours=float(vcfg.get("local_until_hours_before_slot", 5)))
     if item["id"].startswith("sample-"):                     # dry runs never wait for the local GPU
         deadline = now()
-    clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline)
+    clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline, **_voice_who(item))
     _check_names(item, d)
     voice, starts, total, chapter_cards = atlas_plan.assemble(clips, script.scenes, kind)
     fixes = _fixes(d)                       # review-team notes on a finished render re-plan only the flagged scenes
@@ -538,7 +545,7 @@ def _mixed_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     deadline = datetime.fromisoformat(item["anchor_at"]) - timedelta(hours=float(vcfg.get("local_until_hours_before_slot", 5)))
     if item["id"].startswith("sample-"):
         deadline = now()
-    clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline)
+    clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline, **_voice_who(item))
     _check_names(item, d)
     voice, starts, total, chapter_cards = atlas_plan.assemble(clips, script.scenes, kind)
     words = atlas_plan.caption_words(clips, starts)
@@ -639,7 +646,7 @@ def _scenes_video(item: dict, d: Path, script: Script, hook_text: str = "") -> l
     deadline = datetime.fromisoformat(item["anchor_at"]) - timedelta(hours=float(vcfg.get("local_until_hours_before_slot", 5)))
     if item["id"].startswith("sample-"):                     # dry runs never wait for the local GPU
         deadline = now()
-    clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline)
+    clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline, **_voice_who(item))
     _check_names(item, d)
     voice, starts, voiced, _ = atlas_plan.assemble(clips, script.scenes, "vertical")
     words = sd.in_order(atlas_plan.caption_words(clips, starts))

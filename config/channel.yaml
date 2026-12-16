@@ -93,6 +93,10 @@ tts:
     threshold: 0.85
     temperature: 1.0
     top_p: 0.95
+    # The day's request ledger (media/voice_requests.py). The model allows daily_requests a day on this tier and
+    # the day starts at reset_hour_utc. short_reserve (9 lines x 2 takes) is kept for production Shorts until
+    # the day's Short is voiced; a crashed run's reserve expires after reserve_hours.
+    quota: {daily_requests: 100, reset_hour_utc: 8, short_reserve: 18, reserve_hours: 2}
   # hybrid (owner, 2026-11-24): the local RTX 3080 worker (tools/voice_worker.py) narrates first; Modal only after the
   # deadline (slot minus local_until_hours_before_slot) or for lines the worker did not get right. Samples skip the wait.
   voxcpm: {mode: hybrid, takes: 1, seed: 19, threshold: 0.85, local_until_hours_before_slot: 5}
