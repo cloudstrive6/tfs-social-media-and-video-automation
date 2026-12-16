@@ -1049,6 +1049,64 @@ def _graph_problems(where: str, p: Part, tagged: list[str], sid: str) -> list[st
     return out
 
 
+HOOK_BIG, HOOK_SMALL = 14, 40                              # what media.scenes.spec lets the two lines of a hook hold
+DENIALS = frozenset("no not never without".split())       # a denial on the ending is copied, never composed
+
+
+def hook_split(hook_text: str) -> tuple[str, str] | None:
+    """The approved hook as the two lines of a hook card, with as much of it on the big line as fits, or None when
+    no break between its words leaves both lines within their budgets."""
+    said = hook_text.split()
+    fits = [k for k in range(1, len(said) + 1)
+            if len(" ".join(said[:k])) <= HOOK_BIG and len(" ".join(said[k:])) <= HOOK_SMALL]
+    return (" ".join(said[:fits[-1]]), " ".join(said[fits[-1]:])) if fits else None
+
+
+def _hook_problems(design: Design, hook_text: str) -> list[str]:
+    """The hook card shows the whole approved hook: its words in their order, first on `big` and then on `small`,
+    with nothing before or between them. Leaving a word out can turn it into another claim (`NO JAIL` for `NO JAIL
+    IN IMPEACHMENT`). Nothing is asked when there is no approved hook."""
+    want = [t for t, _, _ in cut(hook_text)]
+    out = []
+    for n, p in enumerate(design.parts):
+        if not want or p.kind != "hook":
+            continue
+        got = [t for t, _, _ in cut(p.big)] + [t for t, _, _ in cut(p.small)]
+        if got[:len(want)] == want:
+            continue
+        split = hook_split(hook_text)
+        if split is None:
+            first = hook_text.split()[0]
+            out.append(f"part {n + 1} (hook): the approved hook {hook_text!r} is {len(' '.join(hook_text.split()))} "
+                       f"characters and cannot be shown whole: `big` holds {HOOK_BIG} characters and `small` "
+                       f"{HOOK_SMALL}, the break falls between two words, and its first word is {len(first)} characters "
+                       "long. No design can pass with this hook: it must not be shortened here")
+        else:
+            out.append(f"part {n + 1} (hook): `big` then `small` must show the whole approved hook {hook_text!r}, "
+                       "every word in the same order, with nothing left out, moved or put before or between its "
+                       f"words. Write `big`: {split[0]!r} (at most {HOOK_BIG} characters) and `small`: {split[1]!r} "
+                       f"(at most {HOOK_SMALL} characters). Words of your own may only follow it on `small`")
+    return out
+
+
+def _ending_problems(design: Design, hook_text: str, dossier: str) -> list[str]:
+    """A denial on the ending (`NO`, `NOT`, `NEVER`, `WITHOUT`) stands in a run of two words or more that is copied
+    from the approved hook or from inside one sentence of the dossier, under the rules a card's rule is copied by.
+    A denial put together from words that only sit next to each other somewhere states a claim nobody checked."""
+    sources = [hook_text, *(b for b in blocks(dossier) if b and not b.startswith("#"))]
+    out = []
+    for where, text in (("ending", " ".join(design.end_bubble).strip()), ("ending bar", design.end_bar)):
+        for run in _runs(text):
+            if not DENIALS & set(seq(run)):
+                continue
+            miss = "a denial alone" if len(seq(run)) < 2 else _copied(run.strip(" ?!."), sources)
+            if miss:
+                out.append(f"{where} ({text!r}): {run.strip()!r} denies something, so it must be a run of words "
+                           f"copied from the approved hook or from inside one sentence of the dossier ({miss}). "
+                           "Copy the denial with the words it stands with there, or ask a question instead")
+    return out
+
+
 def fact_problems(design: Design, script: Script, dossier: str, hook_text: str = "",
                   kinds_off: tuple[str, ...] = ()) -> list[str]:
     """Anything on screen that the fact-checked material does not back. An empty list means code found nothing made
@@ -1131,6 +1189,7 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
         elif why := _mark_problem(text, mark):
             problems.append(f"{where} ({text!r}): {why}")
 
+    problems += _hook_problems(design, hook_text) + _ending_problems(design, hook_text, dossier)
     for where, text in free_lines(design):
         if not FREE_TEXT.fullmatch(text):
             odd = sorted({ch for ch in text if not FREE_TEXT.fullmatch(ch)})

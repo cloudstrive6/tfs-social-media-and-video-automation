@@ -769,6 +769,111 @@ def test_the_last_resort_is_off_a_removable_row_still_ends_the_run(tmp_path, mon
     assert len(asked) == sd.ATTEMPTS and not any(len(a) > 4 or "removed" in k for a, k in asked)
 
 
+# ---- the hook card shows the whole approved hook, and a denial on the ending is copied
+APPROVED = "NO FEE FOR THE FIRST CARD"
+FEES = DOSSIER + "- The memo sets no fine for a late card, and no fee for the first card. [S2]\n"
+
+
+def hooked(big: str, small: str = "", **more) -> sd.Design:
+    d = good().model_dump()
+    d["parts"][0] |= {"big": big, "small": small}
+    return sd.Design.model_validate(d | more)
+
+
+def about_hook(design: sd.Design, hook_text: str = APPROVED) -> list[str]:
+    return [p for p in sd.fact_problems(design, script(), FEES, hook_text) if p.startswith("part 1 (hook): ")]
+
+
+@pytest.mark.parametrize("big, small", [
+    ("NO FEE", "FOR THE FIRST CARD"), ("NO FEE FOR THE", "FIRST CARD"), ("NO", "FEE FOR THE FIRST CARD"),
+    ("No fee,  for the", "first card!"),                       # capitals, punctuation and spaces do not count
+    ("NO FEE FOR THE", "FIRST CARD? ASK FIRST"),               # words of its own, after the approved ones
+])
+def test_a_hook_card_that_shows_the_whole_approved_hook_passes(big, small):
+    assert about_hook(hooked(big, small)) == []
+
+
+@pytest.mark.parametrize("big, small", [
+    ("NO FEE", "WHAT IS THE COST?"),                           # the scope is left out, as on the Short that failed
+    ("NO FEE", ""), ("NO FEE FOR THE", "CARD"),                # a word is missing at the end or in the middle
+    ("FIRST CARD", "NO FEE FOR THE"),                          # the two halves change places
+    ("FEE FOR THE", "FIRST CARD"), ("FEE FOR THE", "FIRST CARD NO"), ("A FEE FOR THE", "FIRST CARD"),    # the denial
+    ("ASK: NO FEE", "FOR THE FIRST CARD"),                     # words before it
+    ("NO FEE NOW", "FOR THE FIRST CARD"),                      # or between its words
+])
+def test_a_hook_card_that_drops_moves_or_parts_the_approved_words_is_refused(big, small):
+    problem, = about_hook(hooked(big, small))
+    assert repr(APPROVED) in problem and "`big`: 'NO FEE FOR THE' (at most 14 characters)" in problem
+    assert "`small`: 'FIRST CARD' (at most 40 characters)" in problem
+    assert (sd.HOOK_BIG, sd.HOOK_SMALL) == (14, 40)
+    for line, most in (("big", 14), ("small", 40)):            # the budgets are the ones the plan check holds
+        scene = {"kind": "hook", "t0": 0.0, "t1": 3.0, "big": "X", line: "X" * (most + 1)}
+        found: list[str] = []
+        spec._hook(found, "scene 1", scene)
+        assert found == [f"scene 1.{line} is {most + 1} characters, and at most {most} fit"]
+
+
+def test_a_number_in_the_approved_hook_keeps_its_sign_and_its_scale_word():
+    hook = "-5% OF 2.5 MILLION"
+    assert about_hook(hooked("-5% OF 2.5", "MILLION"), hook) == []
+    for big, small in (("5% OF 2.5", "MILLION"), ("-5 OF 2.5", "MILLION"), ("-5% OF 2.5", ""), ("-5% OF 25", "MILLION"),
+                       ("-5% OF 2.5", "BILLION")):
+        assert len(about_hook(hooked(big, small), hook)) == 1
+
+
+def test_an_approved_hook_that_cannot_fit_the_card_is_said_so_and_never_shortened(tmp_path):
+    assert sd.hook_split("ABCDEFGHIJKLMN " + "X" * 40) == ("ABCDEFGHIJKLMN", "X" * 40)       # 55 characters at most
+    assert sd.hook_split("NO FEE FOR THE FIRST CARD") == ("NO FEE FOR THE", "FIRST CARD")
+    assert sd.hook_split("ABCDEFGHIJKLMNO FEE") is None        # a first word of 15 characters
+    assert sd.hook_split("NO " + "X" * 41) is None and sd.hook_split("NO FEE AT ALL " + "X " * 21) is None
+    long = "UNQUESTIONABLY NO FEE"
+    for big, small in (("NO FEE", ""), ("INTERNATIONALLY", "NO FEE"), ("NO FEE", "INTERNATIONALLY")):
+        problem, = about_hook(hooked(big, small), "INTERNATIONALLY NO FEE")[:1] or [""]
+        shown_whole = (big, small) == ("INTERNATIONALLY", "NO FEE")      # then only the plan check's budget refuses it
+        assert shown_whole == (problem == "")
+        if not shown_whole:
+            assert "cannot be shown whole" in problem and "is 22 characters" in problem and "15 characters" in problem
+            assert "`big` holds 14 characters and `small` 40" in problem and "must not be shortened" in problem
+    assert about_hook(hooked("UNQUESTIONABLY", "NO FEE"), long) == []      # 14 characters: it fits, and is shown whole
+    words, starts, total = timing()
+    asked = []
+    with pytest.raises(sd.DesignError) as e:
+        sd.design({"id": "sample-vertical-1"}, script(), FEES, words, starts, total, APPROVED, "@handle",
+                  saved=tmp_path / "d.json", call=lambda u: asked.append(_payload(u)) or hooked("NO FEE", "WHAT IS THE COST?"),
+                  check=never)
+    assert len(asked) == sd.ATTEMPTS and any("`small`: 'FIRST CARD'" in p for p in e.value.problems)
+    assert any("`big`: 'NO FEE FOR THE'" in p for p in asked[1]["problems_with_your_last_plan"])
+
+
+def test_with_no_approved_hook_the_hook_card_is_checked_as_before():
+    for empty in ("", "   ", "?!"):
+        assert sd._hook_problems(hooked("NO FEE", "WHAT IS THE COST?"), empty) == []
+        assert sd._hook_problems(good(), empty) == []
+    assert sd.fact_problems(good(), script(), DOSSIER, "2 IDs?") == []     # and the backed design still passes
+    was = [p for p in sd.fact_problems(good(), script(), DOSSIER, "") if "approved hook" in p]
+    assert was == []
+    brief = (Path(sd.__file__).parents[3] / "prompts" / "v2" / "scene_designer.md").read_text(encoding="utf-8")
+    assert "show all of it, every word in the same order" in brief and "Do not compose a denial" in brief
+
+
+@pytest.mark.parametrize("bubble, bar, refused", [
+    (["NO FEE, NO FINE"], "ASK FIRST", ""),                    # each denial is a run of the hook or of one sentence
+    (["NO FEE FOR THE", "FIRST CARD"], "NO FINE FOR A LATE CARD", ""),
+    (["WHAT IS THE", "OTHER ID FOR?"], "ASK FIRST", ""),       # no denial: nothing new is asked
+    (["NO FEE FOR A", "LATE CARD"], "ASK FIRST", "NO FEE FOR A LATE CARD"),      # joined from two claims
+    (["NO FINE FOR THE", "FIRST CARD"], "ASK FIRST", "NO FINE FOR THE FIRST CARD"),
+    (["ASK FIRST"], "NO FIRST FEE", "NO FIRST FEE"),
+    (["ASK FIRST"], "NO", "NO"),                               # a denial with nothing it denies
+    (["FEE? NO, ASK FIRST"], "ASK FIRST", "NO"),
+    (["NOT A FEE"], "ASK FIRST", "NOT A FEE"), (["NEVER A FEE"], "ASK FIRST", "NEVER A FEE"),
+    (["A CARD WITHOUT", "A FEE"], "ASK FIRST", "A CARD WITHOUT A FEE"),
+])
+def test_a_denial_on_the_ending_is_a_copied_run_not_words_that_only_sit_together_somewhere(bubble, bar, refused):
+    found = [p for p in sd.fact_problems(hooked("NO FEE FOR THE", "FIRST CARD", end_bubble=bubble, end_bar=bar),
+                                         script(), FEES, APPROVED) if "denies something" in p]
+    assert ([refused in p for p in found] == [True]) if refused else found == []
+
+
 def revoiced() -> tuple[Script, list[dict], list[float], float]:
     """The same script after one line was voiced again: scene 2 has a word more, so every later time has moved."""
     lines = [LINES[0], "Tatlong dokumento ang tingnan natin ngayon.", *LINES[2:]]

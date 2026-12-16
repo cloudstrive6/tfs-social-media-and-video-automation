@@ -58,9 +58,12 @@ dashes. A hyphen inside a word or a document number stays as it is (`HIGH-RISK`,
 toward every character limit.
 
 ## The templates
-- `hook` (always the first part, and only there): `big` at most 14 characters, the sharpest form of `hook_text`.
-  `small` optional, at most 40. `prop_title` optional, at most 18: the name on a plain drawn card, for example
-  `NATIONAL ID`. Never a real card design, a bank's name or a person's name.
+- `hook` (always the first part, and only there): `big` at most 14 characters, `small` at most 40. When `hook_text`
+  is given, `big` then `small` show all of it, every word in the same order: start it on `big` and carry on with
+  the rest on `small` (`NO FEE` / `FOR THE FIRST CARD`). Never shorten it, reorder it or put words before or between
+  its words; words of your own may only follow it on `small`. With no `hook_text`, `small` is optional.
+  `prop_title` optional, at most 18: the name on a plain drawn card, for example `NATIONAL ID`. Never a real card
+  design, a bank's name or a person's name.
 - `doc_list`: `sources` holds 2 or 3 source ids. Use it when the narrator says several documents are coming.
 - `quote`: one source's exact words. `source` is its id. `quote` is at least four words and at most 220 characters,
   copied letter for letter from inside quotation marks on a dossier entry tagged with that source: same words, same
@@ -178,6 +181,8 @@ unsure, and code picks a sensible time.
 - A number, or a word that turns or hardens a claim (`NOT`, `NO`, `NEVER`, `WITHOUT`, `MUST`, `ONLY`, `ALL`, `ANY`,
   `EVERY`, `ALWAYS`, `NEED`, `REQUIRED`), may appear on a free line only next to the same word it sits next to in the
   script, the dossier or `hook_text`. The safest free line is a question the script itself asks.
+- On `end_bubble` and `end_bar`, a `NO`, `NOT`, `NEVER` or `WITHOUT` must stand in a run of two words or more copied
+  from `hook_text` or from inside one dossier sentence, as a card's rule is copied. Do not compose a denial.
 - Never show an answer before the narrator says it, and never hide a condition the script gives.
 - Show a limit or condition with the rule it limits, on the same card, when both come from one source. When the
   limit comes from another source, give it its own card straight after. A recap line keeps its source's condition.
