@@ -47,7 +47,7 @@ def seo(item: dict, script: Script | None, title: str, chapters: list[tuple[floa
 
 
 def check_packaging(script: Script, dossier: str, thumbnail_text: str, titles: TitlePlan,
-                    pack: SeoPack) -> PackagingCheck:
+                    pack: SeoPack, days: bool = True) -> PackagingCheck:
     """Packaging Legal & Fact Check: titles, thumbnail text and captions are written after the fact-checker
     cleared the script and are what most people read, so they get the same naming policy (2026-11-27). There is
     no fallback: if the check cannot run, the piece fails and nothing is booked."""
@@ -58,22 +58,23 @@ def check_packaging(script: Script, dossier: str, thumbnail_text: str, titles: T
     ask = (f"# Script (final, fact-checked)\n{script.model_dump_json()}\n\n# Packaging to check\n"
            f"{current.model_dump_json()}\n\n# Dossier (the only evidence)\n{dossier[:30000]}")
 
-    def days(c: PackagingCheck) -> list[str]:
-        return relative_day.packaging_problems(c.thumbnail_text if thumbnail_text else "", c.title, c.alternates,
-                                               c.seo)
+    def day_words(c: PackagingCheck) -> list[str]:  # `days` is off for an item made before the check existed
+        if not days:
+            return []
+        return relative_day.packaging_problems(c.thumbnail_text if thumbnail_text else "", c.title, c.seo)
 
     def day_note(found: list[str]) -> str:          # the writers' relative day words: rewritten here, with the date
         return ("\n\n# " + relative_day.feedback(found) + "\nTake the date from the script or the dossier."
                 if found else "")
 
-    checked = llm.structured("packaging_checker", ask + day_note(days(current)), PackagingCheck)
-    lost, dated = _lost_lines(pack, checked.seo), days(checked)
+    checked = llm.structured("packaging_checker", ask + day_note(day_words(current)), PackagingCheck)
+    lost, dated = _lost_lines(pack, checked.seo), day_words(checked)
     if (lost or dated) and not checked.unsafe:      # links and chapter lines are format, never content: one retry
         again = ask
         if lost:
             again += "\n\n# Your last answer dropped these; keep them exactly:\n" + "\n".join(lost)
         checked = llm.structured("packaging_checker", again + day_note(dated), PackagingCheck)
-        lost, dated = _lost_lines(pack, checked.seo), days(checked)
+        lost, dated = _lost_lines(pack, checked.seo), day_words(checked)
     if checked.unsafe:
         raise ValueError(f"packaging cannot be made safe: {'; '.join(checked.issues)[:500]}")
     if dated:

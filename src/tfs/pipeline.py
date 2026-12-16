@@ -110,14 +110,15 @@ def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | No
     """Writer drafts, Hook Master rewrites; up to MAX_REWRITES rounds to reach the quality bar."""
     q = channel()["quality"]
     issue = db.count_before("long_form", item["id"]) + 1
-    feedback, why = "", "below quality bar"
+    feedback, why, days = "", "below quality bar", []
+    relative_day.begin(d)                           # only items begun under the check are judged by it
     for rnd in range(MAX_REWRITES + 1):
         draft = cached(d / f"script_r{rnd}.json", Script,
                        lambda: writers.write_script(item, dossier, issue, feedback))
         hook = cached(d / f"hook_r{rnd}.json", HookReview, lambda: writers.hook_pass(item, draft))
         n, limit, floor = writers.spoken_words(hook.script), writers.max_words(item["kind"]), writers.min_words(item["kind"])
         # a relative day word goes back to the writer with every other note, and the draft is never accepted
-        days = relative_day.script_problems(hook.script, hook.on_screen_hook_text)
+        days = relative_day.script_problems(hook.script, hook.on_screen_hook_text) if relative_day.judged(d) else []
         day_note = "\n" + relative_day.feedback(days) if days else ""
         why = "relative day words" if days else "below quality bar"
         if n > limit * 1.08:
@@ -137,6 +138,9 @@ def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | No
                     + day_note)
     db.set_status(item["id"], "skipped", f"{why} after {MAX_REWRITES + 1} drafts")
     notify.send(f"⚠️ {item['id']} skipped — script never reached the quality bar.")
+    if days:                                        # the real reason, with the words that were refused
+        notify.send(f"{item['id']} was skipped for relative day words, not for its scores: "
+                    + "; ".join(days)[:1200])
     return None
 
 
@@ -858,7 +862,7 @@ def _produce_video(item: dict, d: Path, dossier: str) -> None:
         hook = hook.model_copy(update={"on_screen_hook_text": fc.on_screen_hook_text.strip()})
     script = cached(d / "narration.json", Script, lambda: writers.narration_edit(fc.script))  # read-aloud safe
     # the fact check and the narration edit rewrite after the writer's rounds: what is voiced is checked once more
-    if days := relative_day.script_problems(script, hook.on_screen_hook_text):
+    if relative_day.judged(d) and (days := relative_day.script_problems(script, hook.on_screen_hook_text)):
         raise ValueError(f"relative day words in the final narration: {'; '.join(days)}"[:1500])
 
     def review(built) -> ReviewReport:
@@ -909,7 +913,7 @@ def _check_packaging(item: dict, d: Path, script: Script, titles: TitlePlan, thu
     plan = ThumbnailPlan.model_validate_json(plan_file.read_text(encoding="utf-8")) if plan_file.exists() else None
     overlay = plan.concepts[0].overlay_text if plan and plan.concepts else ""
     pack = SeoPack.model_validate_json((d / "seo.json").read_text(encoding="utf-8"))
-    checked = packaging.check_packaging(script, _dossier(d), overlay, titles, pack)
+    checked = packaging.check_packaging(script, _dossier(d), overlay, titles, pack, days=relative_day.judged(d))
     if thumb_path and (checked.thumbnail_text != overlay or not thumb_path.exists()):
         art = d / "thumb_art.png"                   # redrawn before anything is saved, so a failure redoes it
         if not art.exists():

@@ -962,7 +962,7 @@ def art_problems(plan: MixedPlan, catalogue: dict[str, dict]) -> Found:
 def problems(plan: MixedPlan, script, words: list[dict], starts: list[float], total: float, size: tuple[int, int],
              item_id: str, dossier: str, catalogue: dict[str, dict], work: Path, hook: str,
              recent: list[dict] | tuple = (), cards: list[dict] | tuple = (),
-             cleared: list[str] | tuple = ()) -> dict[int, list[str]]:
+             cleared: list[str] | tuple = (), days: bool = True) -> dict[int, list[str]]:
     """Every check that needs no browser. Art the catalogue refuses is found first, before anything is drawn. Layout
     (does all the text fit its paper, does anything touch) is then tried for real, with the real fonts, the real
     drawings and the layouts saved by layout.direct. The drawings are kept in `work` and build() uses them again, so
@@ -976,7 +976,7 @@ def problems(plan: MixedPlan, script, words: list[dict], starts: list[float], to
     first = (shape_problems(plan, vertical) + art_problems(plan, catalogue) + text_problems(plan, dossier)
              + chart_figures(plan))
     found += (first + hook_problems(plan, pages, hook)
-              + language_problems(plan, dossier) + day_problems(plan) + source_problems(plan, pages, dossier, catalogue)
+              + language_problems(plan, dossier) + (day_problems(plan) if days else []) + source_problems(plan, pages, dossier, catalogue)
               + face_problems(plan, script, cleared)
               + number_problems(plan, script, words, starts, total, dossier)
               + variety_problems(plan, vertical) + history_problems(plan, list(recent)))

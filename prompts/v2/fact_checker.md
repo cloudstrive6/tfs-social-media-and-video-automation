@@ -55,3 +55,6 @@ brief; if a fix needs words, cut elsewhere.
 On-screen hook text: when one is given, it is shown in big cut-paper letters for the first seconds and must be
 exactly as true as the script. Return it in `on_screen_hook_text`, corrected if needed, in English, at most
 8 words and at most 28 characters (spaces count); prefer no digits. Return it unchanged if it is already right.
+
+Relative day words ("bukas", "kahapon", "kanina", "mamaya", "today", "tomorrow", "this week", "last week")
+are refused by a code check, because the video is watched days later: keep or write the date with its year ("sa December 17, 2026").

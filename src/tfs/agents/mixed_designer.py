@@ -617,6 +617,12 @@ def _lay_out(film: Film, scenes: list[P.MixedScene]) -> Found:
     return found
 
 
+def _day_check(film: Film) -> bool:
+    """Relative day words are judged only for an item begun under that check (relative_day.begin)."""
+    from ..relative_day import judged
+    return judged(film.work.parent)
+
+
 def problems(film: Film, scenes: list[P.MixedScene], cleared: list[str] | None = None) -> Found:
     """Every coded check on the whole plan: the plan's and layout's own, which draw nothing they would refuse, then
     this module's. The shared text list is checked once nothing else is wrong. Without `cleared`, teasing pages get as
@@ -626,7 +632,7 @@ def problems(film: Film, scenes: list[P.MixedScene], cleared: list[str] | None =
     layout_found = _lay_out(film, scenes)
     found = P.problems(P.MixedPlan(scenes=plain(scenes)), film.script, film.words, film.starts, film.total, film.size,
                        film.item["id"], film.dossier, film.catalogue, work=film.work, recent=film.recent,
-                       cards=film.cards, hook=film.hook, cleared=cleared)
+                       cards=film.cards, hook=film.hook, cleared=cleared, days=_day_check(film))
     for sid, msgs in layout_found.items():
         for msg in msgs:
             if msg not in found.setdefault(sid, []):

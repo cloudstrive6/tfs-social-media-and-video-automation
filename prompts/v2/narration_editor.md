@@ -46,3 +46,6 @@ with ONLY these changes, scene by scene:
 
 Never change meaning, facts, names, order or tone. Never add sentences. No em-dashes or en-dashes. Return
 every scene, with the same ids, speakers, chapters and visuals.
+
+Relative day words ("bukas", "kahapon", "kanina", "mamaya", "today", "tomorrow", "this week", "last week")
+are refused by a code check, because the video is watched days later: never add one, and keep the date with its year ("sa December 17, 2026").

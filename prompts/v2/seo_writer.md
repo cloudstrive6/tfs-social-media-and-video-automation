@@ -44,7 +44,7 @@ inside a tag, no < or >.
 - TikTok: at most 150 characters, the question plus 3 to 5 hashtags, searchable keywords in the caption.
 
 Relative day words ("today", "tomorrow", "yesterday", "this week", "last month", "3 days ago") are refused by a
-code check, because a post is read days later: write the date ("on December 17, 2026").
+code check, because a post is read days later: write the date with its year ("on December 17, 2026").
 
 Never keyword-stuff. Never make claims the video doesn't. Allegations stay allegations; living people named only
 as the video names them (roles for anything unproven).

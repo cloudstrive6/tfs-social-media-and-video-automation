@@ -17,3 +17,6 @@ Rules:
 
 Produce 10 options, score each for curiosity, clarity, keyword fit and honesty, then pick a primary and two
 alternates (the alternates feed YouTube's Test & Compare and later swaps by the analyst).
+
+Relative day words ("bukas", "kahapon", "kanina", "mamaya", "today", "tomorrow", "this week", "last week")
+are refused by a code check, because the video is watched days later: write the date with its year ("December 17, 2026").

@@ -48,3 +48,6 @@ list of the changes you made.
 
 ## Length is a hard limit
 The format line gives the spoken-word limit. If the draft is over, cut (never pad).
+
+Relative day words ("bukas", "kahapon", "kanina", "mamaya", "today", "tomorrow", "this week", "last week")
+are refused by a code check, because the video is watched days later: say the date with its year ("sa December 17, 2026").
