@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from .. import llm
+from .. import llm, relative_day
 from ..config import channel
 from ..models import PackagingCheck, Script, SeoPack, ThumbnailPlan, TitlePlan
 
@@ -57,14 +57,27 @@ def check_packaging(script: Script, dossier: str, thumbnail_text: str, titles: T
                              seo=pack)
     ask = (f"# Script (final, fact-checked)\n{script.model_dump_json()}\n\n# Packaging to check\n"
            f"{current.model_dump_json()}\n\n# Dossier (the only evidence)\n{dossier[:30000]}")
-    checked = llm.structured("packaging_checker", ask, PackagingCheck)
-    lost = _lost_lines(pack, checked.seo)
-    if lost and not checked.unsafe:                 # links and chapter lines are format, never content: one retry
-        checked = llm.structured("packaging_checker", ask + "\n\n# Your last answer dropped these; keep them exactly:\n"
-                                 + "\n".join(lost), PackagingCheck)
-        lost = _lost_lines(pack, checked.seo)
+
+    def days(c: PackagingCheck) -> list[str]:
+        return relative_day.packaging_problems(c.thumbnail_text if thumbnail_text else "", c.title, c.alternates,
+                                               c.seo)
+
+    def day_note(found: list[str]) -> str:          # the writers' relative day words: rewritten here, with the date
+        return ("\n\n# " + relative_day.feedback(found) + "\nTake the date from the script or the dossier."
+                if found else "")
+
+    checked = llm.structured("packaging_checker", ask + day_note(days(current)), PackagingCheck)
+    lost, dated = _lost_lines(pack, checked.seo), days(checked)
+    if (lost or dated) and not checked.unsafe:      # links and chapter lines are format, never content: one retry
+        again = ask
+        if lost:
+            again += "\n\n# Your last answer dropped these; keep them exactly:\n" + "\n".join(lost)
+        checked = llm.structured("packaging_checker", again + day_note(dated), PackagingCheck)
+        lost, dated = _lost_lines(pack, checked.seo), days(checked)
     if checked.unsafe:
         raise ValueError(f"packaging cannot be made safe: {'; '.join(checked.issues)[:500]}")
+    if dated:
+        raise ValueError(f"packaging still has relative day words: {'; '.join(dated)}"[:1500])
     if lost:
         raise ValueError(f"packaging check dropped links or chapter lines: {lost[:5]}")
     if not checked.title.strip():                  # an empty title would be a broken upload, never a safe one

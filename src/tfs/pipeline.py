@@ -13,7 +13,7 @@ from typing import Callable, TypeVar
 
 from pydantic import BaseModel
 
-from . import db, notify, qa, slots
+from . import db, notify, qa, relative_day, slots
 from .amounts import amount_changes, range_problems
 from .agents import editor, packaging, trend_scout, writers
 from .config import channel, data_dir, env, item_dir, media, now, paused_kinds, schedule
@@ -110,26 +110,32 @@ def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | No
     """Writer drafts, Hook Master rewrites; up to MAX_REWRITES rounds to reach the quality bar."""
     q = channel()["quality"]
     issue = db.count_before("long_form", item["id"]) + 1
-    feedback = ""
+    feedback, why = "", "below quality bar"
     for rnd in range(MAX_REWRITES + 1):
         draft = cached(d / f"script_r{rnd}.json", Script,
                        lambda: writers.write_script(item, dossier, issue, feedback))
         hook = cached(d / f"hook_r{rnd}.json", HookReview, lambda: writers.hook_pass(item, draft))
         n, limit, floor = writers.spoken_words(hook.script), writers.max_words(item["kind"]), writers.min_words(item["kind"])
+        # a relative day word goes back to the writer with every other note, and the draft is never accepted
+        days = relative_day.script_problems(hook.script, hook.on_screen_hook_text)
+        day_note = "\n" + relative_day.feedback(days) if days else ""
+        why = "relative day words" if days else "below quality bar"
         if n > limit * 1.08:
             feedback = (f"TOO LONG: {n} spoken words; the hard limit is {limit}. Cut to {limit} words or fewer: "
-                        "one idea, no second example, shortest possible setup.\n" + "\n".join(hook.fixes))
+                        "one idea, no second example, shortest possible setup.\n" + "\n".join(hook.fixes)
+                        + day_note)
             continue
         if floor and n < floor * 0.95:
             feedback = (f"TOO SHORT: {n} spoken words; long-form must be at least {floor} words "
                         f"({channel()['video']['long_form']['target_minutes'][0]} minutes). Deepen it with another "
                         "chapter, a historical root or a concrete case from the dossier — never padding.\n"
-                        + "\n".join(hook.fixes))
+                        + "\n".join(hook.fixes) + day_note)
             continue
-        if hook.hook_score >= q["min_hook_score"] and hook.retention_score >= q["min_script_score"]:
+        if not days and hook.hook_score >= q["min_hook_score"] and hook.retention_score >= q["min_script_score"]:
             return hook.script, hook
-        feedback = "\n".join(hook.fixes) + f"\n(hook {hook.hook_score}/10, retention {hook.retention_score}/10)"
-    db.set_status(item["id"], "skipped", f"below quality bar after {MAX_REWRITES + 1} drafts")
+        feedback = ("\n".join(hook.fixes) + f"\n(hook {hook.hook_score}/10, retention {hook.retention_score}/10)"
+                    + day_note)
+    db.set_status(item["id"], "skipped", f"{why} after {MAX_REWRITES + 1} drafts")
     notify.send(f"⚠️ {item['id']} skipped — script never reached the quality bar.")
     return None
 
@@ -851,6 +857,9 @@ def _produce_video(item: dict, d: Path, dossier: str) -> None:
     if fc.on_screen_hook_text.strip():                                     # the checked version goes on screen
         hook = hook.model_copy(update={"on_screen_hook_text": fc.on_screen_hook_text.strip()})
     script = cached(d / "narration.json", Script, lambda: writers.narration_edit(fc.script))  # read-aloud safe
+    # the fact check and the narration edit rewrite after the writer's rounds: what is voiced is checked once more
+    if days := relative_day.script_problems(script, hook.on_screen_hook_text):
+        raise ValueError(f"relative day words in the final narration: {'; '.join(days)}"[:1500])
 
     def review(built) -> ReviewReport:
         video, starts, thumb, _ = built

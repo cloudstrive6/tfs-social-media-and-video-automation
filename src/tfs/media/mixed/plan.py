@@ -415,6 +415,22 @@ def language_problems(plan: MixedPlan, dossier: str) -> Found:
     return out
 
 
+def day_problems(plan: MixedPlan) -> Found:
+    """No relative day word on screen ("today", "bukas"): the video is watched later, so the page writes the date.
+    A source's own words are left alone: the quote and label fields, and anything in quote marks (text_problems
+    holds those to the dossier word for word)."""
+    from ...relative_day import problems as relative
+
+    out: Found = []
+    for s in plan.scenes:
+        for name, t in shown(s):
+            if name in LABELS:
+                continue
+            rest = re.sub('["\u201c][^"\u201d]*["\u201d]', " ", " ".join(t.split()))
+            out += [(s.scene, f"{s.kind}: {name} {t!r} has {p}") for p in relative(rest)]
+    return out
+
+
 def source_problems(plan: MixedPlan, pages: list[Page], dossier: str, catalogue: dict[str, dict]) -> Found:
     """How source text may be used. layout.py and qc.py check where it is, and human_checks lists what only a person
     can judge."""
@@ -960,7 +976,7 @@ def problems(plan: MixedPlan, script, words: list[dict], starts: list[float], to
     first = (shape_problems(plan, vertical) + art_problems(plan, catalogue) + text_problems(plan, dossier)
              + chart_figures(plan))
     found += (first + hook_problems(plan, pages, hook)
-              + language_problems(plan, dossier) + source_problems(plan, pages, dossier, catalogue)
+              + language_problems(plan, dossier) + day_problems(plan) + source_problems(plan, pages, dossier, catalogue)
               + face_problems(plan, script, cleared)
               + number_problems(plan, script, words, starts, total, dossier)
               + variety_problems(plan, vertical) + history_problems(plan, list(recent)))
