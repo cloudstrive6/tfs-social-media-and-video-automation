@@ -1197,13 +1197,13 @@ def test_a_line_the_unit_transcript_got_wrong_fails_even_when_its_own_piece_is_f
     assert pieces[1]["unit_match"] < 0.85 and [p["ok"] for p in pieces] == [True, False, True]
 
 
-def test_a_piece_that_fails_on_its_own_costs_a_retake_and_passed_lines_are_not_listened_to_again(studio):
+def test_a_piece_that_fails_on_its_own_costs_a_retake_and_every_piece_of_it_is_listened_to_again(studio):
     studio.voice.mishear = lambda path, words: (inner(words) if path.name.endswith("_t0_line1.wav") else words)
     long(studio, scenes(LINES[:3]))
     assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2
-    assert [meta(studio, i)["take"] for i in (1, 2, 3)] == [0, 1, 0]
-    assert studio.voice.listened == ["unit_001-003_t0.wav", "unit_001-003_t0_line0.wav", "unit_001-003_t0_line1.wav",
-                                     "unit_001-003_t0_line2.wav", "unit_001-003_t1.wav", "unit_001-003_t1_line1.wav"]
+    assert [meta(studio, i)["take"] for i in (1, 2, 3)] == [0, 1, 0]     # the passed lines keep their first take
+    assert studio.voice.listened == [f"unit_001-003_t{k}{part}.wav" for k in (0, 1)
+                                     for part in ("", "_line0", "_line1", "_line2")]
 
 
 def test_a_line_said_wrong_from_its_first_word_refuses_the_take_for_its_neighbours_too(studio, caplog):
