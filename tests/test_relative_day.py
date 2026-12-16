@@ -61,6 +61,28 @@ CASES = [
     ("Lalabas _bukas_ ang listahan.", "bukas", OPEN_SENSE),
     ("Bukas sa publiko ang talaan.", "Bukas", OPEN_SENSE),
     ("Vote today-only ang paalala.", "today", ""),
+    # a weekday with no date depends on the day it is watched, like "bukas" (review, 2026-12-17)
+    ("Nitong Lunes pumasa ang ordinansa.", "Nitong Lunes", ""),
+    ("Noong Martes lumabas ang memo.", "Noong Martes", ""),
+    ("Sa Biyernes ang pirmahan.", "Sa Biyernes", ""),
+    ("On Monday the committee votes.", "On Monday", ""),
+    ("This Friday ang botohan.", "This Friday", ""),
+    ("Next Tuesday ang pagdinig.", "Next Tuesday", ""),
+    ("Last Thursday pumasa ito.", "Last Thursday", ""),
+    # "the" before it does not make it a date, and "this" never names a span (review, 2026-12-17)
+    ("In the last week, three members filed.", "last week", ""),
+    ("Over the last month prices rose.", "last month", ""),
+    ("In the next week the office decides.", "next week", ""),
+    ("The last week saw long lines.", "last week", ""),
+    ("This week of hearings ends the count.", "This week", ""),
+    ("This month of December ang bayaran.", "This month", ""),
+    # an outlet's name passes only as it is written; the same words in a sentence do not
+    ("May pila in Manila today.", "today", ""),
+    ("Ano ang nangyayari in the USA today.", "today", ""),
+    ("Babalik ulit sa isang linggo ang komite.", "sa isang linggo", PER_WEEK),
+    # a link does not hide the rest of its line
+    ("The office votes today. Watch: https://example.org/x", "today", ""),
+    ("Votes today www.example.org", "today", ""),
 ]
 CAPTIONS = ("youtube_description", "shorts_title", "instagram_caption", "facebook_caption", "tiktok_caption")
 
@@ -125,7 +147,10 @@ def test_bukas_meaning_open_is_refused_too_and_the_note_says_why():
     "Tuwing kaarawan niya, may ulat.",
     # legal periods and spans, not days (review, 2026-12-17)
     "The office must answer in 15 days.", "Matatapos ang palugit in 5 days mula sa abiso.",
-    "It passed in the last week of May.", "The next week is for hearings.", "Sa last week of session ito pumasa.",
+    "It passed in the last week of May.", "Sa last week of session ito pumasa.", "Next month of filing ito.",
+    "Sa Lunes, December 21, 2026 ang botohan.", "On Monday, December 21, 2026 the committee votes.",
+    "Tuwing ikalawang Lunes ng Mayo ang halalan.",
+    "Sa Linggo ng Wika ito ginanap.", "Kada isang linggo may ulat.", "Read it at https://example.org/today/next-week",
     "The last month of the year is for the budget.", "Tatlong beses sa isang linggo ang pagdinig.",
     "Dalawang beses sa isang linggo sila nagpupulong.",
     # names of outlets and shows
@@ -143,6 +168,10 @@ def test_two_words_in_one_line_are_two_problems_in_order():
     assert relative_day.problems("Ayon sa Manila Today, today ang botohan.") == [_said("today")]
     assert relative_day.problems("Isang beses sa isang linggo, at sa isang linggo lalabas ito.") == [
         _said("sa isang linggo", PER_WEEK)]
+    assert relative_day.problems("Noong Linggo pumasa ito, at noong isang linggo nilagdaan.") == [
+        _said("Noong Linggo"), _said("noong isang linggo")]
+    assert relative_day.problems("Bukas Palad ang umawit bukas, ayon sa USA TODAY.") == [
+        _said("bukas", OPEN_SENSE), _said("TODAY")]
 
 
 # ---------------------------------------------------------------- source citations are not the piece's own words
@@ -158,11 +187,30 @@ DESCRIPTION = ("Who decides the vote? The committee decides on December 17, 2026
 
 
 def test_a_source_headline_with_today_or_bukas_does_not_fail_the_description():
-    assert relative_day.problems(DESCRIPTION) == []
+    assert relative_day.problems(DESCRIPTION, citations=True) == []
     assert relative_day.packaging_problems("", "Who decides the vote?", _seo(youtube_description=DESCRIPTION)) == []
     for heading in ("Sources", "SOURCES:", "Mga source:", "Source:", "Mga sanggunian:"):
-        assert relative_day.problems(f"The count.\n\n{heading}\nKomite: bukas na ang botohan today\n") == [], heading
-    assert relative_day.problems("Sample office says the vote is today - https://example.org/a") == []
+        text = f"The count.\n\n{heading}\nKomite: bukas na ang botohan today\n"
+        assert relative_day.problems(text, citations=True) == [], heading
+    assert relative_day.problems("Sample office says the vote is today - https://example.org/a", citations=True) == []
+
+
+def test_only_the_description_has_a_source_list():
+    """In a caption, a title or the narration a "Sources" line or a link hides nothing (review, 2026-12-17)."""
+    assert relative_day.problems(DESCRIPTION) == [_said("today"), _said("Bukas", OPEN_SENSE)]
+    assert relative_day.problems("Sources\nThe vote is today") == [_said("today")]
+    found = relative_day.packaging_problems("", "T", _seo(
+        tiktok_caption="Sources\nThe vote is today", instagram_caption="Vote tomorrow: https://example.org/a",
+        facebook_caption="The office votes today. Watch: https://example.org/x"))
+    assert found == [f"instagram_caption: {_said('tomorrow')}", f"facebook_caption: {_said('today')}",
+                     f"tiktok_caption: {_said('today')}"]
+
+
+def test_a_sentence_with_a_link_in_the_description_is_checked():
+    text = DESCRIPTION.replace("This Short explains the count.", "The office votes today. Watch: https://example.org/x")
+    assert relative_day.packaging_problems("", "T", _seo(youtube_description=text)) == [
+        f"youtube_description: {_said('today')}"]
+    assert relative_day.problems("Sources:\n\nThe vote is today.", citations=True) == [_said("today")]
 
 
 def test_the_piece_own_words_around_the_sources_are_still_checked():
@@ -220,8 +268,7 @@ def test_a_draft_that_keeps_the_word_fails_after_the_usual_rounds_and_the_alert_
     assert pipeline._script(ITEM, tmp_path, "dossier") is None
     assert len(asked) == pipeline.MAX_REWRITES + 1 == 3
     assert status == [("v1", "skipped", "relative day words after 3 drafts")]
-    assert len(told) == 2 and told[1] == ("v1 was skipped for relative day words, not for its scores: "
-                                          f"scene 1: {_said('Tomorrow')}")
+    assert told == [f"v1 skipped: relative day words after 3 drafts: scene 1: {_said('Tomorrow')}"]
 
 
 def test_a_low_score_skip_sends_only_the_usual_alert(monkeypatch, tmp_path):
@@ -315,10 +362,11 @@ def test_an_item_begun_under_the_check_is_still_judged_when_it_resumes_from_its_
 
 
 def test_begin_never_marks_an_item_that_already_has_work(tmp_path):
-    for name in ("script_r0.json", "hook_r0.json", "factcheck.json", "narration.json"):
-        d = tmp_path / name.split(".")[0]
+    for name in ("script_r0.json", "script_r1.json", "hook_r0.json", "factcheck.json", "narration.json",
+                 "titles.json", "seo.json", "video.mp4", "audio"):
+        d = tmp_path / ("had_" + name.split(".")[0])
         d.mkdir()
-        (d / name).write_text("{}", encoding="utf-8")
+        (d / name).mkdir() if name == "audio" else (d / name).write_text("{}", encoding="utf-8")
         relative_day.begin(d)
         assert not relative_day.judged(d), name
     new = tmp_path / "new"
@@ -420,18 +468,19 @@ def test_a_mixed_page_with_a_relative_day_word_goes_back_to_the_designer():
     from tfs.agents import mixed_designer as md
     # part of the checks the designer answers to, and only for an item begun under the check
     assert "(day_problems(plan) if days else [])" in inspect.getsource(P.problems)
-    assert "days=_day_check(film)" in inspect.getsource(md.problems)
+    assert "days=film.days" in inspect.getsource(md.problems)
 
 
-def test_the_mixed_look_judges_only_items_begun_under_the_check(tmp_path):
-    from types import SimpleNamespace
+def test_the_mixed_look_is_told_by_the_pipeline_whether_the_item_is_judged():
+    import inspect
 
+    from tfs import pipeline
     from tfs.agents import mixed_designer as md
 
-    film = SimpleNamespace(work=tmp_path / "work")
-    assert md._day_check(film) is False
-    relative_day.begin(tmp_path)
-    assert md._day_check(film) is True
+    assert md.Film.__dataclass_fields__["days"].default is True
+    assert inspect.signature(md.design).parameters["days"].default is True
+    assert "Path(work), days)" in inspect.getsource(md.design)
+    assert "days=relative_day.judged(d))" in inspect.getsource(pipeline._mixed_video)
 
 
 # ---------------------------------------------------------------- the writers are told

@@ -136,11 +136,13 @@ def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | No
             return hook.script, hook
         feedback = ("\n".join(hook.fixes) + f"\n(hook {hook.hook_score}/10, retention {hook.retention_score}/10)"
                     + day_note)
+    if days:                                        # one alert, with the real reason and the words refused
+        db.set_status(item["id"], "skipped", f"{why} after {MAX_REWRITES + 1} drafts")
+        notify.send(f"{item['id']} skipped: relative day words after {MAX_REWRITES + 1} drafts: "
+                    + "; ".join(days)[:1200])
+        return None
     db.set_status(item["id"], "skipped", f"{why} after {MAX_REWRITES + 1} drafts")
     notify.send(f"⚠️ {item['id']} skipped — script never reached the quality bar.")
-    if days:                                        # the real reason, with the words that were refused
-        notify.send(f"{item['id']} was skipped for relative day words, not for its scores: "
-                    + "; ".join(days)[:1200])
     return None
 
 
@@ -552,7 +554,7 @@ def _mixed_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
         (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
     plan = md.design(item, script, _dossier(d), words, starts, total, size,
                      catalogue=library.catalogue(), recent=[], cards=chapter_cards, hook_text=hook_text,
-                     work=work, saved=d / "mixed_design.json", notes=notes)
+                     work=work, saved=d / "mixed_design.json", notes=notes, days=relative_day.judged(d))
     artist = L.library_artist(work)
     laid, layout_errs = L.direct(plan, script, words, starts, total, size, item["id"], artist, chapter_cards, [])
     if layout_errs:
