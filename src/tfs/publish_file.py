@@ -63,26 +63,40 @@ GONE = {"NoSuchKey", "404", "NotFound"}
 
 
 class MarkerError(RuntimeError):
-    """The marker could not be read or written, so nothing is posted."""
+    """The marker could not be read or written. Nothing more is posted, and the run ends as a failure."""
+
+
+class ByHand(RuntimeError):
+    """A post was started on an earlier run and never recorded: the owner checks it by hand. The run fails."""
+
+
+TOP, ENTRY = {"key", "complete", "updated", "platforms"}, {"ok", "id", "link", "error", "started"}
 
 
 def _marker(s3, bucket: str, key: str) -> dict:
     """What was already posted for this request: {} when there is no marker. Any other failure to read it, or a
-    marker that is not the shape written here, stops the run: posting twice is worse than posting late."""
+    marker that is not exactly the shape written here, stops the run: posting twice is worse than posting late.
+    The shape: an object with `platforms` an object; `complete`, when there, a real true or false; each platform an
+    object with a real true or false `ok`; no key spelled any other way."""
     try:
         body = s3.get_object(Bucket=bucket, Key=f"{key}/{MARKER}")["Body"].read()
     except Exception as e:                                   # noqa: BLE001 - told apart by the store's own code
-        code = str((getattr(e, "response", None) or {}).get("Error", {}).get("Code", ""))
+        try:
+            code = str(getattr(e, "response", None)["Error"]["Code"])
+        except Exception:                                    # noqa: BLE001 - no code, or a reply of an odd shape
+            code = ""
         if code in GONE:
             return {}
         raise MarkerError(f"{key}/{MARKER} could not be read ({type(e).__name__}: {str(e)[:200]}), so nothing was "
                           "posted") from e
     try:
         marker = json.loads(body)
-        ok = isinstance(marker, dict) and isinstance(marker.get("platforms", {}), dict) and all(
-            isinstance(r, dict) for r in marker.get("platforms", {}).values())
     except ValueError:
-        ok = False
+        marker = None
+    ok = (isinstance(marker, dict) and set(marker) <= TOP and isinstance(marker.get("platforms"), dict)
+          and type(marker.get("complete", False)) is bool
+          and all(isinstance(r, dict) and set(r) <= ENTRY and type(r.get("ok")) is bool
+                  for r in marker["platforms"].values()))
     if not ok:
         raise MarkerError(f"{key}/{MARKER} is not a marker this code can read, so nothing was posted")
     return marker
@@ -98,32 +112,39 @@ def _mark(s3, bucket: str, key: str, platforms: dict, wanted: list[str]) -> None
 def run(key: str) -> dict:
     """Post the video of one request to each platform it names, once. The marker is read first and written before
     and after every platform, so a request that was completed posts nothing, and a run that died midway posts only
-    what is still missing when it is started again. A platform whose post was started and never recorded as done
-    or failed is not tried again: it may have gone out, and the owner checks it by hand."""
+    what is still missing when it is started again.
+
+    A platform whose post was started and never recorded as done or failed is not tried again: it may have gone
+    out. Every run that finds one does the rest of its work, tells the owner which to check by hand, and fails
+    (ByHand). When the marker or the result cannot be saved, the run stops there, tells the owner what went out,
+    and fails (MarkerError)."""
     s3, bucket = state._s3(), state._bucket()
     marker = _marker(s3, bucket, key)
     posted = dict(marker.get("platforms", {}))
     if marker.get("complete") is True:
         log.info("publish-file %s: already published (%s), nothing posted", key, MARKER)
         return posted
+    before = [pl for pl, r in posted.items() if r["ok"]]     # out on an earlier run
+    results, trouble = {}, ""
     with tempfile.TemporaryDirectory() as td:
         video, meta_file = Path(td) / "video.mp4", Path(td) / "post.json"
         s3.download_file(bucket, f"{key}/post.json", str(meta_file))
         p = json.loads(meta_file.read_text(encoding="utf-8"))
-        wanted = list(p.get("platforms") or DEFAULT)
-        todo = [pl for pl in wanted if posted.get(pl, {}).get("ok") is not True and not posted.get(pl, {}).get("started")]
-        if not todo:
+        wanted = list(dict.fromkeys(p.get("platforms") or DEFAULT))      # a name given twice is posted once
+        stuck = [pl for pl in wanted if not posted.get(pl, {}).get("ok") and posted.get(pl, {}).get("started")]
+        todo = [pl for pl in wanted if not posted.get(pl, {}).get("ok") and pl not in stuck]
+        if not todo and not stuck:
             log.info("publish-file %s: nothing left to post (%s), nothing posted", key, MARKER)
             return posted
-        s3.download_file(bucket, f"{key}/video.mp4", str(video))
-        results = {}
+        if todo:
+            s3.download_file(bucket, f"{key}/video.mp4", str(video))
         for platform in todo:
             try:
-                posted[platform] = {"ok": False, "started": now().isoformat()}
-                _mark(s3, bucket, key, posted, wanted)       # a failure here stops the run before anything goes out
-            except Exception as e:
-                raise MarkerError(f"{key}/{MARKER} could not be written before {platform} ({type(e).__name__}: "
-                                  f"{str(e)[:200]}), so it was not posted") from e
+                _mark(s3, bucket, key, posted | {platform: {"ok": False, "started": now().isoformat()}}, wanted)
+            except Exception as e:                           # noqa: BLE001 - nothing goes out without its record
+                trouble = (f"{key}/{MARKER} could not be written before {platform} ({type(e).__name__}: "
+                           f"{str(e)[:200]}), so it was not posted")
+                break
             try:
                 rid, link = _post(platform, video, p)
                 results[platform] = {"ok": True, "id": rid, "link": link}
@@ -132,14 +153,40 @@ def run(key: str) -> dict:
                 log.exception("publish failed on %s", platform)
                 results[platform] = {"ok": False, "error": str(e)[:500]}
             posted[platform] = dict(results[platform])
-            _mark(s3, bucket, key, posted, wanted)
-    s3.put_object(Bucket=bucket, Key=f"{key}/result.json", ContentType="application/json",
-                  Body=json.dumps(posted, indent=1).encode("utf-8"))
+            try:
+                _mark(s3, bucket, key, posted, wanted)
+            except Exception as e:                           # noqa: BLE001 - stop: the next post could not be tracked
+                trouble = (f"{key}/{MARKER} could not be saved after {platform} ({type(e).__name__}: "
+                           f"{str(e)[:200]})")
+                break
+    if not trouble and results:
+        try:
+            s3.put_object(Bucket=bucket, Key=f"{key}/result.json", ContentType="application/json",
+                          Body=json.dumps(posted, indent=1).encode("utf-8"))
+        except Exception as e:                               # noqa: BLE001
+            trouble = f"{key}/result.json could not be saved ({type(e).__name__}: {str(e)[:200]})"
+    went = [pl for pl, r in results.items() if r["ok"]]
+    failed = [pl for pl, r in results.items() if not r["ok"]]
     lines = [f"{chr(0x1F7E2) if r['ok'] else chr(0x274C)} {pl}: {r.get('link') or r.get('error', '')[:160]}"
              for pl, r in results.items()]
+    if failed:
+        lines.append(f"Failed: {', '.join(failed)}. A rerun will try only {'that one' if len(failed) == 1 else 'those'}.")
     lines += [f"? {pl}: started on an earlier run and never recorded, not tried again: check it by hand"
-              for pl in wanted if pl not in results and posted.get(pl, {}).get("started")]
-    head = f"{chr(0x1F5D3)} Held by Post for Me until {p['at']}" if _at(p) > now() else f"{chr(0x1F4E3)} Published now"
-    notify.send(f"{head}: {p['title']}\n" + "\n".join(lines))
+              for pl in stuck]
+    if trouble:
+        lines.append(f"RECORD NOT SAVED: {trouble}. Went out on this run: {', '.join(went) or 'nothing'}. Went out "
+                     f"before: {', '.join(before) or 'nothing'}. Check the platforms before any rerun.")
+    if not went:
+        head = f"{chr(0x274C)} Nothing new was posted"
+    elif _at(p) > now():
+        head = f"{chr(0x1F5D3)} Held by Post for Me until {p['at']}"
+    else:
+        head = f"{chr(0x1F4E3)} Published now"
+    if results or stuck or before:                           # a first write that failed with nothing out is only raised
+        notify.send(f"{head}: {p['title']}\n" + "\n".join(lines))
     print(json.dumps(results, indent=1))
+    if trouble:
+        raise MarkerError(trouble)
+    if stuck:
+        raise ByHand(f"{key}: {', '.join(stuck)} started on an earlier run and never recorded; check by hand")
     return results

@@ -1335,6 +1335,50 @@ def test_a_quote_part_is_told_to_stop_trimming_only_when_it_was_refused_for_its_
     assert sd.steer(cut, both, {"part 3 (quote)": 2}, LONG) == (wanted if noted else [])
 
 
+CHECKER = "part 3 (quote) ('X'): the plan checker refused it: "
+
+
+@pytest.mark.parametrize("reason, noted", [
+    ("the quote drops the condition `unless revoked` that the source attaches", True),
+    ("the quote leaves out the second half of the sentence", True), ("the exception is left out", True),
+    ("the quote stops before `except in Mindanao`, so it reads as absolute", True),
+    ("the quote ends too early and misleads", True), ("the quote was shortened; the exception is missing", True),
+    ("the sentence was trimmed", True), ("the quote is incomplete: the rest of the sentence limits it", True),
+    ("the quote is truncated", True), ("a truncation of the rule", True), ("The quote is cut before the qualifier", True),
+    ("it is cut off after the first clause", True), ("the quote cuts off the limit", True), ("the source goes on", True),
+    ("it omits who may be nominated", True), ("the words dropped change it", True), ("it stops mid-sentence", True),
+    ("the highlight starts right after `not`, which flips the meaning", False), ("the label names the wrong agency", False),
+    ("the label names the wrong agency, which cuts against the source", False),
+    ("the mark highlights `working conditions`, which the narration never says", False),
+    ("the label says the hearing continues, the source says it ended", False),
+    ("the label mentions a drop in prices that no source gives", False), ("budget cuts are not in the source", False),
+    ("the incompleteness of the label", False), ("it is untrimmed", False), ("price drops are not named", False),
+])
+def test_a_plan_checker_reason_counts_as_a_cut_only_when_it_says_the_quote_was_cut(reason, noted):
+    assert bool(sd.QUOTE_CUT.search(reason)) == noted
+    notes = sd.steer(quoting("It may charge a fee for a late card..."), [CHECKER + reason], {"part 3 (quote)": 2}, LONG)
+    assert [n[:61] for n in notes] == (["part 3 (quote): refused on 2 tries of this run. STOP TRIMMING"] if noted else [])
+
+
+def test_the_lead_of_a_dossier_line_is_taken_off_until_none_is_left_and_odd_part_names_are_ignored():
+    for line, shown in [("- 5) The fee is waived for the first card. [S2]", "The fee is waived for the first card."),
+                        ("* 1. The fee is waived for the first card [S2][S3]", "The fee is waived for the first card"),
+                        ("- - The fee is waived for the first card. [S2]", "The fee is waived for the first card."),
+                        ("- (2) 3) The fee is waived for the first card. [S2]", "The fee is waived for the first card."),
+                        ("- 30 days is the limit and the fee is waived. [S2]", "30 days is the limit and the fee is waived."),
+                        ("- 10 percent of the fee is waived. [S2]", "10 percent of the fee is waived.")]:
+        assert sd._source_sentence("THE FEE IS WAIVED", sd.entries(DOSSIER + line + "\n", "S2")) == (shown, False), line
+    made = good()                                              # hook, doc_list, quote, cards, question, sources
+    odd = ["part 0 (cards) card 1 rule 1 ('X'): why", "part 99 (cards) card 1 rule 1 ('X'): why", "part 3 (cards) card 1: why",
+           "part 4 (quote) ('X'): why", "scene 0.quote is 230 characters, and at most 220 fit",
+           "scene 99.quote is 230 characters, and at most 220 fit", "scene 4.quote is 230 characters, and at most 220 fit",
+           "scene 3.cards[0].rules[0] is 130 characters, and at most 110 fit", "ending ('X'): why"]
+    assert sd.refused_at(made, odd) == {} and sd.refused_at(None, odd + ["part 4 (cards) card 1 rule 1 ('X'): why"]) == {}
+    assert sd.steer(made, odd, {"part 3 (quote)": 5, "part 4 (cards)": 5, "part 3 (cards)": 5, "part 4 (quote)": 5}, LONG) == []
+    real = ["part 4 (cards) card 1 rule 1 ('X'): why", "scene 3.quote is 230 characters, and at most 220 fit"]
+    assert sd.refused_at(made, odd + real) == {"part 4 (cards)": [("", real[0])], "part 3 (quote)": [("part 3 (quote)", real[1])]}
+
+
 DAYS = DOSSIER + '- The notice says the list comes out tomorrow, and that banks "must post the list of fees today". [S2]\n'
 
 

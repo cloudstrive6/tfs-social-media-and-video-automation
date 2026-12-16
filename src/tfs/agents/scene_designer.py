@@ -542,7 +542,10 @@ def _source_sentence(text: str, tagged: list[str]) -> tuple[str, bool]:
             for passage in passages:
                 for one in re.split(r"(?<=[.!?])\s+", " ".join(passage.split())):
                     # the statement alone: no bullet, dash or number before it, no source tag or quote mark around it
-                    one = re.sub(r"(?:\s*\[S\d+[a-z]?\])+\s*$", "", LEAD.sub("", one.strip())).strip().strip('"')
+                    one = one.strip()
+                    while LEAD.match(one):                     # `- 5) The fee` is `The fee`
+                        one = LEAD.sub("", one)
+                    one = re.sub(r"(?:\s*\[S\d+[a-z]?\])+\s*$", "", one).strip().strip('"')
                     score = len(want & {t for t, _, _ in cut(one)})
                     if (score, quotable) > best[:2]:
                         best = (score, quotable, one)
@@ -553,22 +556,31 @@ LEAD = re.compile(r"^(?:[-*>" + chr(0x2022) + r"]+|\(?\d{1,2}[.)])\s+")     # wh
 TOO_LONG = re.compile(r"scene (\d+)\.(quote|cards\[(\d+)\]\.rules\[(\d+)\]) is \d+ characters, and at most")
 # What a refusal of a quote says when the quote was cut, miscopied or too long. A refusal of another kind (a
 # highlight that starts after `not`) is no sign of trimming, so it brings no note.
-QUOTE_CUT = re.compile(r"copied letter for letter|middle of its sentence|at least four words|characters, and at most|"
-                       r"\b(?:cuts?|drops?|dropp\w+|omits?|omitt\w+|leaves? out|left out|truncat\w+|qualifier|"
-                       r"conditions?|goes on|continues|mid-sentence)\b", re.I)
+QUOTE_CUT = re.compile(
+    r"copied letter for letter|middle of its sentence|at least four words|characters, and at most|"
+    r"\b(?:(?:is|was|been|quote) cut|cut (?:off|short|before|mid|in the middle)|cuts (?:off|short|out)|stops before|"
+    r"stops (?:short|mid|in the middle)|ends too early|shortened|trimmed|incomplete|truncat\w*|"
+    r"drops (?:the|a|an|its|both|that|what)|dropping|dropped|omits|omitted|omitting|leaves out|leaving out|"
+    r"left out|qualifier|goes on|mid-sentence)\b", re.I)
 
 
 def refused_at(made, problems: list[str]) -> dict[str, list[tuple[str, str]]]:
     """The parts these problems refuse: {`part N (kind)`: [(the line refused, the problem)]}. A line the plan check
-    found too long is named there by its scene (`scene 4.quote is 230 characters`): it is the same part."""
+    found too long is named there by its scene (`scene 4.quote is 230 characters`): it is the same part. A problem
+    that names a part the design does not have, or has as another kind, is left out."""
     out: dict[str, list[tuple[str, str]]] = {}
+    parts = made.parts if isinstance(made, Design) else []
     for p in problems:
-        if m := PART.match(p):
-            out.setdefault(m.group(), []).append(("", p))    # the problem itself starts with its line
-        elif (m := TOO_LONG.match(p)) and isinstance(made, Design) and int(m.group(1)) <= len(made.parts):
-            key = f"part {m.group(1)} ({made.parts[int(m.group(1)) - 1].kind})"
-            line = key if m.group(2) == "quote" else f"{key} card {int(m.group(3)) + 1} rule {int(m.group(4)) + 1}"
-            out.setdefault(key, []).append((line, p))
+        long = None if PART.match(p) else TOO_LONG.match(p)
+        m = PART.match(p) or long
+        if not m or not 1 <= int(m.group(1)) <= len(parts):
+            continue
+        kind = parts[int(m.group(1)) - 1].kind
+        if kind != (m.group(2) if not long else m.group(2)[:5]):       # `quote`, or `cards` of `cards[0].rules[0]`
+            continue
+        key = f"part {m.group(1)} ({kind})"
+        line = "" if not long else key if kind == "quote" else f"{key} card {int(m.group(3)) + 1} rule {int(m.group(4)) + 1}"
+        out.setdefault(key, []).append((line, p))            # for a part problem, the problem starts with its line
     return out
 
 
