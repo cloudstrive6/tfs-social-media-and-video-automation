@@ -1253,7 +1253,9 @@ def _publish_due() -> int:
         if not _due(post):
             continue
         held = db.get_item(post["item_id"])
-        if held and _scenes_only(held) and _look(held["id"]) != "scenes":
+        out = any(o["status"] in ("submitted", "published") for o in db.posts_for_item(post["item_id"]))
+        # a Short already out on one platform goes to the rest too (owner, 2026-12-16): never half a release
+        if held and _scenes_only(held) and _look(held["id"]) != "scenes" and not out:
             db.finish_post(post["id"], "skipped", error="not in the scene look; Shorts post in that look only")
             log.warning("%s: %s not posted, it is not in the scene look", post["item_id"], post["platform"])
             _alert_once(f"look_{post['item_id']}", f"\u23ed\ufe0f {post['item_id']}: not posted, it is not in the scene "

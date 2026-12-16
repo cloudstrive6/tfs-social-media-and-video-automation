@@ -465,9 +465,11 @@ def test_a_long_form_keeps_its_own_look(tmp_path, monkeypatch):
     assert called == ["atlas"]
 
 
-@pytest.mark.parametrize("lock,posted", [({"format": "scenes"}, True), ({"format": "atlas", "was": "scenes"}, False),
-                                         (None, False)])
-def test_only_a_short_in_the_scene_look_is_posted(tmp_path, monkeypatch, lock, posted):
+@pytest.mark.parametrize("lock,others,posted", [
+    ({"format": "scenes"}, [], True), ({"format": "atlas", "was": "scenes"}, [], False), (None, [], False),
+    ({"format": "atlas"}, [{"status": "queued"}, {"status": "skipped"}], False),
+    ({"format": "atlas"}, [{"status": "submitted"}], True), (None, [{"status": "published"}], True)])
+def test_only_a_short_in_the_scene_look_is_posted(tmp_path, monkeypatch, lock, others, posted):
     it = item()
     d = tmp_path / it["id"]
     d.mkdir()
@@ -478,6 +480,7 @@ def test_only_a_short_in_the_scene_look_is_posted(tmp_path, monkeypatch, lock, p
     monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": True}})
     monkeypatch.setattr(pipeline, "item_dir", lambda i: tmp_path / i)
     monkeypatch.setattr(pipeline.db, "queued_posts", lambda: [post])
+    monkeypatch.setattr(pipeline.db, "posts_for_item", lambda i: [post | {"status": "queued"}, *others])
     monkeypatch.setattr(pipeline.db, "get_item", lambda i: it)
     monkeypatch.setattr(pipeline.db, "finish_post", lambda i, status, *a, **k: done.append(status))
     monkeypatch.setattr(pipeline, "_due", lambda p: True)
