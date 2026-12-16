@@ -116,10 +116,16 @@ def _call(text: str) -> bytes:
         msg = str(e).replace(key, "***")
         raise RuntimeError(f"Gemini TTS request failed: {msg[:200]}") from e
     if r.status_code >= 400:
+        from . import voice_requests
+        # the quota id sits far into the body, so the per-day question is asked before the text is cut
+        daily = r.status_code == 429 and voice_requests.names_daily_quota(r.text or "")
         err = (r.text or "")[:400].replace(key, "***")
         if r.status_code in (401, 403) or _LIMIT.search(err):
-            raise UsageLimitError(f"Gemini TTS billing or key problem ({r.status_code}): {err[:200]}")
-        raise RuntimeError(f"Gemini TTS HTTP {r.status_code}: {err[:200]}")
+            exc = UsageLimitError(f"Gemini TTS billing or key problem ({r.status_code}): {err[:200]}")
+        else:
+            exc = RuntimeError(f"Gemini TTS HTTP {r.status_code}: {err[:200]}")
+        exc.daily_quota = daily
+        raise exc
     try:
         body = r.json()
     except ValueError as e:
@@ -129,9 +135,14 @@ def _call(text: str) -> bytes:
 
 def requests_needed(texts: list[str], out_dir: Path, ids: list[int] | None = None) -> int:
     """The most requests synthesize_scenes can make now: every line not voiced yet, times the takes."""
+    return len(_unvoiced(texts, out_dir, ids)) * max(1, int(_cfg().get("takes", TAKES)))
+
+
+def _unvoiced(texts: list[str], out_dir: Path, ids: list[int] | None = None) -> list[int]:
+    """Positions of the lines that still need a request: not cached, and with something to say."""
     ids = list(range(len(texts))) if ids is None else list(ids)
-    todo = [t for t, sid in zip(texts, ids) if not (out_dir / f"{sid:03d}.json").exists() and vx.norm(t)]
-    return len(todo) * max(1, int(_cfg().get("takes", TAKES)))
+    return [i for i, (t, sid) in enumerate(zip(texts, ids))
+            if not (out_dir / f"{sid:03d}.json").exists() and vx.norm(t)]
 
 
 def synthesize_scenes(texts: list[str], out_dir: Path, ids: list[int] | None = None, before_call=None) -> list[Clip]:
@@ -208,10 +219,19 @@ def synthesize_scenes(texts: list[str], out_dir: Path, ids: list[int] | None = N
 def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=None, kind: str | None = None,
                sample: bool = False) -> list[Clip]:
     """Drop-in for tts.synthesize. `deadline` is accepted for call compatibility and unused. Every request goes
-    through the day's request ledger: the worst case is reserved first, and a job that does not fit makes none."""
+    through the day's request ledger: the worst case is reserved first, and a job that does not fit makes none.
+    A long-form that does not fit voices the whole lines that do, keeps them in the cache, and then waits
+    (VoiceQuotaWait) like any other waiting job; the next run goes on from the cache."""
     del deadline
     from . import voice_requests
     texts, ids = [clean(s.text, False) for s in scenes], [s.id for s in scenes]
-    need = requests_needed(texts, out_dir, ids)
-    with voice_requests.Lease(voice_requests.from_config(), voice_requests.who(item, kind, sample), need) as lease:
-        return synthesize_scenes(texts, out_dir, ids=ids, before_call=lease.spend)
+    takes = max(1, int(_cfg().get("takes", TAKES)))
+    todo = _unvoiced(texts, out_dir, ids)
+    who = voice_requests.who(item, kind, sample)
+    with voice_requests.Lease(voice_requests.from_config(), who, len(todo) * takes, unit=takes) as lease:
+        if lease.lines is None:
+            return synthesize_scenes(texts, out_dir, ids=ids, before_call=lease.spend)
+        later = set(todo[lease.lines:])
+        now = [i for i in range(len(texts)) if i not in later]
+        synthesize_scenes([texts[i] for i in now], out_dir, ids=[ids[i] for i in now], before_call=lease.spend)
+    raise lease.rest()

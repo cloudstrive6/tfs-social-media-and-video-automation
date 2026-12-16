@@ -1162,8 +1162,14 @@ def produce(item_id: str) -> bool:
         _produce_video(item, d, dossier)
     except VoiceDeferred as e:                       # the local GPU worker has the narration; try again next run
         log.info("waiting for narration: %s", e)
-        from .media.tts import VoiceRateLimited
-        if isinstance(e, VoiceRateLimited):          # the owner hears once that a Short is waiting for its voice
+        from .media.tts import VoiceQuotaWait, VoiceRateLimited
+        if isinstance(e, VoiceQuotaWait):            # the day's requests do not cover it: its own alert, with numbers
+            if _voice_who(item)["sample"]:
+                log.warning("%s: a sample waits for voice requests; no alert is sent (%s)", item_id, e)
+            else:
+                _alert_once("voice_quota", f"Voice requests: {str(e)[:600]}. No request was wasted; it is retried "
+                            "every run and no other voice is used.")
+        elif isinstance(e, VoiceRateLimited):        # the owner hears once that a Short is waiting for its voice
             _alert_once("voice_limit", f"\u23f8\ufe0f {item_id}: the narrator voice is rate-limited. The piece waits "
                         "for it and is retried every run; no other voice is used.")
         return False
