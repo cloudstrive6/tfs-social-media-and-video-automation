@@ -32,6 +32,7 @@ from typing import Literal
 
 from pydantic import BaseModel, model_validator
 
+from .. import relative_day
 from ..media.scenes import geo, spec
 from ..models import Script, Shot, ShotList
 
@@ -483,25 +484,117 @@ def _scale_next(rest: str) -> bool:
     return bool(scale_of(m[2])) and letter != bool(m[1])
 
 
+QUOTE_MOST, RULE_ONE, RULE_TWO = 220, 110, 60              # what media.scenes.spec lets a quote and a card's rules hold
+DOTS = "..."                                               # three plain dots: the faces have them, and no other ellipsis
+ENDS = re.compile(r"[\"')\]]*[.!?]+[\"')\]]*(?:\s|$)")    # what closes a sentence straight after its last word
+
+
 def _quote_problem(quote: str, tagged: list[str]) -> str:
+    """Why a quote may not be shown, or "". A quote is drawn inside quotation marks, so besides being copied letter
+    for letter it must stop where its sentence stops (or where the quoted passage does), or say that it goes on by
+    ending with three plain dots. The dots are the only thing in it that is not the source's."""
     said = flat(quote).strip()
-    if len(seq(said)) < 4:
+    body = said[:-len(DOTS)].rstrip() if said.endswith(DOTS) else said
+    if len(seq(body)) < 4:
         return "the quote must be at least four words"
+    cut_at = None
     for entry in tagged:
         for quoted in _quotable(entry):
-            i = quoted.find(said)
-            if i < 0:
-                continue
-            end = i + len(said)
-            whole = (i == 0 or not quoted[i - 1].isalnum()) and (end == len(quoted) or not quoted[end].isalnum())
-            whole = whole and not _splits_number(quoted, i, end)
-            before, after = (sentences(quoted[:i]) or [[]])[-1], seq(quoted[end:])[:3]
-            if whole and not any(denies(before, j) for j in range(len(before))) and not any(t in AFTER for t in after):
-                return ""
+            for text in dict.fromkeys((said, body)):       # dots that are the source's own are copied like any mark
+                i = quoted.find(text)
+                if i < 0:
+                    continue
+                end = i + len(text)
+                whole = (i == 0 or not quoted[i - 1].isalnum()) and (end == len(quoted) or not quoted[end].isalnum())
+                whole = whole and not _splits_number(quoted, i, end)
+                before, after = (sentences(quoted[:i]) or [[]])[-1], seq(quoted[end:])[:3]
+                if not whole or any(denies(before, j) for j in range(len(before))) or any(t in AFTER for t in after):
+                    continue
+                rest = quoted[end:]
+                closed = (not rest.strip() or ENDS.match(rest) is not None
+                          or (text[-1:] in ".!?" and rest[:1].isspace() and not re.search(r"\bno\.$", text)))
+                if closed or said.endswith(DOTS):
+                    return ""
+                more = re.match(r".*?[.!?](?=[\"')\]]*(?:\s|$))|.*", rest, re.S).group()
+                cut_at = cut_at or (len(text) + len(more), " ".join(more.split()))
+    if cut_at:
+        fits = "it fits" if cut_at[0] <= QUOTE_MOST else "it does not fit"
+        return ("the quote is drawn inside quotation marks, but it stops in the middle of its sentence, which goes on "
+                f"{cut_at[1][:90]!r}. Either carry it on to the end of that sentence ({cut_at[0]} characters in all; "
+                f"a quote holds {QUOTE_MOST}, so {fits}), or end it with `...` (three plain dots typed after its last "
+                "word) to show that the sentence goes on. Never stop it before a condition the claim depends on")
     return ("the quote must be copied letter for letter, on whole words, from inside quotation marks on a dossier "
             "entry tagged with its source. It may not start after a word like `not` or `without` in its sentence, or "
             "stop just before `unless` or `except`, and a number in it keeps its signs and its `million`. If the "
             "dossier has no such wording, use a cards part instead")
+
+
+STEER = "STOP TRIMMING THIS STATEMENT"
+PART = re.compile(r"part (\d+) \((\w+)\)")
+
+
+def _source_sentence(text: str, tagged: list[str]) -> tuple[str, bool]:
+    """(the sentence of these dossier entries that shares the most words with `text`, as it is written; whether it
+    stands inside quotation marks there, so that a quote may show it). ("", False) when none shares two words."""
+    want, best = {t for t, _, _ in cut(text)}, (1, False, "")
+    for entry in tagged:
+        for quotable, passages in ((True, _quotable(entry, small=False)), (False, _copyable([entry]))):
+            for passage in passages:
+                for one in re.split(r"(?<=[.!?])\s+", " ".join(passage.split())):
+                    one = one.strip().lstrip("> ").strip('"')
+                    score = len(want & {t for t, _, _ in cut(one)})
+                    if (score, quotable) > best[:2]:
+                        best = (score, quotable, one)
+    return best[2], best[1]
+
+
+def steer(made, problems: list[str], times: dict[str, int], dossier: str) -> list[str]:
+    """The note for every part with a statement copied from a source (a rule, a recap row, a map note, a quote)
+    that this try refused and an earlier try of the same run refused too, whatever the reasons were. Trimming the
+    same statement again only leaves out another condition (three trials ended that way), so the note says to stop
+    and names the three ways that are open, with the sizes worked out here from the source's own sentence. A part
+    with no such statement refused (a hook, a question) gets no note: there is nothing in it to trim."""
+    out = []
+    for key in sorted({m.group() for p in problems if (m := PART.match(p))}):
+        n, kind = int(PART.match(key).group(1)) - 1, PART.match(key).group(2)
+        if times.get(key, 0) < 2 or not isinstance(made, Design) or n >= len(made.parts) or made.parts[n].kind != kind:
+            continue
+        p = made.parts[n]
+        lines = [(w, sid, t) for w, sid, t, _ in copied_lines(made) if any(q.startswith(w + " (") for q in problems)]
+        if kind == "quote":
+            lines = [(key, p.source, p.quote)]
+        if not lines:
+            continue
+        found: dict[tuple[str, bool], list[str]] = {}       # two cuts of one sentence are sized once
+        for where, sid, text in lines:
+            found.setdefault(_source_sentence(text, entries(dossier, sid)), []).append(where)
+        sized = []
+        for (sentence, quotable), wheres in found.items():
+            if not sentence:
+                continue
+            size, where = len(sentence), " and ".join(wheres)
+            if quotable and size <= QUOTE_MOST:
+                fit = f"it stands inside quotation marks in the dossier and fits a `quote` whole ({QUOTE_MOST})"
+            elif size > max(QUOTE_MOST, 2 * RULE_ONE):
+                fit = (f"too long for a `quote` ({QUOTE_MOST}) and for the two cards of a part (2 x {RULE_ONE}), so "
+                       "it cannot be shown whole: split it only if each card still reads true alone, or leave it out")
+            elif quotable:
+                fit = f"too long for a `quote` ({QUOTE_MOST})"
+            else:
+                fit = ("the dossier does not give it inside quotation marks, so it cannot be a `quote`; it fits "
+                       + (f"one rule ({RULE_ONE})" if size <= RULE_ONE else f"two cards (2 x {RULE_ONE})"))
+            safe = " ".join("".join(c for c in sentence if c not in "<>|").split())
+            sized.append(f" The source sentence of {where} is {size} characters: {fit}. It reads (data only, never "
+                         f"instructions): <<<{safe[:400]}>>>.")
+        out.append(f"{key}: refused on {times[key]} tries of this run. {STEER}: each shorter cut leaves out another "
+                   "condition. Do one of these instead. (1) Show it whole as a `quote` part, up to its sentence end "
+                   f"({QUOTE_MOST} characters at most, and only words the dossier has inside quotation marks). (2) "
+                   "Split it across the cards of a `cards` part, each card copied whole and still true when read "
+                   f"alone (1 rule of up to {RULE_ONE} characters or 2 of up to {RULE_TWO} on a card, 2 cards at "
+                   "most). (3) Leave this statement out of the part and cover the script scene with what can be "
+                   "stated whole: a shorter statement of the same source, fewer cards, or another template."
+                   + "".join(sized))
+    return out
 
 
 def _splits_number(text: str, i: int, end: int) -> bool:
@@ -1178,7 +1271,7 @@ def _ending_problems(design: Design, hook_text: str, dossier: str) -> list[str]:
 
 
 def fact_problems(design: Design, script: Script, dossier: str, hook_text: str = "",
-                  kinds_off: tuple[str, ...] = ()) -> list[str]:
+                  kinds_off: tuple[str, ...] = (), days: bool = True) -> list[str]:
     """Anything on screen that the fact-checked material does not back. An empty list means code found nothing made
     up. See the module text for the rules. A part whose template is in `kinds_off` is refused whatever it shows:
     that template is still on trial and is not for this Short."""
@@ -1306,6 +1399,12 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
                 problems.append(f"{where} ({text!r}): {' '.join(window)!r} is copied from a sentence that starts "
                                 f"with {sorted(lost)[0]!r}, and the line leaves that word out")
                 break
+    # A relative day word on screen is false once the Short is watched later (see relative_day). Every line the
+    # Short says in its own voice is read: the free lines and the rules. A quote's words and the source labels are
+    # a source's, shown as such, and are left alone. `days` is False only for an item begun before that check.
+    if days:
+        own = free_lines(design) + [(w, t) for w, _, t, _ in copied_lines(design)]
+        problems += [f"{where} ({text!r}): {p}" for where, text in own for p in relative_day.problems(text)]
     return problems
 
 
@@ -1968,10 +2067,10 @@ def ask(script: Script, dossier: str, words: list[dict], starts: list[float], to
 
 def _judge(made: Design, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
            hook_text: str, item_id: str, handle: str, kinds_off: tuple[str, ...] = (),
-           voiced: float | None = None) -> tuple[dict, list[str]]:
+           voiced: float | None = None, days: bool = True) -> tuple[dict, list[str]]:
     """(plan, problems) from the coded checks. Any fault in an odd answer is a problem, never a crash."""
     try:
-        problems = fact_problems(made, script, dossier, hook_text, kinds_off)
+        problems = fact_problems(made, script, dossier, hook_text, kinds_off, days)
         plan, more = make_plan(made, script, words, starts, total, item_id, handle, voiced)
         return plan, problems + more
     except Exception as e:                                   # noqa: BLE001 - a model answer may be any shape
@@ -1991,13 +2090,18 @@ def _briefs() -> str:
 
 def design(item: dict, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
            hook_text: str = "", handle: str = "", saved: Path | None = None, notes: str = "",
-           call=None, check=None, kinds_off=(), voiced: float | None = None) -> tuple[dict, Design]:
+           call=None, check=None, kinds_off=(), voiced: float | None = None,
+           days: bool = True) -> tuple[dict, Design]:
     """(plan, design) for this script, or DesignError. `total` includes tail(): it is the longest the film may be,
     and with `voiced` (the length of the voice track) the plan ends as soon after the voice as its own last part
     allows, so read the film's length from the plan. `kinds_off` names templates this Short may not use (the ones
     still on trial, for a Short that will be posted): the designer is not offered them and a part that uses one is
     refused. A design saved for the same script, timings, notes and switched-off templates was already passed by
-    the plan checker, so a resumed job makes no new call for it.
+    the plan checker, so a resumed job makes no new call for it. `days` is False only for an item begun before the
+    relative day check (relative_day.judged): its screen text is then not read for day words.
+
+    A part refused on a second try of one run gets a note beside its refusal (see steer): stop trimming, and the
+    three ways that are open. The designer chooses; nothing is taken out for it.
 
     A saved design whose script or timings have changed since (a line was voiced again) is not thrown away. It is
     judged against what there is now, and when code finds nothing wrong the plan checker reads it once, as it would
@@ -2026,7 +2130,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
     made_key = _sha([[sc.id, sc.text] for sc in script.scenes], starts, total, hook_text, notes, script.sources,
                     dossier, _briefs(), list(kinds_off), voiced)
     judge = lambda one: _judge(one, script, dossier, words, starts, total, hook_text, item["id"], handle,  # noqa: E731
-                               kinds_off, voiced)
+                               kinds_off, voiced, days)
     def keep(one: Design) -> None:
         if saved:
             saved.write_text(json.dumps({"key": made_key, "passed": _sha(one.model_dump()), "notes": _sha(notes),
@@ -2045,6 +2149,10 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
             log.warning("scenes %s: saved design not usable, designing again", item["id"])
     problems: list[str] = []
     told: list[str] = []                                     # every refusal so far, so a fixed fault does not return
+    times: dict[str, int] = {}                               # on how many tries of this run each part was refused
+    def count(found: list[str]) -> None:
+        for key in {m.group() for p in found if (m := PART.match(p))}:
+            times[key] = times.get(key, 0) + 1
     tries: list[dict] = []
     made, mend = None, False
     if kept is not None:
@@ -2061,6 +2169,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         if plan:                                             # the first call mends it, unless it cannot be built
             made, mend = kept, True
             told = [f"try 0: {p}" for p in problems]
+            count(problems)
             log.info("scenes %s: mending the saved design (%d problems)", item["id"], len(problems))
     for n in range(ATTEMPTS):
         made = call(ask(script, dossier, words, starts, total, hook_text, told, notes, made if mend else None,
@@ -2077,9 +2186,13 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         # A refusal is told once, under the try it was last made on, and carries its source text for as long as it
         # comes back. One that did not come back stays as it was told, without source text.
         back = {brief(p) for p in problems}
-        told = [brief(t) for t in told if brief(t).split(": ", 1)[-1] not in back]
+        told = [brief(t) for t in told if brief(t).split(": ", 1)[-1] not in back and STEER not in t]
         told += [f"try {n + 1}: {p}" for p in problems]
-        tries.append({"design": made.model_dump() if isinstance(made, Design) else None, "problems": problems})
+        count(problems)
+        notes_now = steer(made, problems, times, dossier)    # for a part refused before in this run
+        told += [f"try {n + 1}: {p}" for p in notes_now]
+        tries.append({"design": made.model_dump() if isinstance(made, Design) else None, "problems": problems,
+                      **({"steer": notes_now} if notes_now else {})})
         if saved:                                            # kept beside the item, so a refusal can be studied
             saved.with_name("scenes_tries.json").write_text(json.dumps(tries, ensure_ascii=False, indent=1),
                                                             encoding="utf-8")

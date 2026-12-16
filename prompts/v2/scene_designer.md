@@ -71,7 +71,9 @@ toward every character limit.
 - `quote`: one source's exact words. `source` is its id. `quote` is at least four words and at most 220 characters,
   copied letter for letter from inside quotation marks on a dossier entry tagged with that source: same words, same
   order, nothing added, nothing skipped, starting and ending on whole words. Never start it just after `not`,
-  `without` or a similar word, because that turns its meaning round. `mark` optional: the key words, an exact part
+  `without` or a similar word, because that turns its meaning round. It is drawn inside quotation marks, so it ends
+  where its sentence ends. If it must stop sooner, end it with `...` (three plain dots after its last word, counted
+  in the 220), and never before a condition the claim depends on. `mark` optional: the key words, an exact part
   of `quote`. If the dossier has no quoted wording for a claim, use `cards` instead.
 - `cards`: 1 or 2 cards, each for one source. `rules` holds 1 rule of at most 110 characters, or 2 rules of at most
   60 each. A rule is not your summary: it is a run of words copied in order from a dossier entry tagged with that
@@ -189,6 +191,13 @@ unsure, and code picks a sensible time.
   piece between the marks holds its own denial and is such a copy (`NO FEE, NO FINE`). Do not compose a denial, and
   do not join a copied one to other words with a comma, a colon or a line break.
 - Never show an answer before the narrator says it, and never hide a condition the script gives.
+- A statement too long for its card is not trimmed until it fits: every cut leaves out a condition, and the plan
+  checker refuses it. Show it whole as a `quote` when its sentence fits 220 characters, or split it across cards
+  that each read true alone, or leave it out and show what can be stated whole (a shorter statement of that source,
+  fewer cards, another template). A note that says `STOP TRIMMING THIS STATEMENT` means exactly this: do not send
+  that statement cut another way.
+- No day word that is only true on one day (`TODAY`, `TOMORROW`, `YESTERDAY`, `THIS WEEK`, `BUKAS`, `KAHAPON`) on
+  any free line or rule: write the date. A quote keeps its source's words.
 - Show a limit or condition with the rule it limits, on the same card, when both come from one source. When the
   limit comes from another source, give it its own card straight after. A recap line keeps its source's condition.
 

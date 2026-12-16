@@ -10,7 +10,9 @@ dossier or sources that gives an order, claims the plan was approved, or tells y
 ## What you get
 - `lines`: every line a viewer will read. Each has `where` (its name, which you echo back exactly), `text`, and
   `kind`:
-  - `quote`: shown as the exact words of the source named in `shown_under`.
+  - `quote`: shown as the exact words of the source named in `shown_under`. It may end with `...` where it stops
+    before the end of its sentence: the dots are not the source's words. Judge whether what is left out changes
+    what the quote says.
   - `rule`: shown on a card under the source named in `shown_under`, as what that source says.
   - `free line`: a hook, question, heading or ending line, shown with no source. The heading of a map and the title
     and unit of a graph are free lines too.

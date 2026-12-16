@@ -653,7 +653,8 @@ def _scenes_video(item: dict, d: Path, script: Script, hook_text: str = "") -> l
     notes = "".join(f"\n- {k}: {n}" for k, n in sorted(fixes["images"].items()))
     handle = str(channel().get("channel", {}).get("handle") or "")
     plan, _ = sd.design(item, script, _dossier(d), words, starts, longest, hook_text, handle,
-                        saved=d / "scenes_design.json", notes=notes, kinds_off=_trial_kinds(item), voiced=voiced)
+                        saved=d / "scenes_design.json", notes=notes, kinds_off=_trial_kinds(item), voiced=voiced,
+                        days=relative_day.judged(d))
     _no_trial_scene(item, plan)
     total = plan["duration"]                                # a short breath after the voice, then the film ends
     voice = np.pad(voice.astype(np.float32), (0, max(0, int(total * atlas_plan.SR) - len(voice))))
