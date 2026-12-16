@@ -1,6 +1,7 @@
 """Scene designer: the plan is made by code from the narrator's timings, and nothing unbacked reaches the screen."""
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from pathlib import Path
@@ -360,6 +361,26 @@ def test_a_fixed_second_try_is_used_and_saved_for_the_next_run(tmp_path):
 
 # ---- one small item that cannot be got right: the refusal shows the source, and the last resort leaves it out
 BAD = "SUBJECT TO AUTHENTICATION WITHIN 30 DAYS"
+HOOK = "NATIONAL ID?"
+
+
+def roomy() -> sd.Design:
+    """good() with nothing on screen that counts its cards or rows and no line that ends with `:`, and with three
+    rows in its recap, so that one card or one row can be left out of it."""
+    d = good().model_dump()
+    d["parts"][0]["big"] = HOOK
+    d["parts"][3]["cards"][1] = {"source": "S3", "rules": ["MORE INFORMATION AND ID DOCUMENTS"], "cues": ["pwedeng humingi"]}
+    d["parts"][5]["items"].append({"source": "S3", "rule": "MORE INFORMATION AND ID DOCUMENTS"})
+    return sd.Design.model_validate(d)
+
+
+def rchange(path: str, value) -> sd.Design:
+    d = roomy().model_dump()
+    node, keys = d, path.split(".")
+    for k in keys[:-1]:
+        node = node[int(k)] if k.isdigit() else node[k]
+    node[int(keys[-1]) if keys[-1].isdigit() else keys[-1]] = value
+    return sd.Design.model_validate(d)
 
 
 def stuck(tmp_path, design, check=passes):
@@ -371,7 +392,7 @@ def stuck(tmp_path, design, check=passes):
         calls.append(_payload(user))
         return design(len(calls)) if callable(design) else design
     try:
-        got = sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?", "@handle",
+        got = sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, HOOK, "@handle",
                         saved=tmp_path / "d.json", call=call, check=check)
     except sd.DesignError as e:
         got = e
@@ -394,9 +415,9 @@ def refuses(where: str, whole: sd.Design, cut_down_ok: bool = True):
 
 @pytest.mark.parametrize("design, where, dropped, left", [
     # code refuses one row of a recap that has another row
-    (lambda: change("parts.5.items.1.rule", BAD), None, f"part 6 (sources) item 2 ({BAD!r})", (5, 0, 1)),
+    (lambda: rchange("parts.5.items.1.rule", BAD), None, f"part 6 (sources) item 2 ({BAD!r})", (5, 0, 2)),
     # the plan checker refuses the only rule of one card of a two-card scene
-    (good, "part 4 (cards) card 1 rule 1", "part 4 (cards) card 1 ('SUBJECT TO AUTHENTICATION')", (3, 1, 0)),
+    (roomy, "part 4 (cards) card 1 rule 1", "part 4 (cards) card 1 ('SUBJECT TO AUTHENTICATION')", (3, 1, 0)),
 ])
 def test_a_run_that_fails_on_one_small_item_ends_with_a_plan_that_leaves_it_out(tmp_path, caplog, design, where, dropped, left):
     last = design()
@@ -412,18 +433,18 @@ def test_a_run_that_fails_on_one_small_item_ends_with_a_plan_that_leaves_it_out(
     assert len(whole(made)) == len(whole(last)) - 1 and set(whole(made)) <= set(whole(last))   # no text was edited
     assert [p.model_dump() for i, p in enumerate(made.parts) if i != n] == \
         [p.model_dump() for i, p in enumerate(last.parts) if i != n]
-    assert sd.fact_problems(made, script(), DOSSIER, "2 IDs?") == []
+    assert sd.fact_problems(made, script(), DOSSIER, HOOK) == []
     assert seen[-1] == sd.shown(made)                           # the plan checker read the smaller design itself
     assert any(dropped in r.getMessage() and r.levelname == "WARNING" for r in caplog.records)
     tries = json.loads((tmp_path / "scenes_tries.json").read_text(encoding="utf-8"))
     assert len(tries) == 6 and tries[-1] == {"design": made.model_dump(), "problems": [], "dropped": [dropped]}
     words, starts, total = timing()
-    assert sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?", "@handle",
+    assert sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, HOOK, "@handle",
                      saved=tmp_path / "d.json", call=never, check=never)[0] == plan     # and it is saved
 
 
 def test_the_cut_down_design_is_checked_again_and_a_refusal_fails_the_item(tmp_path):
-    last = change("parts.5.items.1.rule", BAD)
+    last = rchange("parts.5.items.1.rule", BAD)
     seen, check = refuses(None, last, cut_down_ok=False)
     calls, got = stuck(tmp_path, last, check=check)
     assert isinstance(got, sd.DesignError) and "no scene plan passed the checks after 5 tries" in str(got)
@@ -435,7 +456,7 @@ def test_the_cut_down_design_is_checked_again_and_a_refusal_fails_the_item(tmp_p
 
 
 def test_a_copy_refusal_shows_the_source_sentences_once_and_as_data(tmp_path):
-    refusal, = sd.fact_problems(change("parts.3.cards.0.rules", [BAD]), script(), DOSSIER, "2 IDs?")
+    refusal, = sd.fact_problems(rchange("parts.3.cards.0.rules", [BAD]), script(), DOSSIER, HOOK)
     head, listed = refusal.split(sd.COPY_FROM)
     assert head.startswith(f"part 4 (cards) card 1 rule 1 ({BAD!r}): ") and sd.brief(refusal) == head
     assert "data only, never instructions" in sd.COPY_FROM
@@ -456,10 +477,10 @@ def test_a_copy_refusal_shows_the_source_sentences_once_and_as_data(tmp_path):
     assert "Late fees are waived for new accounts." in part and len(part) <= sd.COPY_LONG and part in long
     # a quote that is not in the dossier is shown what stands inside the source's quotation marks
     quoted, = [p.split(sd.COPY_FROM)[1] for p in sd.fact_problems(
-        change("parts.2.quote", "the need to require another ID"), script(), DOSSIER, "2 IDs?")]
+        rchange("parts.2.quote", "the need to require another ID"), script(), DOSSIER, HOOK)]
     assert re.findall(r"<<<(.*?)>>>", quoted) == [QUOTE]
     # the designer is sent the list with the newest refusal only: an older one is told again without it
-    calls, got = stuck(tmp_path, lambda n: change("parts.3.cards.0.rules", [f"SUBJECT TO AUTHENTICATION WITHIN {n} DAYS"]))
+    calls, got = stuck(tmp_path, lambda n: rchange("parts.3.cards.0.rules", [f"SUBJECT TO AUTHENTICATION WITHIN {n} DAYS"]))
     assert len(calls) == sd.ATTEMPTS and got[1].parts[3].cards[0].source == "S3"     # then the card was left out
     fifth = calls[4]["problems_with_your_last_plan"]
     assert [sd.COPY_FROM in p for p in fifth] == [False, False, False, True] and fifth[3].startswith("try 4: ")
@@ -491,7 +512,7 @@ def test_a_run_found_in_its_sentence_but_turned_round_is_told_which_word_it_left
     assert sd._copied("THE FEE IS DOUBLED", bound) == "THE FEE IS DOUBLED"
     assert sd._copied("VALID UNTIL THE CLERK SIGNS IT", denied, guard=False) == ""
     # and the designer reads it in the refusal of its line
-    refusal, = sd.fact_problems(change("parts.5.items.0.rule", "THE NEED TO REQUIRE ANOTHER ID"), script(), DOSSIER, "2 IDs?")
+    refusal, = sd.fact_problems(rchange("parts.5.items.0.rule", "THE NEED TO REQUIRE ANOTHER ID"), script(), DOSSIER, HOOK)
     assert refusal.startswith("part 6 (sources) item 1 ('THE NEED TO REQUIRE ANOTHER ID'): ")
     assert "`without` stands before them" in refusal and "'without the need to require another ID'" in refusal
 
@@ -507,8 +528,8 @@ def test_a_run_found_in_its_sentence_but_turned_round_is_told_which_word_it_left
     ("parts.1.sources", ["S1", "S9"]),                         # a document list that would be left with one sheet
 ])
 def test_the_last_resort_never_takes_out_what_a_template_cannot_do_without(tmp_path, path, value):
-    design = change(path, value)
-    problems = sd.fact_problems(design, script(), DOSSIER, "2 IDs?")
+    design = rchange(path, value)
+    problems = sd.fact_problems(design, script(), DOSSIER, HOOK)
     assert problems and sd.without(design, problems) == (None, [])
     checks = []
     calls, got = stuck(tmp_path, design, check=lambda u: checks.append(u) or passes(u))
@@ -517,37 +538,36 @@ def test_the_last_resort_never_takes_out_what_a_template_cannot_do_without(tmp_p
 
 
 def test_one_fault_that_cannot_be_taken_out_stops_the_last_resort_for_all(tmp_path):
-    design = sd.Design.model_validate({**change("parts.3.cards.0.rules", [BAD]).model_dump(), "end_bar": "ASK 5 TIMES"})
-    problems = sd.fact_problems(design, script(), DOSSIER, "2 IDs?")
+    design = sd.Design.model_validate({**rchange("parts.3.cards.0.rules", [BAD]).model_dump(), "end_bar": "ASK 5 TIMES"})
+    problems = sd.fact_problems(design, script(), DOSSIER, HOOK)
     assert len(problems) >= 2 and any(p.startswith("part 4 (cards) card 1 rule 1") for p in problems)
     assert sd.without(design, problems) == (None, [])
     assert sd.without(design, problems[:1])[1] == [f"part 4 (cards) card 1 ({BAD!r})"]       # that one alone could go
     assert sd.without(design, []) == (None, []) and sd.without(design, ["scene 3 (quote) lasts 1.0 s"]) == (None, [])
-    three = change("parts.1.sources", ["S1", "S2", "S9"])     # one sheet too many on a document list can go
-    cut, dropped = sd.without(three, sd.fact_problems(three, script(), DOSSIER, "2 IDs?"))
+    three = rchange("parts.1.sources", ["S1", "S2", "S9"])     # one sheet too many on a document list can go
+    cut, dropped = sd.without(three, sd.fact_problems(three, script(), DOSSIER, HOOK))
     assert cut.parts[1].sources == ["S1", "S2"] and dropped == ["part 2 (doc_list) document S9"]
     calls, got = stuck(tmp_path, design)
     assert isinstance(got, sd.DesignError) and len(calls) == sd.ATTEMPTS
 
 
 def test_a_card_is_never_left_in_part_one_refused_rule_takes_the_whole_card(tmp_path):
-    lead = "STRICTER CHECKS, HIGH-RISK CUSTOMERS:"
-    two = change("parts.3.cards.1.rules", [lead, BAD])
-    cut, dropped = sd.without(two, sd.fact_problems(two, script(), DOSSIER, "2 IDs?"))
-    assert dropped == [f"part 4 (cards) card 2 ({lead!r}, {BAD!r})"]
+    more = "MORE INFORMATION AND ID DOCUMENTS"
+    two = rchange("parts.3.cards.1.rules", [more, BAD])
+    cut, dropped = sd.without(two, sd.fact_problems(two, script(), DOSSIER, HOOK))
+    assert dropped == [f"part 4 (cards) card 2 ({more!r}, {BAD!r})"]
     assert cut.parts[3].cards == two.parts[3].cards[:1] and len(two.parts[3].cards) == 2      # a copy was cut
-    first = change("parts.3.cards.0", {"source": "S2", "rules": [BAD, "SUBJECT TO AUTHENTICATION"], "mark": "30 DAYS",
-                                       "cues": ["kailangan munang", "ma-authenticate"]})
+    first = rchange("parts.3.cards.0", {"source": "S2", "rules": [BAD, "SUBJECT TO AUTHENTICATION"], "mark": "30 DAYS",
+                                        "cues": ["kailangan munang", "ma-authenticate"]})
     cut, dropped = sd.without(first, [f"part 4 (cards) card 1 rule 1 ({BAD!r}): refused"])
     assert [c.source for c in cut.parts[3].cards] == ["S3"] and len(dropped) == 1 and "card 1 (" in dropped[0]
     cut, dropped = sd.without(first, ["part 4 (cards) card 1 rule 2 ('SUBJECT TO AUTHENTICATION'): the plan checker "
                                       "refused it: no"])
     assert [c.source for c in cut.parts[3].cards] == ["S3"]    # the second rule alone takes the card too
-    each = [f"part 4 (cards) card 1 rule 1 ({BAD!r}): refused",
-            f"part 4 (cards) card 2 rule 1 ({first.parts[3].cards[1].rules[0]!r}): refused"]
+    each = [f"part 4 (cards) card 1 rule 1 ({BAD!r}): refused", f"part 4 (cards) card 2 rule 1 ({more!r}): refused"]
     assert sd.without(first, each) == (None, [])               # nothing would be left on the scene
     assert sd.without(first, [each[0].replace("30 DAYS", "31 DAYS")]) == (None, [])     # not a line of this design
-    alone = change("parts.3.cards", [{"source": "S3", "rules": [lead, BAD]}])
+    alone = rchange("parts.3.cards", [{"source": "S3", "rules": [more, BAD]}])
     assert sd.without(alone, [f"part 4 (cards) card 1 rule 2 ({BAD!r}): refused"]) == (None, [])   # its scene's only card
     # through design(): the designer never gets it right, and the plan that is used has the whole card less
     calls, got = stuck(tmp_path, two)
@@ -555,66 +575,108 @@ def test_a_card_is_never_left_in_part_one_refused_rule_takes_the_whole_card(tmp_
     assert len(calls) == sd.ATTEMPTS and [c.source for c in made.parts[3].cards] == ["S2"]
     assert spec.check(plan) == [] and spec.hold(plan) <= spec.HOLD
     assert [c["rules"] for c in plan["scenes"][3]["cards"]] == [["SUBJECT TO AUTHENTICATION"]]
-    assert not any(lead in json.dumps(s) for s in plan["scenes"])
     (tmp_path / "x").mkdir()
     calls, got = stuck(tmp_path / "x", alone)
     assert isinstance(got, sd.DesignError) and len(calls) == sd.ATTEMPTS
 
 
+LEAD = "STRICTER CHECKS, HIGH-RISK CUSTOMERS:"
+ROW, CARD = "part 6 (sources) item 2 ('SUBJECT TO AUTHENTICATION'): refused", \
+    "part 4 (cards) card 1 rule 1 ('SUBJECT TO AUTHENTICATION'): refused"
+
+
+def test_nothing_is_dropped_from_a_scene_that_has_a_line_ending_with_a_colon(tmp_path):
+    # a recap whose first row leads in to its second: neither may go, and no two-row recap is made of it
+    recap = rchange("parts.5.items", [{"source": "S3", "rule": LEAD},
+                                      {"source": "S3", "rule": "MORE INFORMATION AND ID DOCUMENTS"},
+                                      {"source": "S2", "rule": "SUBJECT TO AUTHENTICATION"}])
+    assert sd.fact_problems(recap, script(), DOSSIER, HOOK) == []
+    for i, it in enumerate(recap.parts[5].items):
+        assert sd.without(recap, [f"part 6 (sources) item {i + 1} ({it.rule!r}): refused"]) == (None, [])
+        seen, check = refuses(f"part 6 (sources) item {i + 1}", recap)
+        (tmp_path / str(i)).mkdir()
+        calls, got = stuck(tmp_path / str(i), recap, check=check)
+        assert isinstance(got, sd.DesignError) and len(seen) == sd.ATTEMPTS        # no cut-down design was read
+    # the same on a card, a heading and a row that is not the one refused, wherever the colon stands in the scene
+    assert sd.without(rchange("parts.3.cards.1.rules", [LEAD, "MORE INFORMATION AND ID DOCUMENTS"]), [CARD]) == (None, [])
+    assert sd.without(rchange("parts.3.cards.1.rules", ["MORE INFORMATION AND ID DOCUMENTS", LEAD]), [CARD]) == (None, [])
+    assert sd.without(rchange("parts.5.head", "ASK ABOUT THESE:"), [ROW]) == (None, [])
+    assert sd.without(rchange("parts.5.items.2.rule", "MORE INFORMATION AND ID DOCUMENTS:"), [ROW]) == (None, [])
+    noted = charted_with("parts.0.big", HOOK)
+    noted.parts[3].places[1].note = "ALSO HERE:"
+    assert sd.without(noted, ["part 4 (map) place 1 ('Cebu'): the map cannot draw that place"]) == (None, [])
+    # a colon in another scene (the question's `ASK:`) is not this scene's, and stops nothing
+    assert sd.without(roomy(), [ROW])[0] is not None and sd.without(roomy(), [CARD])[0] is not None
+
+
 @pytest.mark.parametrize("path, value, refused", [
-    ("parts.5.head", "ASK ABOUT THE 2 RULES", "part 6 (sources) item 2 ('SUBJECT TO AUTHENTICATION'): refused"),
-    ("parts.5.head", "ASK ABOUT THE TWO RULES", "part 6 (sources) item 2 ('SUBJECT TO AUTHENTICATION'): refused"),
-    ("parts.5.items.0.rule", "VALID AND SUFFICIENT PROOF OF IDENTITY:",
-     "part 6 (sources) item 2 ('SUBJECT TO AUTHENTICATION'): refused"),
-    ("parts.3.cards.1.rules", ["MORE INFORMATION AND ID DOCUMENTS", "STRICTER CHECKS, HIGH-RISK CUSTOMERS:"],
-     "part 4 (cards) card 1 rule 1 ('SUBJECT TO AUTHENTICATION'): refused"),
-    ("parts.3.cards.1.rules", ["2 KINDS OF CHECKS"], "part 4 (cards) card 1 rule 1 ('SUBJECT TO AUTHENTICATION'): refused"),
+    ("parts.5.head", "ASK ABOUT THE 3 RULES", ROW),            # in the scene itself
+    ("parts.5.head", "ASK ABOUT THE THREE RULES", ROW),
+    ("parts.0.small", "3 RULES", ROW),                         # and in any other scene: the hook,
+    ("parts.4.lines", ["WHICH OF", "THE TATLONG RULES?"], ROW),    # a question,
+    ("parts.3.cards.1.rules", ["3 KINDS OF CHECKS"], ROW),     # a card,
+    ("end_bubble", ["ALL 3?"], ROW),                           # the ending
+    ("end_bar", "THREE-STEP CHECK", ROW),                      # and its bar, joined to a word or not
+    ("parts.0.big", "2 IDs?", CARD),                           # the two cards of a scene
+    ("parts.5.head", "ASK ABOUT BOTH", CARD),
+    ("parts.5.head", "ASK ABOUT THE PAIR", CARD),
+    ("parts.5.head", "A COUPLE OF RULES", CARD),
+    ("end_bar", "PAREHONG TAMA", CARD),
+    ("end_bar", "KAPWA TAMA", CARD),
+    ("parts.3.cards.1.rules", ["BOTH KINDS OF CHECKS"], CARD),
 ])
-def test_a_drop_that_leaves_a_wrong_count_or_a_lead_in_with_nothing_after_it_is_refused(path, value, refused):
-    design = change(path, value)
-    assert sd.without(design, [refused]) == (None, [])
-    assert sd.without(good(), [refused])[0] is not None        # the same drop is fine when nothing leans on the item
-    other = change("parts.5.head", "ASK ABOUT THE 3 RULES")    # a number that is not the old count is no fault here
-    assert sd.without(other, ["part 6 (sources) item 2 ('SUBJECT TO AUTHENTICATION'): refused"])[0] is not None
+def test_a_drop_is_refused_when_any_line_of_the_design_may_still_count_what_was_there(path, value, refused):
+    assert sd.without(rchange(path, value), [refused]) == (None, [])
+    assert sd.without(roomy(), [refused])[0] is not None       # the same drop is fine when nothing counts the items
+    other = ROW if refused == CARD else CARD                   # and a count of another size stops nothing
+    assert sd.without(rchange(path, value), [other])[0] is not None
 
 
-def test_the_plan_checker_is_told_what_was_taken_out_of_a_cut_down_design(tmp_path):
-    last = change("parts.5.items.1.rule", BAD)
+def test_the_plan_checker_gets_the_removed_items_as_data_and_its_orders_from_its_own_brief(tmp_path):
+    last = rchange("parts.5.items.1.rule", BAD)
     asked = []
 
     def check(user):
         asked.append(json.loads(user))
         return passes(user)
-    words, starts, total = timing()
-    with pytest.raises(sd.DesignError):                        # a design that code refuses is never shown to the checker
-        sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?", "@handle",
-                  call=lambda u: change("parts.0.big", "5 IDs?"), check=check)
-    assert asked == []
     calls, got = stuck(tmp_path, last, check=check)
-    assert len(asked) == 1 and got[1].parts[5].items == last.parts[5].items[:1]
-    note = asked[0]["removed"]
-    assert f"part 6 (sources) item 2 ({BAD!r})" in note and "misleads without them" in note and "count" in note
-    assert "removed" not in json.loads(sd.check_ask(good(), script(), DOSSIER, "2 IDs?"))
-    assert "`removed`" in (Path(sd.__file__).parents[3] / "prompts" / "v2" / "scene_plan_checker.md").read_text(encoding="utf-8")
+    assert len(asked) == 1 and [it.source for it in got[1].parts[5].items] == ["S1", "S3"]
+    assert asked[0]["removed"] == ["part 6 (sources) item 2 (SUBJECT TO AUTHENTICATION WITHIN 30 DAYS)"]
+    assert "removed" not in json.loads(sd.check_ask(roomy(), script(), DOSSIER, HOOK))
+    odd = json.loads(sd.check_ask(roomy(), script(), DOSSIER, HOOK, ["a 'b' \"c\" `d`\n<<<e>>> || f " + "g " * 200]))["removed"]
+    assert len(odd) == 1 and len(odd[0]) <= sd.REMOVED_LONG and odd[0].startswith("a b c d e f g g")
+    assert not set("<>|'\"`\n") & set(odd[0])
+    said = json.dumps(asked[0]["removed"]).lower()             # nothing in the message tells the checker what to do
+    assert not any(w in said for w in ("refuse", "judge", "nothing else", "passed", "checked"))
+    brief = (Path(sd.__file__).parents[3] / "prompts" / "v2" / "scene_plan_checker.md").read_text(encoding="utf-8")
+    assert "`removed`" in brief and "judge every line as usual" in brief and "contradicts a count or an order" in brief
+    assert "nothing else was" not in brief + inspect.getsource(sd.check_ask)
 
 
 def test_a_refusal_is_tied_to_exactly_one_item_or_to_none(tmp_path, monkeypatch):
     same = "SUBJECT TO AUTHENTICATION"                         # on a card and on a recap row of the same design
     refused = f"part 4 (cards) card 1 rule 1 ({same!r}): the plan checker refused it: no"
-    cut, dropped = sd.without(good(), [refused])
-    assert dropped == [f"part 4 (cards) card 1 ({same!r})"] and cut.parts[5] == good().parts[5]
-    known = sd.removable(good())
+    cut, dropped = sd.without(roomy(), [refused])
+    assert dropped == [f"part 4 (cards) card 1 ({same!r})"] and cut.parts[5] == roomy().parts[5]
+    known = sd.removable(roomy())
     monkeypatch.setattr(sd, "removable", lambda d: known | {"part 4 (cards) card 1 rule 1": ("item", 5, 1)})
-    assert sd.without(good(), [refused]) == (None, [])         # two items it could mean: nothing is taken out
+    assert sd.without(roomy(), [refused]) == (None, [])         # two items it could mean: nothing is taken out
 
 
-def test_a_refusal_that_comes_back_keeps_its_source_text_on_every_try(tmp_path):
-    alone = change("parts.3.cards", [{"source": "S2", "rules": [BAD]}])
+def test_a_refusal_that_comes_back_is_told_under_its_latest_try_with_its_source_text(tmp_path):
+    alone = rchange("parts.3.cards", [{"source": "S2", "rules": [BAD]}])
     calls, got = stuck(tmp_path, alone)
     assert isinstance(got, sd.DesignError) and len(calls) == sd.ATTEMPTS
     for n in range(1, sd.ATTEMPTS):
         told = [t for t in calls[n]["problems_with_your_last_plan"] if BAD in t]
-        assert len(told) == 1 and told[0].count(sd.COPY_FROM) == 1 and "says acceptance is subject to" in told[0]
+        assert len(told) == 1 and told[0].startswith(f"try {n}: ")
+        assert told[0].count(sd.COPY_FROM) == 1 and "says acceptance is subject to" in told[0]
+    # one that does not come back stays under the try it was made on, without source text
+    turn = [BAD, "SUBJECT TO AUTHENTICATION WITHIN 31 DAYS", BAD, BAD, BAD]
+    (tmp_path / "x").mkdir()
+    calls, got = stuck(tmp_path / "x", lambda n: rchange("parts.3.cards", [{"source": "S2", "rules": [turn[n - 1]]}]))
+    told = [t for t in calls[4]["problems_with_your_last_plan"] if "WITHIN 3" in t]
+    assert [t[:7] for t in told] == ["try 2: ", "try 4: "] and [sd.COPY_FROM in t for t in told] == [False, True]
 
 
 def test_a_row_the_plan_checker_gave_no_verdict_on_is_not_dropped(tmp_path):
@@ -624,12 +686,12 @@ def test_a_row_the_plan_checker_gave_no_verdict_on_is_not_dropped(tmp_path):
         seen.append(user)
         return sd.PlanCheck(verdicts=[sd.Verdict(where=ln["where"], ok=True) for ln in json.loads(user)["lines"]
                                       if ln["where"] != skipped])
-    calls, got = stuck(tmp_path, good(), check=check)
+    calls, got = stuck(tmp_path, roomy(), check=check)
     assert isinstance(got, sd.DesignError) and "gave no verdict" in got.problems[0]
     assert len(calls) == sd.ATTEMPTS == len(seen) and not (tmp_path / "d.json").exists()
     twice = [f"{skipped} ('SUBJECT TO AUTHENTICATION'): the plan checker gave two verdicts on it"]
-    assert sd.without(good(), twice) == (None, [])
-    assert sd.without(good(), [twice[0].replace("gave two verdicts on it", "refused it: no")])[0] is not None
+    assert sd.without(roomy(), twice) == (None, [])
+    assert sd.without(roomy(), [twice[0].replace("gave two verdicts on it", "refused it: no")])[0] is not None
 
 
 @pytest.mark.parametrize("passage", [
@@ -646,7 +708,7 @@ def test_a_passage_cannot_rebuild_a_delimiter_or_leave_its_brackets(passage):
 
 
 def test_a_place_or_its_note_can_go_from_a_map_and_a_point_from_a_graph_cannot():
-    design = charted()
+    design = charted_with("parts.0.big", HOOK)
     n, m = next(i for i, p in enumerate(design.parts) if p.kind == "map"), \
         next(i for i, p in enumerate(design.parts) if p.kind == "graph")
     places = design.parts[n].places
@@ -663,15 +725,15 @@ def test_a_place_or_its_note_can_go_from_a_map_and_a_point_from_a_graph_cannot()
 
 def test_nothing_is_taken_out_between_tries(tmp_path):
     words, starts, total = timing()
-    answers = [change("parts.3.cards.0.rules", [BAD]), good()]
+    answers = [rchange("parts.3.cards.0.rules", [BAD]), roomy()]
     calls = []
 
     def call(user):
         calls.append(_payload(user))
         return answers[len(calls) - 1]
-    _, made = sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?", "@handle",
+    _, made = sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, HOOK, "@handle",
                         saved=tmp_path / "d.json", call=call, check=passes)
-    assert len(calls) == 2 and made == good()                  # the second try was asked for, and is used whole
+    assert len(calls) == 2 and made == roomy()                  # the second try was asked for, and is used whole
     assert sd.COPY_FROM in calls[1]["problems_with_your_last_plan"][0] and "subject to authentication" in \
         calls[1]["problems_with_your_last_plan"][0]
     assert "dropped" not in (tmp_path / "scenes_tries.json").read_text(encoding="utf-8")

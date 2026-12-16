@@ -1186,13 +1186,14 @@ def shown(design: Design, labels: dict[str, str] | None = None) -> list[dict]:
     return out
 
 
+REMOVED_LONG = 160
+
+
 def check_ask(design: Design, script: Script, dossier: str, hook_text: str, removed: list[str] | None = None) -> str:
     """What the plan checker reads. `removed` is given for a design that had refused items taken out of it (see
-    without): the checker is told which, so it can refuse what misleads without them."""
-    left_out = {"removed": "These items were taken out of this plan after it was written, and nothing else was "
-                           "changed: " + "; ".join(removed) + ". Refuse any line that misleads without them, that "
-                           "leans on them, or that no longer matches a count or an order the narration gives (for "
-                           "example `three documents`, `second`)."} if removed else {}
+    without): the names of those items, as data. What the checker is to do with them is said in its own brief."""
+    clean = lambda t: " ".join("".join(c for c in t if c not in "<>|\"'`").split())[:REMOVED_LONG]   # noqa: E731
+    left_out = {"removed": [clean(t) for t in removed]} if removed else {}
     return json.dumps({"lines": shown(design), **left_out, "hook_text": hook_text, "sources": [f"[{k}] {v}" for k, v in source_lines(script, dossier).items()],
                        "script": [{"id": sc.id, "text": sc.text} for sc in script.scenes], "dossier": dossier},
                       ensure_ascii=False, indent=1)
@@ -1710,27 +1711,49 @@ def _rows(p: Part) -> int:
     return {"cards": len(p.cards), "sources": len(p.items), "map": len(p.places), "doc_list": len(p.sources)}.get(p.kind, 0)
 
 
-def _left_wrong(before: Part, after: Part) -> str:
-    """Why a scene that lost an item may not be shown as it stands: a line still counts what was there before, or
-    the last line of a card or of the recap leads in to something (`...:`) that is no longer there. "" when fine."""
-    texts = [after.big, after.small, after.head, after.heading, after.title, after.lead, *after.lines,
-             *(r for card in after.cards for r in card.rules), *(it.rule for it in after.items),
-             *(pl.note for pl in after.places)]
-    was, now = str(_rows(before)), str(_rows(after))
-    for text in texts:
-        said = {COUNT.get(t, t) for t, _, _ in cut(text)}
-        if was != now and was in said:
-            return f"{text!r} still counts {was}"
-    ends = [card.rules[-1] for card in after.cards if card.rules] + [it.rule for it in after.items[-1:]]
-    return next((f"{text!r} leads in to nothing" for text in ends if text.rstrip().endswith(":")), "")
+# Words that count two without being a number, in English and Tagalog. Only the last resort reads them.
+TWO = frozenset("both pair pairs paired couple couples pareho parehong parehas kapwa kapwang twice twin twins".split())
+
+
+def _on_screen(design: Design, n: int | None = None) -> list[str]:
+    """Every line a viewer reads that is not a quote: of the whole design, or of part n alone with the names of its
+    documents."""
+    if n is None:
+        return [t for _, t in free_lines(design)] + [t for _, _, t, _ in copied_lines(design)]
+    p, labels = design.parts[n], {lab.source: lab.label for lab in design.labels}
+    return [t for t in [p.big, p.small, p.prop_title, p.head, p.heading, p.title, p.unit, p.lead, *p.lines,
+                        *(r for card in p.cards for r in card.rules), *(it.rule for it in p.items),
+                        *(pl.note for pl in p.places), *(labels.get(sid, "") for sid in p.sources)] if t]
+
+
+def _counts(text: str) -> set[str]:
+    """The counts a line gives, as digits: `2`, `TWO`, `DALAWANG`, `BOTH`. A count joined to another word by a
+    hyphen (`two-step`) is read too."""
+    tokens = [x for t, _, _ in cut(text) for x in [t, *re.split(r"[-/]", t)]]
+    return {"2" if t in TWO else COUNT.get(t, t) for t in tokens}
+
+
+def _left_wrong(design: Design, smaller: Design, touched: set[int]) -> str:
+    """Why a design that lost items may not be shown: a line of the scene they were on ends with `:`, so something
+    there leads in to something else and no code can say to what; or a line anywhere still gives the number of
+    rows, cards, places or sheets that scene had before. "" when neither. In doubt it refuses."""
+    for n in sorted(touched):
+        for text in _on_screen(design, n):
+            if text.rstrip().endswith(":"):
+                return f"part {n + 1}: {text!r} leads in to another line"
+        was, now = str(_rows(design.parts[n])), str(_rows(smaller.parts[n]))
+        for text in _on_screen(smaller) if was != now else []:
+            if was in _counts(text):
+                return f"{text!r} may still count the {was} that part {n + 1} had"
+    return ""
 
 
 def without(design: Design, problems: list[str]) -> tuple[Design | None, list[str]]:
     """(the design with every refused item taken out whole, what was taken out), or (None, []) when that cannot be
     done: a refusal is tied to nothing removable (a hook, a quote, a question, the ending, a graph, a heading, a
     time), or to no single item, or is a faulty answer of the plan checker and no judgment; or taking the items out
-    would leave a template less than media.scenes.spec lets it hold, a line that counts the rows as they were, or
-    a lead-in line with nothing after it. No text is edited: an item stays as it is or goes. A card is never left
+    would leave a template less than media.scenes.spec lets it hold, or a line anywhere that may count the rows as
+    they were, or the scene has a line that ends with `:` (see _left_wrong). No text is edited: an item stays as it is or goes. A card is never left
     in part: one refused rule takes its whole card, which is allowed only when its scene has another card. Only
     what the refusals name is taken out. Nothing here says the smaller design is good: the caller runs every check
     on it again."""
@@ -1763,9 +1786,9 @@ def without(design: Design, problems: list[str]) -> tuple[Design | None, list[st
         dropped.append(f"part {n + 1} (doc_list) document {sid}")
         cut_.parts[n].sources.remove(sid)
     least = {"sources": 1, "map": 1, "doc_list": 2, "cards": 1}
-    for n in {at[1] for at in found}:
-        if _rows(cut_.parts[n]) < least[cut_.parts[n].kind] or _left_wrong(design.parts[n], cut_.parts[n]):
-            return None, []
+    touched = {at[1] for at in found}
+    if any(_rows(cut_.parts[n]) < least[cut_.parts[n].kind] for n in touched) or _left_wrong(design, cut_, touched):
+        return None, []
     return cut_, sorted(dropped)
 
 
@@ -1898,13 +1921,11 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
             return plan, made
         mend = bool(plan)                                    # a plan that could not be built is not one to mend
         log.warning("scenes %s: plan refused (%d problems): %s", item["id"], len(problems), "; ".join(problems[:6]))
-        # A refusal is told once. One that is back from the try before keeps its place, and carries its source
-        # text again; an older telling of it is dropped; one that is not back stays, without source text.
-        last, back = f"try {n}: ", {brief(p): p for p in problems}
-        body = lambda t: brief(t).split(": ", 1)[-1]         # noqa: E731
-        told = [last + back[body(t)] if body(t) in back else brief(t)
-                for t in told if body(t) not in back or t.startswith(last)]
-        told += [f"try {n + 1}: {p}" for p in problems if last + p not in told]
+        # A refusal is told once, under the try it was last made on, and carries its source text for as long as it
+        # comes back. One that did not come back stays as it was told, without source text.
+        back = {brief(p) for p in problems}
+        told = [brief(t) for t in told if brief(t).split(": ", 1)[-1] not in back]
+        told += [f"try {n + 1}: {p}" for p in problems]
         tries.append({"design": made.model_dump() if isinstance(made, Design) else None, "problems": problems})
         if saved:                                            # kept beside the item, so a refusal can be studied
             saved.with_name("scenes_tries.json").write_text(json.dumps(tries, ensure_ascii=False, indent=1),
