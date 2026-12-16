@@ -62,17 +62,25 @@ def build_project(sp: dict, out_dir: Path, capture: tuple[int, int] | None = Non
     return page
 
 
-def confirm(project: Path, limit: float = 180) -> None:
+SAFE = (60, 918)                                           # page pixels: no box with words may pass these (see scenes.js)
+
+
+def confirm(project: Path, limit: float = 180, edges: bool = False) -> dict:
     """Loads the built page in the engine's own browser and reads back what the page says about itself.
 
     The engine draws a page whose script failed as an empty film and reports no error (found 2026-12-15), so nothing
     is rendered until the page has marked itself as built. The browser gets the page's files straight from the
     folder: no web server is started. What it prints goes to a file, not a pipe, so a browser left running can never
-    keep this waiting past the limit."""
+    keep this waiting past the limit.
+
+    With `edges` the page is also played through, and the answer says how far its boxes reach to the left and the
+    right at their largest (`left`, `right`, `widest`). Rendering does not ask for it: the tests do, and hold the
+    answer against SAFE."""
     node = shutil.which("node") or "node"
     with tempfile.TemporaryFile() as out:
         try:
-            subprocess.run([node, str(RUNTIME / "scenes_confirm.mjs"), str(tools.chrome()), str(project.resolve())],
+            subprocess.run([node, str(RUNTIME / "scenes_confirm.mjs"), str(tools.chrome()), str(project.resolve()),
+                            *(["edges"] if edges else [])],
                            stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, timeout=limit)
         except subprocess.TimeoutExpired:
             raise PlanError(f"the page could not be checked within {limit:.0f} s") from None
@@ -84,6 +92,7 @@ def confirm(project: Path, limit: float = 180) -> None:
         raise PlanError(f"the page could not be checked: {printed[-600:]}") from None
     if not isinstance(said, dict) or said.get("ok") is not True:
         raise PlanError(f"the page could not be built: {said.get('error') if isinstance(said, dict) else said}")
+    return said
 
 
 def render(sp: dict, work: Path, out: Path) -> Path:

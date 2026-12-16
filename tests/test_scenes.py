@@ -332,7 +332,7 @@ def worst() -> dict:
     for place in sc[5]["places"]:
         place["note"] = long(44)
     sc[6].update(title=long(30), unit=long(30), label=long(60))
-    sc[7].update(head=long(44), mark=long(18), items=[{"rule": long(90), "label": long(60)} for _ in range(3)])
+    sc[7].update(head=long(44), mark=long(18), items=[{"rule": long(72), "label": long(60)} for _ in range(3)])
     sc[8].update(bubble=long(16) + "\n" + long(16), bar=long(18))
     sp["captions"] = [{"text": "Section 3 ng 1987 Constitution, at", "on": 0.1, "off": 1.4}]
     return sp
@@ -340,6 +340,54 @@ def worst() -> dict:
 
 def test_the_longest_texts_the_check_allows_are_still_a_plan():
     assert spec.check(worst()) == []
+
+
+def test_a_recap_of_three_rows_takes_shorter_rules_than_one_of_two():
+    def rows(n: int, length: int):
+        def change(sp):
+            sp["scenes"][5]["items"] = [{"rule": "R" * length, "label": "Memo No. 1, 1 May 2025"} for _ in range(n)]
+        return change
+    assert broken(rows(2, 90)) == [] and broken(rows(3, 72)) == []
+    assert broken(rows(3, 73)) == ["scene 6.items[0].rule is 73 characters, and at most 72 fit",
+                                   "scene 6.items[1].rule is 73 characters, and at most 72 fit",
+                                   "scene 6.items[2].rule is 73 characters, and at most 72 fit"]
+    assert len(broken(rows(2, 91))) == 2
+
+
+def _safe_width() -> dict:
+    script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
+    line = re.search(r"^const X0 = (\d+), WIDE = (\d+), EDGE = (\d+), REACH = (\d+), GROW = ([\d.]+),", script, re.M)
+    assert line, "scenes.js no longer names its safe width in one line"
+    return dict(zip(("x0", "wide", "edge", "reach", "grow"), map(float, line.groups())))
+
+
+def test_no_box_with_words_is_laid_out_past_the_button_column():
+    """The sums behind the layout, from the numbers in scenes.js itself: a box at its largest (swollen on a beat,
+    in a scene drifted to 1.03 about the middle of the frame) stays inside page.SAFE."""
+    w, (left, right) = _safe_width(), page.SAFE
+    drift = lambda x: 540 + (x - 540) * 1.03                 # noqa: E731
+    mid = w["x0"] + w["wide"] / 2
+    assert drift(mid - w["wide"] / 2 * w["grow"]) >= left and drift(mid + w["wide"] / 2 * w["grow"]) <= right
+    assert drift(w["edge"]) >= left and drift(w["edge"] + w["reach"]) <= right
+    script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
+    css = (page.RUNTIME / "scenes.css").read_text(encoding="utf-8")
+    assert "scale: 1 + Math.min(0.03, 0.004 * long)" in script       # the drift these sums assume
+    assert f".label{{position:absolute;box-sizing:border-box;max-width:{w['reach']:.0f}px" in css
+    # a box placed by plain numbers must be inside the safe width too: none is as wide as the old layouts were
+    for at, wide in re.findall(r"box\(s\.inner, \"[a-z ]*\", \{ left: (\d+), [^}]*?\bwidth: (\d+)", script):
+        assert int(at) >= w["edge"] and int(at) + int(wide) <= w["edge"] + w["reach"], (at, wide)
+    for old in ("W = 940", "width: 980", "width: 940", "width: 900", "width: 896", "width: 960", "left: 612"):
+        assert old not in script, old
+    assert re.search(r"swell = \(node, t, to = GROW\)", script) and "scale: 1.08" not in script and "scale: 1.12 }" not in script
+
+
+def test_a_card_that_waits_for_its_words_shows_faint_bars_and_no_cue_moves():
+    script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
+    cards = script[script.index("  cards(s) {"):script.index("  question(s) {")]
+    assert cards.count("waits(card, ") == 2 and 'background: "#D8CBAA"' in cards     # written-in words, and a late rule
+    assert "tl.to(bar, { autoAlpha: 0, duration: 0.12 }, run.t - 0.06);" in cards     # gone as the words arrive
+    assert "times[0] = Math.min(times[0], shown + 0.25);" in cards and "rise(rule, times[k]);" in cards
+    assert "land(b.card, t, { y: -50, rotation: 2 });" in cards                       # cues are where they were
 
 
 def test_the_3d_library_is_pinned_to_one_exact_version():
@@ -440,6 +488,11 @@ def test_the_real_page_builds_every_template_and_names_a_text_that_cannot_fit(tm
     page.confirm(tmp_path / "good")
     page.build_project(worst(), tmp_path / "worst")            # every text at its limit still fits its box
     page.confirm(tmp_path / "worst")
+    tall = worst()                                             # one or two recap rows hold the longer rules
+    tall["scenes"][7]["items"] = [dict(i, rule=i["rule"] + "X" * 18) for i in tall["scenes"][7]["items"][:2]]
+    assert spec.check(tall) == []
+    page.build_project(tall, tmp_path / "tall")
+    page.confirm(tmp_path / "tall")
     wide = plan()
     wide["captions"][0]["text"] = "W" * 34                     # passes the length check, but is too wide to fit
     page.build_project(wide, tmp_path / "wide")
@@ -460,6 +513,33 @@ def test_the_real_page_builds_late_beats_and_a_quote_written_in_by_stages(tmp_pa
     page.confirm(tmp_path / "beats")
     script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
     assert "s.beats_t" in script and "immediateRender: false" in script
+
+
+def _beaten(sp: dict) -> dict:
+    """The plan with a beat or two on every scene that can stand, so every box is measured at its largest."""
+    for s in sp["scenes"]:
+        if s["kind"] not in spec.MOVING:
+            s["beats_t"] = sorted({round(s["t0"] + 2.6, 3), round(s["t1"] - 1.2, 3), round(s["t1"] - 0.6, 3)})
+    assert spec.check(sp) == []
+    return sp
+
+
+@pytest.mark.skipif(bool(_real_browser()), reason=_real_browser() or "ready")
+def test_on_the_real_page_no_box_passes_the_button_column_at_any_time(tmp_path):
+    """Plays the real page through and measures every box that is fully shown, ten times a second: the plan of every
+    template, the plan of the longest texts, and the plan with the blank sheets. Then the same page with its boxes
+    made as wide as they used to be, which must be caught."""
+    left, right = page.SAFE
+    for name, sp in (("good", _beaten(charted())), ("worst", _beaten(worst())), ("shells", shelled())):
+        page.build_project(sp, tmp_path / name)
+        said = page.confirm(tmp_path / name, edges=True)
+        assert left <= said["left"] and said["right"] <= right, (name, said)
+    made = page.build_project(charted(), tmp_path / "old")
+    text = made.read_text(encoding="utf-8")
+    assert text.count("const X0 = 90, WIDE = 800,") == 1
+    made.write_text(text.replace("const X0 = 90, WIDE = 800,", "const X0 = 70, WIDE = 940,"), encoding="utf-8")
+    said = page.confirm(tmp_path / "old", edges=True)
+    assert said["right"] > right and said["widest"], said
 
 
 def shelled() -> dict:

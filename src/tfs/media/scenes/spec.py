@@ -178,8 +178,9 @@ def _sources(p, w, s):
     if not isinstance(items, list) or not 1 <= len(items) <= 3 or not all(isinstance(i, dict) for i in items):
         p.append(f"{w}.items must hold 1 to 3 sources")
         return
+    most = 72 if len(items) > 2 else 90                    # three rows are lower than one or two (see scenes.js)
     for n, item in enumerate(items):
-        _text(p, f"{w}.items[{n}].rule", item.get("rule"), 90)
+        _text(p, f"{w}.items[{n}].rule", item.get("rule"), most)
         _text(p, f"{w}.items[{n}].label", item.get("label"), 60)
     landed = [i["in_t"] for i in items if number(i.get("in_t"))]
     if landed != sorted(landed):

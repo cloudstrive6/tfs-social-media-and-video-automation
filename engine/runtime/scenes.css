@@ -26,7 +26,7 @@ html,body{margin:0;padding:0;background:#1E1A16;overflow:hidden}
 .bg-teal{background:#1F5F5B}
 .pin{position:absolute;width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FF7A80,#D9232F 55%,#8E1219);box-shadow:0 6px 8px rgba(20,10,4,.45)}
 .card{position:absolute;background:#FFFDF6;box-shadow:0 16px 30px rgba(30,18,8,.42);border-radius:6px}
-.label{position:absolute;box-sizing:border-box;max-width:962px;background:#F5EFDF;color:#1E1A16;font:700 40px/1.25 Cour,Peso;padding:16px 26px}
+.label{position:absolute;box-sizing:border-box;max-width:832px;background:#F5EFDF;color:#1E1A16;font:700 40px/1.25 Cour,Peso;padding:16px 26px}
 .src{position:absolute;background:#FFFDF6;border:5px solid #1E1A16;box-sizing:border-box}
 .src .rule{font:400 48px/1.14 Anton;color:#1E1A16;letter-spacing:.01em}
 .src .lab{font:700 40px/1.25 Cour,Peso;color:#1E1A16}

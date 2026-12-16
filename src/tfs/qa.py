@@ -161,6 +161,16 @@ def _look(frames: list[tuple[str, Path, dict]], context: str) -> tuple[list, int
     return verdicts, appeal, (hooks[0] if hooks else appeal), notes
 
 
+def look_line(d: Path) -> str:
+    """What the reviewer is told about the look, after the format: a line the prompt has a section for, or nothing.
+    Only an item locked to the scene templates (format.json, written by the pipeline) gets one."""
+    try:
+        scenes = json.loads((d / "format.json").read_text(encoding="utf-8")).get("format") == "scenes"
+    except (OSError, ValueError, AttributeError):
+        scenes = False
+    return " Look: scene templates." if scenes else ""
+
+
 def review_video(kind: str, d: Path, script: Script, shots: ShotList, starts: list[float], video: Path,
                  thumbnail: Path | None, hook_text: str, reused: set[int] | None = None) -> ReviewReport:
     frame_dir = d / "qa_frames"
@@ -201,7 +211,7 @@ def review_video(kind: str, d: Path, script: Script, shots: ShotList, starts: li
 
     fmt = "9:16 vertical (Shorts/Reels/TikTok) with burned captions" if kind == "vertical" else \
         "16:9 YouTube long-form"
-    verdicts, appeal, hook_score, notes = _look(frames, f"Format: {fmt}.")
+    verdicts, appeal, hook_score, notes = _look(frames, f"Format: {fmt}.{look_line(d)}")
 
     redo_images, warnings, improve = {}, list(notes), {}
     for v in verdicts:

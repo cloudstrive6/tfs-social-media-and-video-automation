@@ -33,3 +33,14 @@ what it was meant to show.
 
 There are no AI illustrations in this style, so `fix_prompt` stays empty; describe fixes in plain words in
 `problems` for the Atlas Designer to re-plan the scene.
+
+## When the format line says `Look: scene templates`
+These frames were drawn by the scene templates, not the atlas engine. What that look has: flat backgrounds (teal,
+cream, cork) and a drawn 3D town under the opening and the ending; source cards, document sheets and a recap board
+that carry a source's name with its rule or its exact words in bold capitals; a question bubble; the captions and
+the handle. On a card, a faint bar stands in a line whose words are written a moment later, as the narrator reaches
+them. This look has no paper map, no photographs and so no photo credits, by design: never ask for one, and never
+mark a frame down for having none. A frame with a card, sheet, bubble or board on it is not an empty frame. Score
+`appeal` on this look's own terms, and `hook_frame` on whether the hook words are on screen and readable at phone
+size at second 0. Every other rule above applies unchanged: facts and numbers, real people, readable and uncut
+text, the right-hand button strip, English-only on-screen text and no dashes.

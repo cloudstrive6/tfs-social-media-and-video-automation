@@ -1175,6 +1175,38 @@ def test_dates_are_written_for_a_reader_after_the_checks():
     assert sd._dated({"kind": "hook", "big": "2025-012"}) == {"kind": "hook", "big": "2025-012"}
 
 
+def test_a_label_that_ends_in_a_year_and_month_is_written_like_the_other_dates():
+    cards = {"kind": "cards", "cards": [{"label": "Philippine News Agency, 2026-12", "rules": ["ORDER NO. 2025-03 APPLIES"],
+                                         "mark": "2025-03"}]}
+    assert sd._dated(cards)["cards"][0] == {"label": "Philippine News Agency, Dec 2026",
+                                            "rules": ["ORDER NO. 2025-03 APPLIES"], "mark": "2025-03"}
+    recap = {"kind": "sources", "items": [{"rule": "IN 2026-12 IT RULED", "label": "THE PAPER, 2026-01"}]}
+    assert sd._dated(recap)["items"] == [{"rule": "IN 2026-12 IT RULED", "label": "THE PAPER, JAN 2026"}]
+    for same in ("Department Order No. 2025-03", "Circular 2025-03, Section 2", "School calendar, 2011-12",
+                 "The Paper, 2026-13", "The Paper, 12026-12", "The Paper 2026-12"):
+        assert sd._dated({"kind": "map", "label": same}) == {"kind": "map", "label": same}
+    assert sd._dated({"kind": "quote", "label": "Memo, 2025-04", "quote": "signed, 2025-04"}) == {
+        "kind": "quote", "label": "Memo, Apr 2025", "quote": "signed, 2025-04"}
+
+
+def test_the_visual_reviewer_is_told_when_the_look_is_the_scene_templates(tmp_path):
+    from tfs import qa
+    from tfs.config import ROOT
+    assert qa.look_line(tmp_path) == ""                        # no format file: the atlas look, as before
+    (tmp_path / "format.json").write_text(json.dumps({"format": "mixed"}), encoding="utf-8")
+    assert qa.look_line(tmp_path) == ""
+    (tmp_path / "format.json").write_text("not json", encoding="utf-8")
+    assert qa.look_line(tmp_path) == ""
+    (tmp_path / "format.json").write_text(json.dumps({"format": "scenes"}), encoding="utf-8")
+    assert qa.look_line(tmp_path) == " Look: scene templates."
+    prompt = (ROOT / "prompts" / "v2" / "visual_qa.md").read_text(encoding="utf-8")
+    section = prompt[prompt.index("## When the format line says `Look: scene templates`"):]
+    assert "no paper map, no photographs" in section and "Every other rule above applies unchanged" in section
+    for kept in ("Wrong facts on screen", "Real people", "Unreadable or cut text", "right-hand button strip",
+                 "Wrong language or dashes on screen"):
+        assert kept in prompt[:prompt.index(section)]
+
+
 def test_a_quoted_block_belongs_to_the_source_named_under_it():
     dossier = """### The rule
 
