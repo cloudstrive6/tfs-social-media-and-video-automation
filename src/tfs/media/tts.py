@@ -4,8 +4,8 @@ Providers (config/channel.yaml `tts.provider`):
 - gemini: Gemini 3.8 Flash TTS (Charon), owner-approved 2026-12-10
 - voxcpm: VoxCPM2 narrator (local GPU worker first, Modal after the deadline)
 
-On Gemini rate-limit / free-tier 429, clear partial clips and fall back to voxcpm so a Claude-limit
-relay sample can still finish (2026-12-10 sample 10).
+On a Gemini rate limit the item waits for that voice (owner, 2026-12-16): the clips already made are kept, the
+next run goes on from them, and no other voice stands in.
 """
 from __future__ import annotations
 
@@ -49,6 +49,14 @@ def _gemini_rate_limited(exc: BaseException) -> bool:
     return bool(re.search(r"\b429\b|Rate limit|Free Tier|RESOURCE_EXHAUSTED", msg, re.I))
 
 
+class VoiceDeferred(RuntimeError):
+    """The narration is not ready yet; the item waits (status unchanged) and is retried on the next run."""
+
+
+class VoiceRateLimited(VoiceDeferred):
+    """The chosen voice is rate-limited. The item waits for it and is retried on the next run."""
+
+
 def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=None) -> list[Clip]:
     """One clip per scene, cached on disk. `item` and `deadline` let the local GPU worker narrate first (voxcpm)."""
     provider = (channel().get("tts", {}) or {}).get("provider", "voxcpm")
@@ -60,12 +68,7 @@ def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=No
         except (RuntimeError, UsageLimitError) as exc:
             if not _gemini_rate_limited(exc):
                 raise
-            log.warning("gemini TTS rate-limited; clearing partial clips and falling back to voxcpm (%s)",
-                        str(exc)[:180])
-            out_dir.mkdir(parents=True, exist_ok=True)
-            for p in out_dir.glob("*.mp3"):
-                p.unlink(missing_ok=True)
-            for p in out_dir.glob("*.json"):
-                p.unlink(missing_ok=True)
+            log.warning("gemini TTS rate-limited; %s waits for it (%s)", item or "the item", str(exc)[:180])
+            raise VoiceRateLimited(f"the Gemini voice is rate-limited; waiting for it ({str(exc)[:200]})") from exc
     from . import tts_voxcpm
     return tts_voxcpm.synthesize(scenes, out_dir, item=item, deadline=deadline)

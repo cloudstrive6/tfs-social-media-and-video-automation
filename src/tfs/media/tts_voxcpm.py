@@ -48,7 +48,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .tts import Clip, clean, duration
+from .tts import Clip, VoiceDeferred, clean, duration  # noqa: F401 - VoiceDeferred is read from here too
 
 log = logging.getLogger(__name__)
 
@@ -516,10 +516,6 @@ def synthesize_scenes(texts: list[str], out_dir: Path, ids: list[int] | None = N
         d = m.get("duration") or duration(mp3[i])
         clips.append(Clip(mp3[i], d, [tuple(w) for w in m["words"]]))
     return clips
-
-
-class VoiceDeferred(RuntimeError):
-    """The local GPU worker has the job; the item waits (status unchanged) and is retried on the next run."""
 
 
 def _from_local(texts: list[str], ids: list[int], out_dir: Path, item: str, deadline, threshold: float) -> bool:

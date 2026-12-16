@@ -103,7 +103,7 @@ def test_tts_dispatch_uses_gemini(monkeypatch):
     assert seen["ok"] is True
 
 
-def test_tts_gemini_429_falls_back_to_voxcpm(tmp_path, monkeypatch):
+def test_tts_gemini_429_waits_and_never_uses_voxcpm(tmp_path, monkeypatch):
     from tfs.media import tts as tts_mod
 
     monkeypatch.setattr(tts_mod, "channel", lambda: {"tts": {"provider": "gemini"}})
@@ -116,16 +116,11 @@ def test_tts_gemini_429_falls_back_to_voxcpm(tmp_path, monkeypatch):
         raise RuntimeError("Gemini TTS HTTP 429: Rate limit exceeded for Free Tier")
 
     seen = {}
-
-    def vox(scenes, out_dir, item=None, deadline=None):
-        seen["vox"] = True
-        assert not (out_dir / "001.mp3").exists()
-        return []
-
     monkeypatch.setattr("tfs.media.tts_gemini.synthesize", boom)
-    monkeypatch.setattr("tfs.media.tts_voxcpm.synthesize", vox)
-    assert tts_mod.synthesize([], audio) == []
-    assert seen["vox"] is True
+    monkeypatch.setattr("tfs.media.tts_voxcpm.synthesize", lambda *a, **k: seen.setdefault("vox", True))
+    with pytest.raises(tts_mod.VoiceRateLimited):
+        tts_mod.synthesize([], audio)
+    assert seen == {} and (audio / "001.mp3").exists()        # the clips already made are kept for the next run
 
 
 def test_missing_key_raises(monkeypatch):
