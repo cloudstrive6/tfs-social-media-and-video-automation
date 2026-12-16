@@ -5,9 +5,9 @@
 
 Each problem is a short string naming the words and the fix, so it can go back to a writer as feedback.
 Not refused: bare "ngayon" (now, nowadays), "this year", "the last week of May", "tatlong beses sa isang linggo",
-a weekday with its date ("sa Lunes, December 21, 2026"), the names in `_NAMES` exactly as written, and, in the
-YouTube description only, source citations (the lines under a "Sources" heading, and a "Headline: link" line).
-Everywhere else a link is taken out and the rest of its line is checked.
+the names in `_NAMES` exactly as written, and, in the YouTube description only, the source list (the lines with a
+link straight under a "Sources" heading). Everywhere else a link is taken out and the rest of its line is checked.
+Weekday phrases ("nitong Lunes", "on Monday") are not judged by code: the writers' briefs ask for the date.
 The checks cannot tell a source's quoted words from the piece's own in narration or captions, so a quote there is
 refused too. Only the mixed look has that notion (media/mixed/plan.py leaves its quote fields alone).
 
@@ -22,18 +22,11 @@ from pathlib import Path
 MARKER = "day_check.json"
 _SRC = re.compile(r"\[S\d+[a-z]?\]")
 _LINK = re.compile(r"(?:https?://|\bwww\.)\S+", re.I)
-# a citation as the SEO brief formats it: nothing but a link, or one headline, a colon or dash, then the link.
-# "The Senate votes today. Watch: https://..." is a sentence of ours, not a citation.
-_CITATION = re.compile(r"\s*(?:(?:(?![.?!]\s).)*[:\-]\s*)?(?:https?://|www\.)\S+\s*", re.I)
-# the SEO brief's description block: a "Sources" line, then one source per line until a blank line
+# the SEO brief's description block: a "Sources" line, then one source with its link per line
 _SOURCES = re.compile(r"\W*(?:mga\s+)?(?:sources?|source\s+list|references?|sanggunian|pinagkunan)\W*", re.I)
 # names that hold one of the words; anything else with the word in it is refused
 _NAMES = re.compile(r"(?<![^\W_])(?:USA Today|Manila Today|Today Show|Abante Tonight|Bukas Palad|today\.com(?!\.)|"
                     r"(?i:bukas-palad|bukas-loob))(?![^\W_])")
-_TL_DAY = r"(?:Lunes|Martes|Miyerkoles|Miyerkules|Huwebes|Biyernes|Sabado|(?-i:Linggo))"   # "linggo" is a week
-_EN_DAY = r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)"
-_MONTH = (r"(?:January|February|March|April|May|June|July|August|September|October|November|December|Enero|Pebrero|"
-          r"Marso|Abril|Mayo|Hunyo|Hulyo|Agosto|Setyembre|Oktubre|Nobyembre|Disyembre)")
 _COUNT = r"(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|a\s+few|few|several)"
 _GAP = r"[\s-]+"                                         # "ngayong araw", "ngayong-araw", "this-week"
 OPEN_SENSE = (' (code cannot tell "tomorrow" from "open": if it means open, write "open" or "nakabukas")')
@@ -43,7 +36,6 @@ _WORDS = [
     (rf"sa{_GAP}susunod{_GAP}na{_GAP}linggo", ""), (rf"noong{_GAP}isang{_GAP}linggo", ""),
     (rf"sa{_GAP}isang{_GAP}linggo", PER_WEEK),
     (rf"ngayong{_GAP}(?:araw|gabi|umaga|hapon|linggo|buwan)", ""), (rf"sa{_GAP}makalawa", ""),
-    (rf"(?:nitong|noong|sa){_GAP}{_TL_DAY}", ""), (rf"(?:on|this|next|last){_GAP}{_EN_DAY}", ""),
     (r"kahapong?", ""), (r"(?:kani-)?kanina(?:ng)?", ""), (r"mamaya(?:-maya)?(?:ng)?", ""), (r"kagabi(?:ng)?", ""),
     (r"bukas(?:-makalawa)?", OPEN_SENSE),
     (rf"this{_GAP}morning", ""), (rf"(?:this|next|last){_GAP}(?:week|month)", ""),
@@ -52,12 +44,9 @@ _WORDS = [
 ]
 _NOTE = [note for _, note in _WORDS]
 _WEEK = next(i for i, (p, _) in enumerate(_WORDS, 1) if "week|month" in p)
-_DAYS = {i for i, (p, _) in enumerate(_WORDS, 1) if _TL_DAY in p or _EN_DAY in p}
 # whole words; a hyphen or an underscore is not part of the word ("kani-kanina", "_bukas_"), a letter is ("nakabukas")
 _RX = re.compile(r"(?<![^\W_])(?:" + "|".join(f"({p})" for p, _ in _WORDS) + r")(?![^\W_])", re.I)
 _OF = re.compile(r"\s+of\s+\w", re.I)                   # "the last week of May": a span with its month, not a day
-_DATED = re.compile(r",?\s+(?:ng\s+)?(?:" + _MONTH + r"(?![^\W_])|\d)", re.I)    # "sa Lunes, December 21, 2026"
-_WEEK_OF = re.compile(r"\w+[\s-]+Linggo\s+ng(?![^\W_])")     # "sa Linggo ng Wika": a named week
 _TIMES = re.compile(r"(?<![^\W_])beses\s+$", re.I)      # "tatlong beses sa isang linggo"
 FIX = ('a relative day word is false once the video is watched later; write the date ("sa December 17, 2026", '
        '"on December 17, 2026")')
@@ -65,14 +54,15 @@ FIX = ('a relative day word is false once the video is watched later; write the 
 
 def _checked(text: str, citations: bool) -> str:
     """The text to judge: source tags, links and names taken out. With `citations` (the YouTube description), the
-    lines under a Sources heading and the "Headline: link" lines are left out whole."""
+    lines with a link straight under a Sources heading are left out whole; the list ends at the first line
+    without a link."""
     out, listing = [], False
     for line in _SRC.sub("", text or "").splitlines():
-        if citations and not line.strip():
-            listing = False
-        elif citations and _SOURCES.fullmatch(line):
+        if citations and _SOURCES.fullmatch(line):
             listing = True
-        elif not (citations and (listing or _CITATION.fullmatch(line))):
+            continue
+        listing = listing and bool(_LINK.search(line))
+        if not listing:
             out.append(_NAMES.sub(" ", _LINK.sub(" ", line)))
     return "\n".join(out)
 
@@ -84,8 +74,6 @@ def problems(text: str, citations: bool = False) -> list[str]:
     for m in _RX.finditer(t):
         note = _NOTE[m.lastindex - 1]
         if m.lastindex == _WEEK and m.group(0)[:4].lower() != "this" and _OF.match(t, m.end()):
-            continue
-        if m.lastindex in _DAYS and (_DATED.match(t, m.end()) or _WEEK_OF.match(t, m.start())):
             continue
         if note == PER_WEEK and _TIMES.search(t[:m.start()]):
             continue

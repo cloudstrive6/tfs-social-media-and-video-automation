@@ -61,14 +61,6 @@ CASES = [
     ("Lalabas _bukas_ ang listahan.", "bukas", OPEN_SENSE),
     ("Bukas sa publiko ang talaan.", "Bukas", OPEN_SENSE),
     ("Vote today-only ang paalala.", "today", ""),
-    # a weekday with no date depends on the day it is watched, like "bukas" (review, 2026-12-17)
-    ("Nitong Lunes pumasa ang ordinansa.", "Nitong Lunes", ""),
-    ("Noong Martes lumabas ang memo.", "Noong Martes", ""),
-    ("Sa Biyernes ang pirmahan.", "Sa Biyernes", ""),
-    ("On Monday the committee votes.", "On Monday", ""),
-    ("This Friday ang botohan.", "This Friday", ""),
-    ("Next Tuesday ang pagdinig.", "Next Tuesday", ""),
-    ("Last Thursday pumasa ito.", "Last Thursday", ""),
     # "the" before it does not make it a date, and "this" never names a span (review, 2026-12-17)
     ("In the last week, three members filed.", "last week", ""),
     ("Over the last month prices rose.", "last month", ""),
@@ -148,9 +140,10 @@ def test_bukas_meaning_open_is_refused_too_and_the_note_says_why():
     # legal periods and spans, not days (review, 2026-12-17)
     "The office must answer in 15 days.", "Matatapos ang palugit in 5 days mula sa abiso.",
     "It passed in the last week of May.", "Sa last week of session ito pumasa.", "Next month of filing ito.",
-    "Sa Lunes, December 21, 2026 ang botohan.", "On Monday, December 21, 2026 the committee votes.",
-    "Tuwing ikalawang Lunes ng Mayo ang halalan.",
-    "Sa Linggo ng Wika ito ginanap.", "Kada isang linggo may ulat.", "Read it at https://example.org/today/next-week",
+    # weekday phrases are not judged by code (the briefs ask for the date)
+    "Sa Lunes may pagdinig.", "Nitong Lunes pumasa ito.", "On Monday the committee votes.",
+    "Sarado sa Sabado at Linggo.", "Sa Biyernes Santo walang pasok.", "Sa Linggo ng Wika ito ginanap.",
+    "Kada isang linggo may ulat.", "Read it at https://example.org/today/next-week",
     "The last month of the year is for the budget.", "Tatlong beses sa isang linggo ang pagdinig.",
     "Dalawang beses sa isang linggo sila nagpupulong.",
     # names of outlets and shows
@@ -169,7 +162,7 @@ def test_two_words_in_one_line_are_two_problems_in_order():
     assert relative_day.problems("Isang beses sa isang linggo, at sa isang linggo lalabas ito.") == [
         _said("sa isang linggo", PER_WEEK)]
     assert relative_day.problems("Noong Linggo pumasa ito, at noong isang linggo nilagdaan.") == [
-        _said("Noong Linggo"), _said("noong isang linggo")]
+        _said("noong isang linggo")]
     assert relative_day.problems("Bukas Palad ang umawit bukas, ayon sa USA TODAY.") == [
         _said("bukas", OPEN_SENSE), _said("TODAY")]
 
@@ -179,7 +172,7 @@ DESCRIPTION = ("Who decides the vote? The committee decides on December 17, 2026
                "This Short explains the count.\n\n"
                "Sources:\n"
                "Sample office: registration ends today: https://example.org/a\n"
-               "Bukas na ang botohan, sabi ng komite (Sample Daily, no link)\n"
+               "Bukas na ang botohan, sabi ng komite - www.example.org/b\n"
                "https://example.org/this-week/tomorrow\n\n"
                "More explainers on our channel.\n"
                "YouTube: https://example.org/@sample\n\n"
@@ -190,9 +183,9 @@ def test_a_source_headline_with_today_or_bukas_does_not_fail_the_description():
     assert relative_day.problems(DESCRIPTION, citations=True) == []
     assert relative_day.packaging_problems("", "Who decides the vote?", _seo(youtube_description=DESCRIPTION)) == []
     for heading in ("Sources", "SOURCES:", "Mga source:", "Source:", "Mga sanggunian:"):
-        text = f"The count.\n\n{heading}\nKomite: bukas na ang botohan today\n"
+        text = f"The count.\n\n{heading}\nKomite: bukas na ang botohan today https://example.org/c\n"
         assert relative_day.problems(text, citations=True) == [], heading
-    assert relative_day.problems("Sample office says the vote is today - https://example.org/a", citations=True) == []
+    assert relative_day.problems("Read more:\nhttps://example.org/today/next-week", citations=True) == []
 
 
 def test_only_the_description_has_a_source_list():
@@ -211,6 +204,18 @@ def test_a_sentence_with_a_link_in_the_description_is_checked():
     assert relative_day.packaging_problems("", "T", _seo(youtube_description=text)) == [
         f"youtube_description: {_said('today')}"]
     assert relative_day.problems("Sources:\n\nThe vote is today.", citations=True) == [_said("today")]
+
+
+def test_the_source_list_ends_at_the_first_line_without_a_link():
+    assert relative_day.problems("Sources:\nA https://example.org/a\nThe vote is today", citations=True) == [
+        _said("today")]
+    assert relative_day.problems("Sources:\nThe vote is today\nB today https://example.org/b", citations=True) == [
+        _said("today"), _said("today")]
+    # outside the list a headline with its link is the piece's own line: only the link is taken out
+    for line in ("Vote today: https://example.org/a", "Sample office says the vote is today - https://example.org/a"):
+        assert relative_day.problems(line, citations=True) == [_said("today")], line
+        assert relative_day.packaging_problems("", "T", _seo(youtube_description=line)) == [
+            f"youtube_description: {_said('today')}"]
 
 
 def test_the_piece_own_words_around_the_sources_are_still_checked():
@@ -494,7 +499,7 @@ def test_every_brief_that_writes_viewer_text_says_so_and_the_examples_pass(monke
     sw, seo = _brief(monkeypatch, tmp_path, "scriptwriter"), _brief(monkeypatch, tmp_path, "seo_writer")
     assert ('a code check refuses them, because the video is watched days later. Say the date with its year ("sa '
             'December 17, 2026")') in sw
-    assert "Relative words stay Tagalog" not in sw and '"nitong Lunes", "today"' in sw
+    assert "Relative words stay Tagalog" not in sw and 'also in place of a bare weekday ("nitong Lunes")' in sw
     assert ('are refused by a code check, because a post is read days later: write the date with its year ("on '
             'December 17, 2026")') in seo
     for name in ("hook_master", "fact_checker", "narration_editor", "title_writer"):

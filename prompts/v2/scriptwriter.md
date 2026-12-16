@@ -110,8 +110,9 @@ The reasons and sources are in the channel's Taglish guide (owner, 2026-11-25).
 - **Dates in English with the digits.** "July 15, 2026", "noong July 2026". Small ordinals in Tagalog words
   ("sa ikapitong buwan ng 2026", "ang ikaapat na SONA niya"), never "ika-7" (read "ika-seven") or "7th". Never a
   Tagalog month next to a digit. Never a word that depends on the day the video is watched ("bukas", "kahapon",
-  "kanina", "mamaya", "ngayong linggo", "nitong Lunes", "today", "last week"): a code check refuses them, because
-  the video is watched days later. Say the date with its year ("sa December 17, 2026"). A month on its own may
+  "kanina", "mamaya", "ngayong linggo", "today", "last week"): a code check refuses them, because
+  the video is watched days later. Say the date with its year ("sa December 17, 2026"), also in place of a bare
+  weekday ("nitong Lunes"). A month on its own may
   stay Tagalog with its marker when the year is said too ("nitong Agosto 2026", "ngayong Nobyembre 2026").
   "unang" as the plain word for first is fine ("ang unang hakbang"). A date the law
   gives as a weekday in a month is said in Tagalog (owner, 2026-11-27): "tuwing ikalawang Lunes ng Mayo", "sa ikaapat
