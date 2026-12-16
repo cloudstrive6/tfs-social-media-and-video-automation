@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-from .tts import VoiceQuotaWait, _gemini_rate_limited
+from .tts import VoiceQuotaWait
 from .voice_budget import Conflict, R2Store
 
 log = logging.getLogger(__name__)
@@ -332,6 +332,34 @@ class Ledger:
 
         return self._change(now, change, healer=w)
 
+    def top_up(self, w: Who, n: int, now: datetime) -> tuple[int, str, dict]:
+        """(granted, reason, numbers). Adds `n` to the reserve the item already holds, all of it or nothing: `n`
+        when it fits in what is left for the item now, else 0 and nothing is written. The same rules as `reserve`:
+        never from the set-aside unless the item is a production Short, and not after the day's exhausted mark."""
+        n = _whole(n, "n", 1)
+
+        def change(cfg: _Config, doc: dict):
+            nums = _numbers(cfg, doc, now)
+            if doc["exhausted"] is not None and not w.short:
+                return (0, f"the voice refused a request today (its per-day limit); no request until {doc['ends']}",
+                        nums), False
+            room = nums["left_for_shorts"] if w.short else nums["left"]
+            if n > room:
+                return (0, f"needs {n} more voice requests in the worst case; {room} are left for it today (used "
+                           f"{nums['used']} of {nums['limit']}, reserved {nums['reserved']}, set aside for the Short "
+                           f"{nums['set_aside']}); the day ends {doc['ends']}", nums), False
+            utc = _utc(now)
+            hold = _mine(_live(doc, now), w)
+            if hold is None:
+                doc["holds"] = [h for h in doc["holds"] if h["item"] != w.item]
+                hold = {"item": w.item, "kind": w.kind, "sample": w.sample, "n": 0, "at": utc.isoformat()}
+                doc["holds"].append(hold)
+            hold["n"] += n
+            hold["expires"] = (utc + cfg.expiry).isoformat()
+            return (n, "reserved", _numbers(cfg, doc, now)), True
+
+        return self._change(now, change, healer=w)
+
     def spend(self, w: Who, n: int, now: datetime) -> dict:
         """Counts `n` real requests and takes them off the item's reserve, which stays alive for another expiry.
         It always counts, also over the limit: the books tell the truth. (A saved write whose reply is lost is
@@ -409,6 +437,12 @@ def names_daily_quota(body: str) -> bool:
     return bool(_PER_DAY.search(body or ""))
 
 
+def turned_away(exc: BaseException) -> bool:
+    """True when the narrator marked this error as its own HTTP 429 (`http_status`, set where the reply is at
+    hand). The message is never read: a scene number or a heard phrase in it must not look like a refusal."""
+    return getattr(exc, "http_status", None) == 429
+
+
 def day_limit(exc: BaseException) -> bool:
     """True when the narrator marked this error as a refusal that names a per-day quota (`daily_quota`, set where
     the full body is still at hand). Anything unclear does not end the day."""
@@ -476,6 +510,29 @@ class Lease:
         return VoiceQuotaWait(f"{self._tag()} voiced {self.granted // self.unit} lines in this sitting ({self.made} "
                               f"requests) and waits for the rest: it {self.why}")
 
+    def more(self, n: int) -> bool:
+        """Reserves `n` more requests on top of what the job holds (all or nothing). False: they do not fit today,
+        nothing was written, and `why` says so; the caller must not make those requests."""
+        if n <= 0:
+            return True
+        if self.ledger is None:                # uncounted machine: nothing to ask
+            self.granted += n
+            return True
+        if not self.books:                     # a production Short that already goes on without the ledger
+            return self.who.short
+        try:
+            got, why, numbers = self.ledger.top_up(self.who, n, self.clock())
+        except LedgerError as e:
+            self._fault(e, "reserving more")   # raises for anything but a production Short
+            return True
+        if not got:
+            self.why = why
+            log.warning("voice requests: %s gets no %d more: %s. %s", self._tag(), n, why, _text(numbers))
+            return False
+        self.granted += n
+        log.info("voice requests: %s reserved %d more (%d in all). %s", self._tag(), n, self.granted, _text(numbers))
+        return True
+
     def spend(self) -> None:
         """Call just before each real request."""
         counted = False
@@ -496,7 +553,7 @@ class Lease:
         ours = exc is not None and not isinstance(exc, VoiceQuotaWait)
         refused = ours and day_limit(exc)
         # a 429 that is not the per-day limit did not use the day's quota: its request comes back off the count
-        back = 1 if ours and not refused and self.made and _gemini_rate_limited(exc) else 0
+        back = 1 if ours and not refused and self.made and turned_away(exc) else 0
         try:
             numbers = self.ledger.settle(self.who, self.owed - back, self.clock(), refused=refused)
         except LedgerError as e:

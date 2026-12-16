@@ -78,6 +78,7 @@ def refused(daily=True):
     """The error the narrator raises for a 429, marked the way `_call` marks it."""
     e = RuntimeError(REFUSED)
     e.daily_quota = daily
+    e.http_status = 429
     return e
 
 
@@ -342,6 +343,7 @@ def test_only_a_body_that_names_a_per_day_quota_ends_the_day(body, daily, monkey
     with pytest.raises((RuntimeError, tts_gemini.UsageLimitError)) as e:
         tts_gemini._call("Isang linya.")
     assert e.value.daily_quota is daily and vr.day_limit(e.value) is daily
+    assert e.value.http_status == 429 and vr.turned_away(e.value) is True
     assert tts._gemini_rate_limited(e.value) is True         # it is still a waiting voice for the pipeline
     kind = "billing or key problem (429)" if "quota" in body[:400].lower() else "HTTP 429"
     assert str(e.value) == f"Gemini TTS {kind}: {body[:200]}"            # the message is cut as it always was
@@ -710,6 +712,35 @@ def test_a_per_day_refusal_and_any_other_error_stay_counted():
                     job.spend()
                 raise error
         assert rows(bucket.doc(), "spent") == [("sample-a", "vertical", True, n)]
+
+
+@pytest.mark.parametrize("error", [
+    tts_gemini.NarrationQualityError("narration below 0.7 letter match for scene 429: best 0.650 heard 'x'"),
+    tts_gemini.NarrationQualityError("narration below 0.7 letter match for scene 12: best 0.650 heard 'ang rate "
+                                     "limit ng tubig'"),
+    RuntimeError("Gemini TTS HTTP 429: Rate limit exceeded, RESOURCE_EXHAUSTED, Free Tier"),     # the words, no mark
+    RuntimeError(REFUSED),
+])
+def test_only_the_narrators_own_mark_takes_a_request_back_never_the_words_of_a_message(error):
+    assert tts._gemini_rate_limited(error) is True           # the message alone would have looked like a refusal
+    assert vr.turned_away(error) is False
+    led, bucket = ledger()
+    with pytest.raises(type(error)):
+        with lease(led, SAMPLE, 20) as job:
+            for _ in range(5):
+                job.spend()
+            raise error
+    assert rows(bucket.doc(), "spent") == [("sample-a", "vertical", True, 5)]
+
+
+def test_the_narrator_marks_every_refused_reply_with_its_status(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
+    for status, back in ((429, True), (500, False), (400, False), (403, False)):
+        monkeypatch.setattr(tts_gemini.requests, "post",
+                            lambda *a, status=status, **k: SimpleNamespace(status_code=status, text="scene 429 said no"))
+        with pytest.raises((RuntimeError, tts_gemini.UsageLimitError)) as e:
+            tts_gemini._call("Isang linya.")
+        assert (e.value.http_status, vr.turned_away(e.value), e.value.daily_quota) == (status, back, False)
 
 
 def test_a_take_back_that_cannot_be_written_leaves_the_request_counted():
@@ -1165,3 +1196,72 @@ def test_a_waiting_sample_sends_no_telegram_at_all(it, monkeypatch, caplog):
     assert produce(monkeypatch, it, tts.VoiceQuotaWait("waits for the voice: needs 4")) == []
     assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == [
         f"{it['id']}: a sample waits for voice requests; no alert is sent (waits for the voice: needs 4)"]
+
+
+# ---------------------------------------------------------------- a reserve that grows
+def test_a_top_up_adds_to_the_reserve_all_or_nothing_and_writes_nothing_when_refused():
+    led, bucket = ledger()
+    led.reserve(SAMPLE, 70, at())
+    led.settle(SAMPLE, 70, at())
+    assert led.reserve(LONG, 4, at())[0] == 4                # 12 are left above the Short's 18; 8 after this
+    led.spend(LONG, 3, at())
+    writes = bucket.writes
+    granted, reason, n = led.top_up(LONG, 8, at(9, 30))
+    assert (granted, reason, n["reserved"], n["left"]) == (8, "reserved", 9, 0)
+    assert rows(bucket.doc(), "holds") == [("long-a", "long_form", False, 9)]
+    assert bucket.doc()["holds"][0]["expires"] == "2026-12-17T11:30:00+00:00" and bucket.writes == writes + 1
+    granted, reason, n = led.top_up(LONG, 1, at(9, 30))
+    assert granted == 0 and reason == ("needs 1 more voice requests in the worst case; 0 are left for it today (used "
+                                       f"73 of 100, reserved 9, set aside for the Short 18); the day ends {ENDS}")
+    assert bucket.writes == writes + 1 and rows(bucket.doc(), "holds") == [("long-a", "long_form", False, 9)]
+    assert led.top_up(SHORT, 18, at(9, 30))[0] == 18         # the set-aside is still the Short's
+    assert led.top_up(SHORT, 1, at(9, 30))[0] == 0
+
+
+def test_a_top_up_after_the_reserve_ran_out_or_expired_starts_a_new_one_and_the_mark_holds_it_back():
+    led, bucket = ledger()
+    assert led.top_up(LONG, 2, at())[0] == 2                 # nothing held before
+    assert rows(bucket.doc(), "holds") == [("long-a", "long_form", False, 2)]
+    assert led.top_up(LONG, 2, at(12))[0] == 2               # the first one expired at 11:00
+    assert rows(bucket.doc(), "holds") == [("long-a", "long_form", False, 2)]
+    led.settle(SHORT, 0, at(12), refused=True)
+    writes = bucket.writes
+    granted, reason, _ = led.top_up(LONG, 2, at(12))
+    assert granted == 0 and reason.startswith("the voice refused a request today") and bucket.writes == writes
+    assert led.top_up(SHORT, 2, at(12))[0] == 2
+    with pytest.raises(vr.LedgerError):
+        led.top_up(LONG, 0, at(12))
+
+
+def test_a_job_may_reserve_more_and_never_spends_past_what_it_holds(caplog):
+    led, bucket = ledger()
+    led.reserve(SAMPLE, 76, at())
+    led.settle(SAMPLE, 76, at())                             # 6 are left above the Short's 18
+    caplog.set_level(logging.INFO, logger="tfs.media.voice_requests")
+    with lease(led, LONG, 2) as job:
+        job.spend()
+        job.spend()
+        assert job.more(0) is True and job.more(4) is True and job.granted == 6
+        assert rows(bucket.doc(), "holds") == [("long-a", "long_form", False, 4)]
+        assert job.more(1) is False and job.granted == 6     # nothing is left
+        assert job.why.startswith("needs 1 more voice requests in the worst case; 0 are left")
+        job.spend()
+    assert rows(bucket.doc(), "spent")[-1] == ("long-a", "long_form", False, 3) and bucket.doc()["holds"] == []
+    said = [r.getMessage() for r in caplog.records]
+    assert said[1].startswith("voice requests: long-a (long_form) reserved 4 more (6 in all). ")
+    assert said[2].startswith("voice requests: long-a (long_form) gets no 1 more: needs 1 more voice requests")
+    assert said[3].startswith("voice requests: long-a (long_form) made 3, released 3. ")
+
+
+def test_reserving_more_on_an_uncounted_machine_or_with_failed_books():
+    with vr.Lease(None, LONG, 2, clock=at) as job:
+        assert job.more(4) is True and job.granted == 6
+    led, bucket = ledger()
+    with lease(led, LONG, 2) as job:
+        bucket.read_error = OSError("down")
+        with pytest.raises(tts.VoiceQuotaWait, match="reserving more"):
+            job.more(2)
+    led, bucket = ledger()
+    bucket.read_error = OSError("down")
+    with lease(led, SHORT, 2) as job:                        # a production Short already goes on uncounted
+        assert job.more(2) is True

@@ -1,5 +1,9 @@
 """Offline tests for merged voice units: synthetic audio with real silences and made-up word times.
-No voice request, no speech model, no encoder, no bucket."""
+No voice request, no speech model, no encoder, no bucket.
+
+The stand-in voice says every word as a tone burst of that word's own pitch, and the stand-in listener reads the
+words back from the pitches in the file it is given. So a piece that was cut in the wrong place is heard with the
+wrong words, as a real listener would hear it."""
 import io
 import json
 import logging
@@ -19,40 +23,23 @@ from tfs.media import voice_units as vu
 SR = 24000
 WORD, INNER, GAP = 0.20, 0.04, 0.50          # seconds: one word, the pause inside a line, the pause between lines
 QUOTA = {"daily_requests": 100, "reset_hour_utc": 8, "short_reserve": 18, "reserve_hours": 2}
-UNITS = {"long_form": True, "max_lines": 5, "max_chars": 700, "min_gap_s": 0.15, "window_s": 0.3}
+UNITS = {"long_form": True, "max_lines": 5, "max_chars": 700, "min_gap_s": 0.15, "drift_s": 0.05}
 NOW = datetime(2026, 12, 17, 9, tzinfo=timezone.utc)
 LINES = ["Una ang lumang tulay sa ilog.", "Pangalawa ang bagong daan sa bundok.",
          "Pangatlo ang malaking palengke sa bayan.", "Sumunod ang maliit na paaralan sa nayon.",
          "Panghuli ang tahimik na plasa sa gitna.", "Dito nagtatapos ang unang bahagi ng kuwento.",
          "Mahaba pa ang lakad papunta sa dulo.", "Marami pang tanong ang walang sagot ngayon."]
 KEYS = {"words", "duration", "provider", "model", "voice", "take", "letter_match", "heard"}
+SAMPLE_X = vr.Who("sample-x", "vertical", True)
 
 
-def tone(secs):
+def tone(secs, hz=220.0):
     n = int(round(secs * SR))
-    y = 0.3 * np.sin(2 * np.pi * 220 * np.arange(n) / SR)
-    fade = int(0.005 * SR)
+    y = 0.3 * np.sin(2 * np.pi * hz * np.arange(n) / SR)
+    fade = min(int(0.005 * SR), n // 4)
     y[:fade] *= np.linspace(0, 1, fade)
-    y[-fade:] *= np.linspace(1, 0, fade)
+    y[n - fade:] *= np.linspace(1, 0, fade)
     return y.astype(np.float32)
-
-
-def build(lines, gap=GAP):
-    """(audio, [(word, start, end)], [(silence start, silence end)] between the lines). A word is a tone burst."""
-    parts, words, silences, t = [], [], [], 0.0
-    for n, line in enumerate(lines):
-        if n:
-            parts.append(np.zeros(int(round(gap * SR)), np.float32))
-            silences.append((t, t + gap))
-            t += gap
-        for k, w in enumerate(line):
-            if k:
-                parts.append(np.zeros(int(round(INNER * SR)), np.float32))
-                t += INNER
-            parts.append(tone(WORD))
-            words.append((w, round(t, 4), round(t + WORD, 4)))
-            t += WORD
-    return np.concatenate(parts), words, silences
 
 
 def wav_bytes(y):
@@ -65,58 +52,103 @@ def wav_bytes(y):
     return buf.getvalue()
 
 
+def reading(lines, gap=GAP):
+    """The usual reading of some lines: [(word or None for silence, seconds)]."""
+    seq = []
+    for n, line in enumerate(lines):
+        if n:
+            seq.append((None, gap))
+        for k, w in enumerate(line):
+            if k:
+                seq.append((None, INNER))
+            seq.append((w, WORD))
+    return seq
+
+
 class Voice:
-    """Stands in for the voice and for the listener. Each request becomes tone bursts, one a word, with `gap`
-    seconds of silence where the sent text has a blank line. `garble[n]` names the lines of request n that are
-    heard wrong; `half[n]` those heard half wrong; `gaps[n]` another silence length for request n."""
+    """Stands in for the voice and for the listener. `garble[n]` names the lines of request n that are said wrong
+    from the first word to the last, `slur[n]` those said wrong between a right first and last word, `gaps[n]`
+    another pause between the lines of request n, `takes[n]` a whole reading for request n.
+    `mishear(path, words)` changes what the listener reports for one file."""
 
     def __init__(self):
-        self.calls, self.audio, self.silences = [], [], []
-        self.garble, self.half, self.gaps = {}, {}, {}
-        self.error_at, self.error, self.heard = None, None, []
+        self.calls, self.audio, self.silences, self.listened = [], [], [], []
+        self.garble, self.slur, self.gaps, self.takes = {}, {}, {}, {}
+        self.error_at, self.error, self.mishear = None, None, None
+        self.pitch = {}
+
+    def hz(self, word):
+        return self.pitch.setdefault(word, 300.0 + 40.0 * len(self.pitch))
+
+    def say(self, seq):
+        """(audio, [(word, start, end)], [(silence start, silence end)])."""
+        parts, words, silences, t = [], [], [], 0.0
+        for w, secs in seq:
+            if w is None:
+                parts.append(np.zeros(int(round(secs * SR)), np.float32))
+                silences.append((round(t, 4), round(t + secs, 4)))
+            else:
+                parts.append(tone(secs, self.hz(w)))
+                words.append((w, round(t, 4), round(t + secs, 4)))
+            t += secs
+        return np.concatenate(parts), words, silences
 
     def call(self, text):
         n = len(self.calls)
         if self.error_at == n:
             raise self.error
         self.calls.append(text)
-        lines = [line.split() for line in text.split(vu.JOIN)]
-        y, words, silences = build(lines, self.gaps.get(n, GAP))
-        heard, k = [], 0
+        lines = [[w for w in line.split() if vx.norm(w)] for line in text.split(vu.JOIN)]     # a lone mark is not said
         for i, line in enumerate(lines):
-            for j, _ in enumerate(line):
-                w, s, e = words[k]
-                if i in self.garble.get(n, ()) or (i in self.half.get(n, ()) and j % 2 == 0):
-                    w = "blah"
-                heard.append((w, s, e))
-                k += 1
-        self.heard = heard
+            for j in range(len(line)):
+                if i in self.garble.get(n, ()) or (i in self.slur.get(n, ()) and 0 < j < len(line) - 1):
+                    line[j] = "blah"
+        y, _, silences = self.say(self.takes.get(n) or reading(lines, self.gaps.get(n, GAP)))
         self.audio.append(y)
-        self.silences.append(silences)
+        self.silences.append([s for s in silences if s[1] - s[0] > INNER + 1e-6])    # those between the lines
         return wav_bytes(y)
 
+    def listen(self, y):
+        """The words in this audio, each named by the pitch of its burst, with the burst's own times."""
+        block = 60                                           # 2.5 ms
+        loud = np.abs(y[:len(y) // block * block]).reshape(-1, block).max(axis=1) > 0.01
+        words, start = [], None
+        for i in range(len(loud) + 1):
+            if i < len(loud) and loud[i]:
+                start = i if start is None else start
+            elif start is not None:
+                hz = int(np.argmax(np.abs(np.fft.rfft(y[start * block:i * block], SR))))
+                words.append((min(self.pitch, key=lambda w: abs(self.pitch[w] - hz)), start * block / SR, i * block / SR))
+                start = None
+        return words
+
     def transcribe(self, path):
-        return " ".join(w for w, _, _ in self.heard), list(self.heard)
+        self.listened.append(path.name)
+        words = self.listen(vx.read_wav(path.read_bytes())[0])
+        if self.mishear:
+            words = self.mishear(path, words)
+        return " ".join(w for w, _, _ in words), list(words)
 
 
 class Days:
     """The day's ledger objects, kept in memory with conditional writes."""
 
     def __init__(self):
-        self.objects = {}
+        self.objects, self.writes = {}, 0
 
     def __call__(self, day):
-        objects = self.objects
+        days = self
 
         class Object:
             def read(self):
-                got = objects.get(day)
+                got = days.objects.get(day)
                 return (None, None) if got is None else (got[0], str(got[1]))
 
             def write(self, body, version):
-                got = objects.get(day)
+                got = days.objects.get(day)
                 assert version == (None if got is None else str(got[1]))
-                objects[day] = (body, (got[1] if got else 0) + 1)
+                days.objects[day] = (body, (got[1] if got else 0) + 1)
+                days.writes += 1
         return Object()
 
     def doc(self):
@@ -127,6 +159,13 @@ class Days:
 def studio(tmp_path, monkeypatch):
     voice, days = Voice(), Days()
     led = vr.Ledger(QUOTA, days)
+    count = led.spend
+
+    def spend(w, n, now):                                    # the rule of every test here: no request without a reserve
+        held = sum(h["n"] for h in days.doc()["holds"] if h["item"] == w.item)
+        assert held >= n, f"{w.item} makes a request with {held} reserved"
+        return count(w, n, now)
+    led.spend = spend
     cfg = {"takes": 2, "threshold": 0.85, "units": dict(UNITS)}
     init = vr.Lease.__init__
     monkeypatch.setattr(vr.Lease, "__init__",
@@ -137,7 +176,7 @@ def studio(tmp_path, monkeypatch):
     monkeypatch.setattr(vx, "_encode", lambda wav, mp3: (mp3.write_bytes(wav.read_bytes()), read(mp3)[1])[1])
     monkeypatch.setattr(vr, "from_config", lambda: led)
     monkeypatch.setattr(tts, "channel", lambda: {"tts": {"provider": "gemini"}})
-    return SimpleNamespace(voice=voice, days=days, led=led, cfg=cfg, out=tmp_path / "audio")
+    return SimpleNamespace(voice=voice, days=days, led=led, cfg=cfg, out=tmp_path / "audio", tmp=tmp_path)
 
 
 def read(path):
@@ -163,12 +202,23 @@ def spent(studio):
     return [(e["item"], e["kind"], e["sample"], e["n"]) for e in studio.days.doc()["spent"]]
 
 
+def used_before(studio, n):
+    """Somebody else used `n` of the day's 100 before this job; 18 stay set aside for the Short."""
+    studio.led.reserve(SAMPLE_X, n, NOW)
+    studio.led.settle(SAMPLE_X, n, NOW)
+
+
+def voiced(studio):
+    return sorted(p.name for p in studio.out.glob("*.json"))
+
+
 # ---------------------------------------------------------------- the switch and the config
 def test_the_switch_is_off_in_the_real_config_and_never_on_for_a_short(monkeypatch):
     units = channel()["tts"]["gemini"]["units"]
-    assert units == {"long_form": False, "max_lines": 5, "max_chars": 700, "min_gap_s": 0.15, "window_s": 0.3}
+    assert units == {"long_form": False, "max_lines": 5, "max_chars": 700, "min_gap_s": 0.15, "drift_s": 0.05}
     monkeypatch.setattr(tts_gemini, "_cfg", lambda: {"units": units})
     assert (vu.on("long_form"), vu.on("vertical"), vu.on(None)) == (False, False, False)
+    assert vu.settings() == {"max_lines": 5, "max_chars": 700, "min_gap_s": 0.15, "drift_s": 0.05}
     monkeypatch.setattr(tts_gemini, "_cfg", lambda: {"units": {**units, "long_form": True}})
     assert (vu.on("long_form"), vu.on("vertical"), vu.on("carousel"), vu.on(None)) == (True, False, False, False)
     for odd in ({}, {"units": None}, {"units": {"long_form": "true"}}, {"units": {"long_form": 1}}, {"units": {"vertical": True}}):
@@ -178,12 +228,17 @@ def test_the_switch_is_off_in_the_real_config_and_never_on_for_a_short(monkeypat
 
 @pytest.mark.parametrize("name, value", [("max_lines", 1), ("max_lines", None), ("max_lines", 2.5), ("max_chars", 0),
                                          ("max_chars", "700"), ("min_gap_s", 0), ("min_gap_s", True),
-                                         ("window_s", -1), ("window_s", None)])
+                                         ("drift_s", -0.01), ("drift_s", None), ("drift_s", 0.15), ("drift_s", 0.3)])
 def test_a_wrong_unit_setting_stops_the_unit_path(name, value, studio):
     studio.cfg["units"][name] = value
     with pytest.raises(vu.UnitConfigError, match=name):
         long(studio, scenes(LINES[:3]))
     assert studio.voice.calls == [] and studio.days.objects == {}
+
+
+def test_no_drift_at_all_is_a_valid_setting(studio):
+    studio.cfg["units"]["drift_s"] = 0
+    assert len(long(studio, scenes(LINES[:3]))) == 3 and len(studio.voice.calls) == 1
 
 
 def off_run(studio, kind, lines):
@@ -236,18 +291,41 @@ def test_each_line_keeps_its_own_text_rules_before_the_lines_are_joined():
     lines = ["Noong 1987 nagbago ang batas.", "Umabot sa 25% ang bawas", "Bakit kaya?"]
     assert vu.sent_text(lines) == (vx.spoken(lines[0]) + "\n\n" + vx.spoken(lines[1]) + ".\n\n" + vx.spoken(lines[2]))
     assert "1987" not in vu.sent_text(lines) and "25%" not in vu.sent_text(lines)
-    assert vu.sent_line('Sabi niya, "Tapos na."') == vx.spoken('Sabi niya, "Tapos na."')   # an end mark inside quotes counts
     assert vu.sent_text(lines[:1]) == vx.spoken(lines[0])
 
 
-def test_the_worst_case_counts_the_unit_takes_and_the_single_line_fallback(studio):
-    assert [vu.cost(u, 2) for u in ([1], [1, 2], [1, 2, 3, 4, 5])] == [2, 6, 12]
+ENDINGS = [("Oo", "Oo."), ("Tapos na ang 12", vx.spoken("Tapos na ang 12") + "."), ("Totoo ba?", "Totoo ba?"),
+           ("Tapos na!", "Tapos na!"), ("Tapos na.", "Tapos na."), ("Teka...", "Teka..."), ("Teka\u2026", "Teka\u2026"),
+           ("Ito ang listahan:", "Ito ang listahan:"), ("Una,", "Una,"), ("Una;", "Una;"), ("Teka -", "Teka -"),
+           ('Sabi niya, "Oo."', 'Sabi niya, "Oo."'), ("Sabi niya, \u201cOo.\u201d", "Sabi niya, \u201cOo.\u201d"),
+           ("Sabi niya, \u2018Oo!\u2019", "Sabi niya, \u2018Oo!\u2019"), ('Sabi niya, "Oo"', 'Sabi niya, "Oo".'),
+           ("Sabi niya, \u201cOo\u201d", "Sabi niya, \u201cOo\u201d."), ("*Sobra*", "*Sobra*."), ("*Sobra!*", "*Sobra!*"),
+           ("(tingnan sa ibaba)", "(tingnan sa ibaba)."), ("(tingnan sa ibaba.)", "(tingnan sa ibaba.)"),
+           ("[sa ibaba]", "[sa ibaba]."), ("Opo  ", "Opo."), ("...", "..."), ("", "")]
+
+
+@pytest.mark.parametrize("line, sent", ENDINGS)
+def test_a_full_stop_is_added_only_after_a_letter_or_a_digit(line, sent):
+    assert vu.sent_line(line) == sent
+    assert sent in (vx.spoken(line).strip(), vx.spoken(line).strip() + ".")    # nothing else is ever changed
+
+
+def test_a_line_alone_is_sent_exactly_as_the_single_line_path_sends_it(studio):
+    lines = [e[0] for e in ENDINGS if e[0] not in ("", "...", "[sa ibaba]")]
+    long(studio, scenes(lines, [f"Chapter {i}" for i in range(len(lines))]))             # every line is alone
+    assert studio.voice.calls == [vx.spoken(tts.clean(t)) for t in lines]                # no full stop, no join
+    assert any(vu.sent_line(tts.clean(t)) != vx.spoken(tts.clean(t)) for t in lines)     # a unit would add some
+
+
+def test_the_first_reserve_is_the_takes_of_every_unit(studio):
     sc = scenes(LINES[:6], ["A"] * 3 + ["B"] * 3)
-    assert vu.requests_needed(sc, studio.out) == 16          # two units of three lines: 2 x (1 + 3) each
+    assert vu.requests_needed(sc, studio.out) == 4           # two units of three lines, two takes each
     studio.out.mkdir()
     (studio.out / "002.json").write_text("{}", encoding="utf-8")
-    assert vu.requests_needed(sc, studio.out) == 12          # lines 1 and 3 alone (2 + 2), then the unit of three (8)
-    assert vu.requests_needed(sc + [SimpleNamespace(id=7, text="[pause]", chapter="B")], studio.out) == 12
+    assert vu.requests_needed(sc, studio.out) == 6           # lines 1 and 3 alone, then the unit of three
+    assert vu.requests_needed(sc + [SimpleNamespace(id=7, text="[pause]", chapter="B")], studio.out) == 6
+    studio.cfg["takes"] = 3
+    assert vu.requests_needed(sc, studio.out) == 9
 
 
 # ---------------------------------------------------------------- cutting a take
@@ -280,8 +358,8 @@ def test_a_unit_is_cut_inside_the_silences_and_nothing_is_lost_or_doubled(studio
 
 def test_word_times_are_counted_from_each_lines_own_start(studio):
     clips = long(studio, scenes(LINES[:3]))
-    _, words, silences = build([vu.sent_line(t).split() for t in LINES[:3]])
-    starts = [0.0] + [(a + b) / 2 for a, b in silences]
+    _, words, silences = Voice().say(reading([vu.sent_line(t).split() for t in LINES[:3]]))
+    starts = [0.0] + [(a + b) / 2 for a, b in silences if b - a > INNER + 1e-6]
     k = 0
     for clip, start, text in zip(clips, starts, LINES[:3]):
         assert [w for w, _, _ in clip.words] == text.split()             # the script's own words
@@ -314,13 +392,13 @@ def test_a_take_with_no_usable_silence_is_refused_and_the_lines_are_voiced_singl
     clips = long(studio, scenes(LINES[:3]))
     assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2 + [vx.spoken(t) for t in LINES[:3]]
     assert len(clips) == 3 and [meta(studio, i)["take"] for i in (1, 2, 3)] == [0, 0, 0]
-    assert [round(c.duration, 3) for c in clips] == [round(len(build([vx.spoken(t).split()])[0]) / SR, 3)
+    assert [round(c.duration, 3) for c in clips] == [round(len(Voice().say(reading([vx.spoken(t).split()]))[0]) / SR, 3)
                                                      for t in LINES[:3]]
     assert spent(studio) == [("long-a", "long_form", False, 5)]
     refused = [r.getMessage() for r in caplog.records if "refused" in r.getMessage()]
-    assert refused == [
-        "unit 001-003: take 0 refused, no silence of 0.15 s between lines 1 and 2 (whole unit letter match 1.000)",
-        "unit 001-003: take 1 refused, no silence of 0.15 s between lines 1 and 2 (whole unit letter match 1.000)"]
+    why = "no silence of 0.15 s between the last word of line 1 and the first of line 2"
+    assert refused == [f"unit 001-003: take 0 refused, {why} (whole unit letter match 1.000)",
+                       f"unit 001-003: take 1 refused, {why} (whole unit letter match 1.000)"]
 
 
 def test_a_silence_just_long_enough_is_used(studio):
@@ -329,9 +407,206 @@ def test_a_silence_just_long_enough_is_used(studio):
     assert len(studio.voice.calls) == 1
 
 
+# ---------------------------------------------------------------- a pause inside a line is never the boundary
+L1 = "Ang batas ay malinaw sa lahat ng mamamayan dito"
+L1T = "Ang batas ay malinaw sa lahat ng mamamayan di ba"
+L2 = "So ang tanong ay sino ang dapat managot ngayon"
+SAID = 0.25
+
+
+def said(words):
+    """Words read 0.25 s each with 0.03 s between them."""
+    seq = []
+    for w in words:
+        seq += [(w, SAID), (None, 0.03)]
+    return seq[:-1]
+
+
+CASES = {
+    # line 2 opens "So," and the comma pause after it is longer than the pause between the lines
+    "so_comma": ([L1, L2], said(L1.split()) + [(None, 0.16), ("So", 0.10), (None, 0.30)] + said(L2.split()[1:])),
+    "so_comma_long": ([L1, L2], said(L1.split()) + [(None, 0.22), ("So", 0.10), (None, 0.35)] + said(L2.split()[1:])),
+    # line 1 ends ", di ba" after a pause longer than the pause between the lines
+    "di_ba": ([L1T, L2], said(L1T.split()[:-2]) + [(None, 0.30), ("di", 0.06), (None, 0.02), ("ba", 0.06), (None, 0.18)]
+              + said(L2.split())),
+    # two equal silences: one before the last word of line 1, one between the lines
+    "equal": ([L1, L2], said(L1.split()[:-1]) + [(None, 0.20), ("dito", 0.08), (None, 0.20)] + said(L2.split())),
+    "normal": ([L1, L2], said(L1.split()) + [(None, 0.50)] + said(L2.split())),
+    "short_pause": ([L1, L2], said(L1.split()) + [(None, 0.10)] + said(L2.split())),
+}
+LAST, FIRST = len(L1.split()) - 1, len(L1.split())           # the words on either side of the boundary
+DRIFTS = {
+    "exact": {}, "last_late": {LAST: 0.1}, "last_early": {LAST: -0.1}, "first_late": {FIRST: 0.1},
+    "first_early": {FIRST: -0.1}, "both_late": {LAST: 0.1, FIRST: 0.1}, "both_early": {LAST: -0.1, FIRST: -0.1},
+    "apart": {LAST: -0.1, FIRST: 0.1}, "together": {LAST: 0.1, FIRST: -0.1},
+    "all_late": {i: 0.1 for i in range(40)}, "all_early": {i: -0.1 for i in range(40)},
+}
+# what each case must give: C the cut is in the silence between the lines, R the take is refused
+EXPECT = {
+    "so_comma":      "C R C C R R R C R R R",          # 0.16 s between the lines: any drift into it leaves too little
+    "so_comma_long": "C C C C C C C C R C C",
+    "di_ba":         "C C C R C R C R C R R",
+    "equal":         "C C C C R C R C R C R",
+    "normal":        "C C C C C C C C C C C",
+    "short_pause":   "R R R R R R R R R R R",
+}
+
+
+def cut_case(studio, texts, seq, shift=None, drop=(), extra=None, drift=0.05):
+    """Cuts one made-up take. Returns ("R", why) or ("C", [the words each piece really holds], pieces)."""
+    y, true, _ = studio.voice.say(seq)
+    path = studio.tmp / "take.wav"
+    vx.write_wav(path, y, SR)
+    heard = [(w, s + (shift or {}).get(i, 0), e + (shift or {}).get(i, 0)) for i, (w, s, e) in enumerate(true)
+             if i not in drop]
+    if extra:
+        heard = sorted(heard + [extra], key=lambda w: w[1])
+    pieces, why = vu.split_take(texts, {"path": path, "words": heard}, 0.85, 0.15, drift, studio.tmp)
+    if pieces is None:
+        return "R", why, None
+    holds, t = [], 0.0
+    for p in pieces:
+        holds.append(" ".join(w for w, s, e in true if t <= (s + e) / 2 < t + p["dur"]))
+        t += p["dur"]
+    return "C", holds, pieces
+
+
+@pytest.mark.parametrize("case", list(CASES))
+@pytest.mark.parametrize("n, drift", list(enumerate(DRIFTS)))
+def test_a_take_is_cut_between_the_lines_or_refused_whatever_pauses_are_inside_them(case, n, drift, studio):
+    texts, seq = CASES[case]
+    got, holds, pieces = cut_case(studio, texts, seq, shift=DRIFTS[drift])
+    assert got == EXPECT[case].split()[n], holds
+    if got == "C":
+        assert holds == texts                                # each piece holds exactly its own line
+        assert [p["heard"] for p in pieces] == texts and [p["ok"] for p in pieces] == [True, True]
+        assert [p["match"] for p in pieces] == [1.0, 1.0]
+    else:
+        assert holds == "no silence of 0.15 s between the last word of line 1 and the first of line 2"
+
+
+def test_the_cut_of_a_line_that_opens_with_a_short_word_is_before_that_word(studio):
+    texts, seq = CASES["so_comma"]
+    _, true, silences = studio.voice.say(seq)
+    got, holds, pieces = cut_case(studio, texts, seq)
+    boundary = silences[len(L1.split()) - 1]                 # the 0.16 s between the lines, not the 0.30 s after "So"
+    assert round(boundary[1] - boundary[0], 2) == 0.16
+    assert boundary[0] < pieces[0]["dur"] < boundary[1]
+    assert pieces[1]["words"][0][0] == "So" and 0.07 <= pieces[1]["words"][0][1] <= 0.09      # half of the 0.16 s
+
+
+@pytest.mark.parametrize("name, kw, expect", [
+    ("the last word of line 1 is not heard", {"drop": (LAST,)},
+     "the last word of line 1 ('dito') was not heard, so its time is a guess"),
+    ("the first word of line 2 is not heard", {"drop": (FIRST,)},
+     "the first word of line 2 ('So') was not heard, so its time is a guess"),
+    ("the words on both sides are not heard", {"drop": (LAST, FIRST)},
+     "the last word of line 1 ('dito') was not heard, so its time is a guess"),
+    ("a word inside a line is not heard", {"drop": (3,)}, "C"),
+    ("a word that was never said is heard in the silence", {"extra": ("salamat", 2.60, 2.80)}, "C"),
+])
+def test_words_the_listener_drops_or_adds_never_move_a_cut_into_a_line(name, kw, expect, studio):
+    texts, seq = CASES["normal"]
+    studio.voice.hz("salamat")
+    got, holds, pieces = cut_case(studio, texts, seq, **kw)
+    if expect == "C":
+        assert got == "C" and holds == texts and [p["heard"] for p in pieces] == texts, name   # the pieces are whole
+    else:
+        assert (got, holds) == ("R", expect), name           # a guessed time is never a place to cut by
+
+
+def test_a_boundary_word_timed_on_the_far_side_of_a_pause_inside_its_line_refuses_the_take(studio):
+    texts, seq = CASES["so_comma"]                           # the listener times "So" after its comma pause: the span
+    got, why, _ = cut_case(studio, texts, seq, shift={FIRST: 0.45})      # then holds that pause, longer than the real one
+    assert (got, why) == ("R", "the piece cut for line 1 ends with 'So' where the line ends with 'dito'")
+    texts, seq = CASES["di_ba"]                              # the same on the other side: "di ba" timed before its pause
+    got, why, _ = cut_case(studio, texts, seq, shift={LAST: -0.40, LAST + 1: -0.40})
+    assert (got, why) == ("R", "the piece cut for line 1 ends with 'mamamayan' where the line ends with 'ba'")
+
+
+@pytest.mark.parametrize("spelled, expect", [
+    ({"dito": "ditto", "So": "Soo"}, "C"), ({"dito": "Dito,", "So": "so"}, "C"), ({"ngayon": "ngayun", "Ang": "Aang"}, "C"),
+    ({"dito": "rito"}, "C"), ({"So": "Sa"}, "the piece cut for line 2 begins with 'Sa' where the line begins with 'So'"),
+    ({"dito": "kita"}, "the piece cut for line 1 ends with 'kita' where the line ends with 'dito'"),
+])
+def test_an_edge_word_the_listener_spells_a_little_differently_still_passes(spelled, expect, studio):
+    texts, seq = CASES["normal"]
+    studio.voice.mishear = lambda path, words: [(spelled.get(w, w), s, e) for w, s, e in words]
+    got, holds, pieces = cut_case(studio, texts, seq)
+    if expect == "C":
+        assert got == "C" and holds == texts and [p["ok"] for p in pieces] == [True, True]
+        assert [p["heard"] for p in pieces] == [" ".join(spelled.get(w, w) for w in t.split()) for t in texts]
+    else:
+        assert (got, holds) == ("R", expect)
+
+
+def test_an_edge_number_is_compared_as_it_is_spoken(studio):
+    texts = ["1987 ang taon ng batas", "Umabot ito sa 25"]
+    seq = said("nineteen eighty seven ang taon ng batas".split()) + [(None, 0.5)] + said("Umabot ito sa twenty five".split())
+    y, true, _ = studio.voice.say(seq)
+    path = studio.tmp / "take.wav"
+    vx.write_wav(path, y, SR)
+    pieces, why = vu.split_take(texts, {"path": path, "words": true}, 0.85, 0.15, 0.05, studio.tmp)
+    assert why == "" and [p["ok"] for p in pieces] == [True, True]
+    assert [p["heard"] for p in pieces] == ["nineteen eighty seven ang taon ng batas", "Umabot ito sa twenty five"]
+
+
+def test_a_mark_with_nothing_to_say_at_the_edge_of_a_line_is_not_the_edge_word(studio):
+    lines = ["Una ang lumang tulay sa ilog [pause]", "... Pangalawa ang bagong daan sa bundok.", LINES[2]]
+    clips = long(studio, scenes(lines))
+    assert studio.voice.calls == ["Una ang lumang tulay sa ilog ...\n\n... Pangalawa ang bagong daan sa bundok."
+                                  "\n\n" + LINES[2]]
+    assert [[w for w, _, _ in c.words] for c in clips] == [
+        "Una ang lumang tulay sa ilog ...".split(), "... Pangalawa ang bagong daan sa bundok.".split(), LINES[2].split()]
+    for clip in clips:
+        assert all(0.0 <= s <= e <= clip.duration + 1e-6 for _, s, e in clip.words)
+        assert all(s < e for w, s, e in clip.words if w != "...")
+    whole = studio.voice.audio[0]
+    at = np.cumsum([len(read(c.path)[0]) for c in clips])[:-1] / SR
+    for cut, (a, b) in zip(at, studio.voice.silences[0]):
+        assert a < cut < b and abs(cut - (a + b) / 2) <= 0.01            # still the middle of the silence
+    assert sum(len(read(c.path)[0]) for c in clips) == len(whole)
+
+
+def test_a_word_whose_time_is_outside_its_own_piece_refuses_the_take(studio):
+    texts, seq = CASES["normal"]
+    got, why, _ = cut_case(studio, texts, seq, shift={FIRST + 3: -2.0})  # "ay" of line 2 is timed inside line 1
+    assert (got, why) == ("R", "the time of 'ay' in line 2 (1.83 to 2.08 s) is not inside the line's own piece "
+                               "(2.74 to 5.48 s)")
+    got, why, _ = cut_case(studio, texts, seq, shift={3: 2.5})           # "malinaw" of line 1 is timed inside line 2
+    assert (got, why) == ("R", "the time of 'malinaw' in line 1 (3.34 to 3.59 s) is not inside the line's own piece "
+                               "(0.00 to 2.74 s)")
+
+
+def test_a_word_of_zero_length_refuses_the_take(studio):
+    texts, seq = CASES["normal"]
+    y, true, _ = studio.voice.say(seq)
+    path = studio.tmp / "take.wav"
+    vx.write_wav(path, y, SR)
+    heard = [(w, s, s if i == 2 else e) for i, (w, s, e) in enumerate(true)]
+    pieces, why = vu.split_take(texts, {"path": path, "words": heard}, 0.85, 0.15, 0.05, studio.tmp)
+    assert pieces is None and why == ("the time of 'ay' in line 1 (0.56 to 0.56 s) is not inside the line's own "
+                                      "piece (0.00 to 2.74 s)")
+    late = [(w, 9.0, 9.5) if i == len(true) - 1 else (w, s, e) for i, (w, s, e) in enumerate(true)]
+    pieces, why = vu.split_take(texts, {"path": path, "words": late}, 0.85, 0.15, 0.05, studio.tmp)
+    assert pieces is None and why.startswith("the time of 'ngayon' in line 2 (5.48 to 5.48 s)")       # clamped to the end
+
+
+def test_a_unit_whose_line_opens_with_a_short_word_is_voiced_whole(studio):
+    texts, seq = CASES["so_comma"]
+    said_as = [t + "." for t in texts]                      # the two lines as they are sent, a full stop each
+    studio.voice.takes = {0: [({"dito": "dito.", "ngayon": "ngayon."}.get(w, w), d) for w, d in seq]}
+    clips = long(studio, scenes(texts))
+    assert studio.voice.calls == ["\n\n".join(said_as)]
+    assert [meta(studio, i)["heard"] for i in (1, 2)] == said_as         # "So" is in line 2's clip, not line 1's
+    assert [w for w, _, _ in clips[1].words][:2] == ["So", "ang"] and [w for w, _, _ in clips[0].words][-1] == "dito"
+    assert studio.voice.listen(read(clips[0].path)[0])[-1][0] == "dito."
+    assert studio.voice.listen(read(clips[1].path)[0])[0][0] == "So"
+
+
 # ---------------------------------------------------------------- the bar and the redo
 def test_every_line_must_pass_the_single_line_bar_on_its_own_span(studio):
-    studio.voice.garble = {0: [1]}                           # line 2 of 5 is heard wrong: the whole unit still scores high
+    studio.voice.slur = {0: [1]}                             # line 2 of 5 is said wrong: the whole unit still scores high
     long(studio, scenes(LINES[:5]))
     assert studio.voice.calls == [vu.sent_text(LINES[:5])] * 2           # a failed line costs a retake of its unit
     assert [meta(studio, i)["take"] for i in (1, 2, 3, 4, 5)] == [0, 1, 0, 0, 0]
@@ -339,86 +614,210 @@ def test_every_line_must_pass_the_single_line_bar_on_its_own_span(studio):
     assert spent(studio) == [("long-a", "long_form", False, 2)]
 
 
-def test_the_bar_of_a_line_is_the_bar_of_a_single_line(studio, tmp_path):
-    studio.voice.half = {0: [1]}                             # every other word of line 2 is wrong
-    data = studio.voice.call(vu.sent_text(LINES[:3]))
-    pick = vx.score_take(" ".join(LINES[:3]), data, tmp_path, "t")
-    pieces, why = vu.split_take(LINES[:3], pick, 0.85, 0.15, 0.3)
+def inner(words, wrong="blah"):
+    """The same words with everything between the first and the last heard wrong."""
+    return [(w if i in (0, len(words) - 1) else wrong, s, e) for i, (w, s, e) in enumerate(words)]
+
+
+def unit_take(studio, lines):
+    data = studio.voice.call(vu.sent_text(lines))
+    return vx.score_take(" ".join(lines), data, studio.tmp, "t")
+
+
+def test_the_bar_of_a_line_is_the_bar_of_a_single_line(studio):
+    studio.voice.slur = {0: [1]}                             # the words inside line 2 are wrong
+    pick = unit_take(studio, LINES[:3])
+    pieces, why = vu.split_take(LINES[:3], pick, 0.85, 0.15, 0.05, studio.tmp)
     assert why == "" and [p["ok"] for p in pieces] == [True, False, True]
     assert pick["match"] < 0.85 or pieces[1]["match"] < pick["match"]    # the whole unit hides what the line shows
     for text, p in zip(LINES[:3], pieces):
         assert p["match"] == vx.letter_match(text, p["heard"])           # the same measure a single line gets
+        assert p["unit_match"] == vx.letter_match(text, p["unit_heard"]) == p["match"]
         assert p["ok"] is (p["match"] >= 0.85 and not vx.heard_problem(text, p["heard"]))
-    low, _ = vu.split_take(LINES[:3], pick, 0.10, 0.15, 0.3)
+    low, _ = vu.split_take(LINES[:3], pick, 0.10, 0.15, 0.05, studio.tmp)
     assert [p["ok"] for p in low] == [True, True, True]      # only the threshold decides, the one the config gives
 
 
-def test_a_heard_rule_fails_a_line_as_it_fails_a_single_line(studio, tmp_path, monkeypatch):
+def test_a_heard_rule_fails_a_line_as_it_fails_a_single_line(studio, monkeypatch):
     monkeypatch.setattr(vx, "heard_problem", lambda text, heard: "a rule" if text == LINES[2] else "")
-    data = studio.voice.call(vu.sent_text(LINES[:3]))
-    pieces, _ = vu.split_take(LINES[:3], vx.score_take(" ".join(LINES[:3]), data, tmp_path, "t"), 0.85, 0.15, 0.3)
+    pieces, _ = vu.split_take(LINES[:3], unit_take(studio, LINES[:3]), 0.85, 0.15, 0.05, studio.tmp)
     assert [(p["ok"], p["rule"]) for p in pieces] == [(True, ""), (True, ""), (False, "a rule")]
+
+
+def test_a_heard_rule_is_asked_of_both_transcripts(studio, monkeypatch):
+    studio.voice.mishear = lambda path, words: (inner(words, "Isem") if "_line1" in path.name else words)
+    monkeypatch.setattr(vx, "heard_problem", lambda text, heard: "a rule" if "Isem" in heard else "")
+    monkeypatch.setattr(vx, "letter_match", lambda text, heard: 1.0)
+    pieces, _ = vu.split_take(LINES[:3], unit_take(studio, LINES[:3]), 0.85, 0.15, 0.05, studio.tmp, "u")
+    assert [(p["ok"], p["rule"]) for p in pieces] == [(True, ""), (False, "a rule"), (True, "")]
+
+
+def test_the_cut_piece_is_listened_to_on_its_own_and_must_pass_too(studio):
+    pick = unit_take(studio, LINES[:3])                      # the unit's transcript is perfect for all three lines
+    studio.voice.listened.clear()
+    studio.voice.mishear = lambda path, words: (inner(words) if "_line1" in path.name else words)
+    pieces, why = vu.split_take(LINES[:3], pick, 0.85, 0.15, 0.05, studio.tmp, "u")
+    assert studio.voice.listened == ["u_line0.wav", "u_line1.wav", "u_line2.wav"]
+    assert why == "" and [p["unit_match"] for p in pieces] == [1.0, 1.0, 1.0]
+    assert [p["ok"] for p in pieces] == [True, False, True] and pieces[1]["match"] < 0.85
+    assert pieces[1]["heard"] == "Pangalawa blah blah blah blah bundok."  # what is written is what the piece holds
+    for i, p in enumerate(pieces):                           # the file listened to is the piece, to the sample
+        y = vx.read_wav((studio.tmp / f"u_line{i}.wav").read_bytes())[0]
+        assert len(y) == len(p["audio"]) and float(np.max(np.abs(y - p["audio"]))) < 2e-3
+
+
+def test_a_line_the_unit_transcript_got_wrong_fails_even_when_its_own_piece_is_fine(studio):
+    n = len(LINES[0].split())
+    studio.voice.mishear = lambda path, words: (
+        [("blah", s, e) if n < i < 2 * n - 1 else (w, s, e) for i, (w, s, e) in enumerate(words)]
+        if path.name == "t.wav" else words)
+    pieces, why = vu.split_take(LINES[:3], unit_take(studio, LINES[:3]), 0.85, 0.15, 0.05, studio.tmp)
+    assert why == "" and [p["match"] for p in pieces] == [1.0, 1.0, 1.0]
+    assert pieces[1]["unit_match"] < 0.85 and [p["ok"] for p in pieces] == [True, False, True]
+
+
+def test_a_piece_that_fails_on_its_own_costs_a_retake_and_passed_lines_are_not_listened_to_again(studio):
+    studio.voice.mishear = lambda path, words: (inner(words) if path.name.endswith("_t0_line1.wav") else words)
+    long(studio, scenes(LINES[:3]))
+    assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2
+    assert [meta(studio, i)["take"] for i in (1, 2, 3)] == [0, 1, 0]
+    assert studio.voice.listened == ["unit_001-003_t0.wav", "unit_001-003_t0_line0.wav", "unit_001-003_t0_line1.wav",
+                                     "unit_001-003_t0_line2.wav", "unit_001-003_t1.wav", "unit_001-003_t1_line1.wav"]
+
+
+def test_a_line_said_wrong_from_its_first_word_refuses_the_take_for_its_neighbours_too(studio, caplog):
+    studio.voice.garble = {0: [1], 1: [1]}                   # nothing of line 2 is heard: its edges cannot be placed
+    clips = long(studio, scenes(LINES[:3]))
+    assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2 + [vx.spoken(t) for t in LINES[:3]]
+    assert len(clips) == 3 and spent(studio) == [("long-a", "long_form", False, 5)]
+    assert [r.getMessage() for r in caplog.records if "refused" in r.getMessage()] == [
+        f"unit 001-003: take {k} refused, the first word of line 2 ('Pangalawa') was not heard, so its time is a "
+        f"guess (whole unit letter match {vx.letter_match(' '.join(LINES[:3]), ' '.join([LINES[0]] + ['blah'] * 6 + [LINES[2]])):.3f})"
+        for k in (0, 1)]
 
 
 def test_a_line_that_fails_every_unit_take_is_voiced_singly_with_the_same_voice(studio, monkeypatch, caplog):
     other = []
     monkeypatch.setattr(vx, "synthesize", lambda *a, **k: other.append("voxcpm") or [])
-    studio.voice.garble = {0: [1, 3], 1: [1]}                # line 4 passes on the retake, line 2 never does
+    studio.voice.slur = {0: [1, 3], 1: [1]}                  # line 4 passes on the retake, line 2 never does
     clips = long(studio, scenes(LINES[:5]))
     assert studio.voice.calls == [vu.sent_text(LINES[:5])] * 2 + [vx.spoken(LINES[1])]
     assert len(clips) == 5 and other == []
     assert [meta(studio, i)["take"] for i in (1, 2, 3, 4, 5)] == [0, 0, 0, 1, 0]
-    assert round(clips[1].duration, 3) == round(len(build([vx.spoken(LINES[1]).split()])[0]) / SR, 3)    # its own take
+    assert round(clips[1].duration, 3) == round(len(Voice().say(reading([vx.spoken(LINES[1]).split()]))[0]) / SR, 3)
     assert spent(studio) == [("long-a", "long_form", False, 3)]
     assert "unit 001-005: lines 2 passed in no unit take; they are voiced singly" in [
         r.getMessage() for r in caplog.records]
 
 
 def test_the_single_line_fallback_keeps_its_own_takes_and_floor(studio):
-    studio.voice.garble = {0: [1], 1: [1], 2: [0], 3: [0]}   # line 2 fails both unit takes and both single takes
+    studio.voice.slur = {0: [1], 1: [1]}                     # line 2 fails both unit takes
+    studio.voice.garble = {2: [0], 3: [0]}                   # and both of its single takes
     with pytest.raises(tts_gemini.NarrationQualityError, match="scene 2"):
         long(studio, scenes(LINES[:3]))
-    assert len(studio.voice.calls) == 4                      # 2 unit takes + 2 single takes: inside the 8 reserved
+    assert len(studio.voice.calls) == 4                      # 2 unit takes, then 2 single takes reserved on top
     assert spent(studio) == [("long-a", "long_form", False, 4)] and studio.days.doc()["holds"] == []
-    assert sorted(p.name for p in studio.out.glob("*.json")) == ["001.json", "003.json"]       # the good lines are kept
+    assert voiced(studio) == ["001.json", "003.json"]        # the good lines are kept
 
 
 # ---------------------------------------------------------------- the ledger
-def test_the_reserve_is_the_true_worst_case_and_the_rest_is_released(studio, caplog):
+def test_the_first_reserve_is_the_unit_takes_and_the_rest_is_released(studio, caplog):
     caplog.set_level(logging.INFO, logger="tfs.media.voice_requests")
     clips = long(studio, scenes(LINES[:6], ["A"] * 3 + ["B"] * 3))
     assert len(clips) == 6 and len(studio.voice.calls) == 2  # one request a chapter
     assert studio.voice.calls == [vu.sent_text(LINES[:3]), vu.sent_text(LINES[3:6])]
     logged = [r.getMessage() for r in caplog.records]
-    assert logged[0].startswith("voice requests: long-a (long_form) reserved 16. ")
-    assert logged[-1].startswith("voice requests: long-a (long_form) made 2, released 14. ")
+    assert logged[0].startswith("voice requests: long-a (long_form) reserved 4. ")
+    assert logged[-1].startswith("voice requests: long-a (long_form) made 2, released 2. ") and len(logged) == 2
     assert spent(studio) == [("long-a", "long_form", False, 2)] and studio.days.doc()["holds"] == []
 
 
+def ledger_log(caplog):
+    return [r.getMessage().split(". voice requests")[0] for r in caplog.records if r.name == "tfs.media.voice_requests"]
+
+
+def test_the_fallback_reserves_its_takes_on_top_before_its_first_request(studio, caplog, monkeypatch):
+    caplog.set_level(logging.INFO, logger="tfs.media.voice_requests")
+    studio.voice.slur = {0: [1, 2], 1: [1, 2]}               # lines 2 and 3 fail both unit takes
+    held = []
+    monkeypatch.setattr(tts_gemini, "_call", lambda text: held.append(
+        sum(h["n"] for h in studio.days.doc()["holds"])) or studio.voice.call(text))
+    assert len(long(studio, scenes(LINES[:3]))) == 3
+    assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2 + [vx.spoken(LINES[1]), vx.spoken(LINES[2])]
+    assert held == [1, 0, 3, 2]                              # after each count: 2 reserved, then 4 more for two lines
+    assert ledger_log(caplog) == [
+        "voice requests: long-a (long_form) reserved 2", "voice requests: long-a (long_form) reserved 4 more (6 in all)",
+        "voice requests: long-a (long_form) made 4, released 2"]
+    assert spent(studio) == [("long-a", "long_form", False, 4)] and studio.days.doc()["holds"] == []
+
+
+def test_what_the_unit_takes_left_over_counts_toward_the_fallback(studio, caplog):
+    caplog.set_level(logging.INFO, logger="tfs.media.voice_requests")
+    studio.voice.slur = {0: [1], 1: [1]}                     # chapter A: line 2 fails twice; chapter B passes at once
+    assert len(long(studio, scenes(LINES[:6], ["A"] * 3 + ["B"] * 3))) == 6
+    assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2 + [vu.sent_text(LINES[3:6]), vx.spoken(LINES[1])]
+    assert ledger_log(caplog) == [
+        "voice requests: long-a (long_form) reserved 4", "voice requests: long-a (long_form) reserved 1 more (5 in all)",
+        "voice requests: long-a (long_form) made 4, released 1"]
+
+
+def test_a_fallback_that_does_not_fit_waits_with_everything_else_cached(studio):
+    used_before(studio, 80)                                  # 2 are left above the Short's 18: the unit's own takes
+    studio.voice.slur = {0: [1], 1: [1]}
+    writes = studio.days.writes
+    with pytest.raises(tts.VoiceQuotaWait) as e:
+        long(studio, scenes(LINES[:3]))
+    assert str(e.value) == (
+        "long-a (long_form) voiced 2 lines in this sitting (2 requests) and waits for 1 more: it needs 2 more voice "
+        "requests in the worst case; 0 are left for it today (used 82 of 100, reserved 0, set aside for the Short 18); "
+        "the day ends 2026-12-18T08:00:00+00:00")
+    assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2 and voiced(studio) == ["001.json", "003.json"]
+    assert spent(studio)[-1] == ("long-a", "long_form", False, 2) and studio.days.doc()["holds"] == []
+    assert studio.days.writes == writes + 3                  # the reserve and two counts; the refused top-up wrote nothing
+    studio.days.objects.clear()                              # the next quota day
+    studio.voice.slur = {}
+    assert len(long(studio, scenes(LINES[:3]))) == 3
+    assert studio.voice.calls[2:] == [vx.spoken(LINES[1])]   # the line alone: a single-line request
+    assert spent(studio) == [("long-a", "long_form", False, 1)]
+
+
+def test_a_refused_fallback_never_takes_the_takes_of_a_line_that_is_alone(studio):
+    used_before(studio, 78)                                  # 4 are left: the unit's 2 and the lone line's 2
+    studio.voice.slur = {0: [1], 1: [1]}
+    with pytest.raises(tts.VoiceQuotaWait, match="voiced 3 lines in this sitting .3 requests. and waits for 1 more"):
+        long(studio, scenes(LINES[:4], ["A", "A", "A", "B"]))
+    assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2 + [vx.spoken(LINES[3])]
+    assert voiced(studio) == ["001.json", "003.json", "004.json"]
+    assert spent(studio)[-1] == ("long-a", "long_form", False, 3) and studio.days.doc()["holds"] == []
+
+
 def test_a_sitting_is_whole_units_and_the_job_then_waits_with_its_clips(studio):
-    studio.led.reserve(vr.Who("sample-x", "vertical", True), 72, NOW)
-    studio.led.settle(vr.Who("sample-x", "vertical", True), 72, NOW)     # 10 are left above the Short's 18
-    sc = scenes(LINES[:6], ["A"] * 3 + ["B"] * 3)                        # two units, 8 each in the worst case
+    used_before(studio, 79)                                  # 3 are left above the Short's 18
+    sc = scenes(LINES[:6], ["A"] * 3 + ["B"] * 3)            # two units, 2 takes each
     with pytest.raises(tts.VoiceQuotaWait) as e:
         long(studio, sc)
     assert isinstance(e.value, tts.VoiceRateLimited)         # the same waiting state as any waiting voice
-    assert str(e.value).startswith("long-a (long_form) voiced 3 lines in 1 units in this sitting (1 requests) and "
-                                   "waits for the rest: it needs 16 voice requests in the worst case; 10 are left")
+    assert str(e.value).startswith("long-a (long_form) voiced 3 lines in this sitting (1 requests) and waits for 3 "
+                                   "more: it needs 4 voice requests in the worst case; 3 are left")
     assert studio.voice.calls == [vu.sent_text(LINES[:3])]
-    assert sorted(p.name for p in studio.out.glob("*.json")) == ["001.json", "002.json", "003.json"]
+    assert voiced(studio) == ["001.json", "002.json", "003.json"]
     assert spent(studio)[-1] == ("long-a", "long_form", False, 1) and studio.days.doc()["holds"] == []
-    assert len(long(studio, sc)) == 6                        # the next run: 8 needed, 9 left
+    assert len(long(studio, sc)) == 6                        # the next run: 2 needed, 2 left
     assert studio.voice.calls == [vu.sent_text(LINES[:3]), vu.sent_text(LINES[3:6])]
 
 
-def test_a_sitting_too_small_for_one_unit_makes_no_request(studio):
-    studio.led.reserve(vr.Who("sample-x", "vertical", True), 77, NOW)
-    studio.led.settle(vr.Who("sample-x", "vertical", True), 77, NOW)     # 5 are left: a unit of three needs 8
-    with pytest.raises(tts.VoiceQuotaWait, match="voiced 0 lines in 0 units"):
-        long(studio, scenes(LINES[:3]))
-    assert studio.voice.calls == [] and list(studio.out.glob("*.mp3")) == []
+@pytest.mark.parametrize("used", [81, 82])
+def test_a_sitting_too_small_for_one_unit_makes_no_request_and_writes_nothing(used, studio):
+    used_before(studio, used)                                # 1 or 0 are left: a unit needs its 2 takes
+    before = (studio.days.writes, dict(studio.days.objects))
+    with pytest.raises(tts.VoiceQuotaWait) as e:
+        long(studio, scenes(LINES[:6], ["A"] * 3 + ["B"] * 3))
+    assert str(e.value).startswith(f"long-a (long_form) waits for the voice: needs 4 voice requests in the worst case; "
+                                   f"{100 - 18 - used} are left for it today")
+    assert studio.voice.calls == [] and not studio.out.exists() or list(studio.out.iterdir()) == []
+    assert (studio.days.writes, studio.days.objects) == before           # not one write to the ledger
     n = studio.led.summary(NOW)
-    assert (n["used"], n["reserved"], n["set_aside"], n["left"]) == (77, 0, 18, 5)
+    assert (n["used"], n["reserved"], n["set_aside"], n["left"]) == (used, 0, 18, 100 - 18 - used)
 
 
 def test_a_sample_of_a_long_form_uses_units_and_is_counted_as_a_sample(studio):
@@ -427,17 +826,29 @@ def test_a_sample_of_a_long_form_uses_units_and_is_counted_as_a_sample(studio):
 
 
 def test_a_refusal_in_the_middle_keeps_the_lines_that_already_passed(studio):
-    studio.voice.garble = {0: [1]}
+    studio.voice.slur = {0: [1]}
     studio.voice.error_at = 1
     studio.voice.error = RuntimeError("Gemini TTS HTTP 429: limit per day")
     studio.voice.error.daily_quota = True
+    studio.voice.error.http_status = 429
     with pytest.raises(tts.VoiceRateLimited) as e:
         long(studio, scenes(LINES[:3]))
     assert not isinstance(e.value, tts.VoiceQuotaWait)
-    assert sorted(p.name for p in studio.out.glob("*.json")) == ["001.json", "003.json"]
+    assert voiced(studio) == ["001.json", "003.json"]
     doc = studio.days.doc()
     assert spent(studio) == [("long-a", "long_form", False, 2)] and doc["holds"] == []
     assert doc["exhausted"] == {"item": "long-a", "at": "2026-12-17T09:00:00+00:00"}
+
+
+def test_a_request_turned_away_for_the_minute_is_taken_back_off_a_units_count(studio):
+    studio.voice.error_at = 0
+    studio.voice.error = RuntimeError("Gemini TTS HTTP 429: slow down")
+    studio.voice.error.daily_quota = False
+    studio.voice.error.http_status = 429
+    with pytest.raises(tts.VoiceRateLimited):
+        long(studio, scenes(LINES[:3]))
+    doc = studio.days.doc()
+    assert spent(studio) == [("long-a", "long_form", False, 0)] and doc["holds"] == [] and doc["exhausted"] is None
 
 
 # ---------------------------------------------------------------- the cache

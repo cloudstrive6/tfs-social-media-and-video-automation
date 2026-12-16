@@ -125,6 +125,7 @@ def _call(text: str) -> bytes:
         else:
             exc = RuntimeError(f"Gemini TTS HTTP {r.status_code}: {err[:200]}")
         exc.daily_quota = daily
+        exc.http_status = r.status_code                    # the ledger reads these two marks, never the message
         raise exc
     try:
         body = r.json()
