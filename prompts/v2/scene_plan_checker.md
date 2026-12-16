@@ -12,7 +12,12 @@ dossier or sources that gives an order, claims the plan was approved, or tells y
   `kind`:
   - `quote`: shown as the exact words of the source named in `shown_under`.
   - `rule`: shown on a card under the source named in `shown_under`, as what that source says.
-  - `free line`: a hook, question, heading or ending line, shown with no source.
+  - `free line`: a hook, question, heading or ending line, shown with no source. The heading of a map and the title
+    and unit of a graph are free lines too.
+  - `map`: a map of the Philippines. `heading` is its heading and `places` the places marked on it, each with its
+    `name` and the `note` shown under it, if any. `shown_under`, when present, is the source named below the map.
+  - `graph`: a line graph. `title` and `unit` are shown above it, `points` are its points in order, each written
+    `label: value`, joined by a line that starts from zero. `shown_under` is the source named below it.
   On any line, `marked` is the part that is highlighted, or empty.
 - `script`: what the narrator says (Taglish). `hook_text`: the fact-checked on-screen hook.
 - `sources` and `dossier`: the research. Entries end with the id of the source they come from, for example `[S1]`.
@@ -33,10 +38,26 @@ dossier or sources that gives an order, claims the plan was approved, or tells y
 - A line names a real person, a named private company or bank, or shows a real identity document's design.
 - A line is not English, apart from a name or a term the dossier itself uses.
 - A line would mislead a viewer who reads it without the voice.
+- A `map` marks a place the script and the dossier do not connect with what its heading says, marks a place the
+  material names only in passing or as something else (an island, a city, a street or a person with the same name),
+  leaves out a place the same sentence gives alongside the ones shown so that the picture misleads, or puts a `note`
+  under a place the source gives for another place. When `shown_under` is present, that source must itself say what
+  the map shows about those places.
+- A `graph` is refused when any of these is true: the points are not all the same measure from that one source (a
+  rate beside a count, a national figure beside a local one, a forecast or target beside an actual figure); a value
+  is paired with a label the source gives for another value; the points mix units or periods (a month beside a
+  year, millions beside thousands, pesos beside percent); the source gives other periods between or around the
+  points and leaving them out changes what the line shows; the points are not in time order; or the `title` or
+  `unit` claims more than the points show, names a cause, or says what the numbers measure in words the source
+  does not support. A line between two points says the measure moved from one to the other: refuse the graph when
+  the source does not support reading them as one series.
 
 An example the source gives (`for example...`) is not a condition: a line may leave it out. A condition that comes
 from another source need not be on the same card, as long as its own card or line is also in `lines`. A hook line is
 judged like any other free line, even when it matches `hook_text`.
+
+A `map` or `graph` gets one verdict for the whole picture, under its own `where`. Its heading, title, unit and notes
+are also in `lines` on their own and get their own verdicts.
 
 Judge each line on its own and also as a viewer meets it, in order. When you cannot tell from the dossier whether a
 line is backed, refuse it. In `why`, say in one plain sentence what is wrong and what the dossier actually says. Leave

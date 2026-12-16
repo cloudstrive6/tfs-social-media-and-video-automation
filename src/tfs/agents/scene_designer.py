@@ -8,6 +8,10 @@ Everything else is done here in code:
 - a rule shown under a source is a run of words copied from that source's own dossier entries;
 - the few free lines (hook, question, ending) may only use words from the material, and a number or a word like
   "not", "must" or "only" must sit next to the same word as it does there;
+- a map shows only places that `media.scenes.geo` can draw and that the script or the dossier names; the shapes and
+  pins come from that file, never from the model;
+- a graph shows only numbers one source's dossier entries write, each with the label written beside it there, all
+  with the same signs and on the same scale;
 - a second model call (the plan checker, which did not write the plan) reads every line that will be on screen;
 - the finished plan must pass `media.scenes.spec.check` before a page is built.
 A refused plan goes back to the designer once with the reasons. After ATTEMPTS tries the design fails loudly.
@@ -23,7 +27,7 @@ from typing import Literal
 
 from pydantic import BaseModel, model_validator
 
-from ..media.scenes import spec
+from ..media.scenes import geo, spec
 from ..models import Script, Shot, ShotList
 
 log = logging.getLogger(__name__)
@@ -32,7 +36,7 @@ ATTEMPTS = 5                 # designer calls for one video, at most (and as man
 TAIL = 1.8                   # seconds of film added after the last word, for the ending
 END = 1.9                    # length of the ending scene
 EARLY = 0.12                 # a scene changes this long before its first word
-Kind = Literal["hook", "doc_list", "quote", "cards", "question", "sources"]
+Kind = Literal["hook", "doc_list", "quote", "cards", "question", "map", "graph", "sources"]
 
 
 class DesignError(RuntimeError):
@@ -60,6 +64,18 @@ class Item(BaseModel):
     rule: str
 
 
+class Place(BaseModel):
+    name: str                     # a province, a region or a city that media.scenes.geo knows
+    note: str = ""                # a run of words copied from the map's source, shown under the name
+    cue: str = ""                 # the narrator's words at which it lands
+
+
+class Point(BaseModel):
+    label: str                    # what the point is for, as its source writes it: a year, a date
+    value: str                    # the number exactly as its source writes it
+    cue: str = ""
+
+
 class Part(BaseModel):
     kind: Kind
     script_scenes: list[int]      # the script scene ids spoken while this is on screen
@@ -68,7 +84,7 @@ class Part(BaseModel):
     small: str = ""
     prop_title: str = ""
     sources: list[str] = []       # doc_list
-    source: str = ""              # quote
+    source: str = ""              # quote, map and graph
     quote: str = ""
     mark: str = ""                # quote and sources
     cards: list[Card] = []        # cards
@@ -76,6 +92,11 @@ class Part(BaseModel):
     lines: list[str] = []
     head: str = ""                # sources
     items: list[Item] = []
+    heading: str = ""             # map
+    places: list[Place] = []
+    title: str = ""               # graph
+    unit: str = ""
+    points: list[Point] = []
 
 
 class Design(BaseModel):
@@ -241,7 +262,8 @@ def _copied(text: str, sources: list[str], guard: bool = True) -> str:
     run two words or more, unless the text is a single run). Otherwise the run that was not found. With `guard`, a
     run is refused when a denying word comes before it in its sentence, or a condition (`unless`...) straight after
     it: leaving those out turns the meaning round."""
-    runs = [r for r in re.split(r"[,:;]|\.\.\.", text) if seq(r)]      # brackets are spacing: `3(6)` is `3 6`
+    # brackets are spacing: `3(6)` is `3 6`. A comma inside a number (`12,400`) does not end a run
+    runs = [r for r in re.split(r"(?<!\d),|,(?!\d)|[:;]|\.\.\.", text) if seq(r)]
     if not runs:
         return text or "(empty)"
     books = [s for src in sources for s in sentences(src)]
@@ -298,25 +320,114 @@ def _mark_problem(text: str, mark: str) -> str:
 
 
 def free_lines(design: Design) -> list[tuple[str, str]]:
-    """The lines that are not copied from a source: hook, question, recap heading and ending. A field of several
-    lines is judged as one text, because it is read as one."""
+    """The lines that are not copied from a source: hook, question, recap heading, ending, and the heading of a map
+    and the title and unit of a graph. A field of several lines is judged as one text, because it is read as one."""
     out: list[tuple[str, str]] = []
     for n, p in enumerate(design.parts):
         where = f"part {n + 1} ({p.kind})"
         out += [(f"{where} big", p.big), (f"{where} small", p.small), (f"{where} prop title", p.prop_title),
-                (f"{where} question", " ".join([p.lead, *p.lines]).strip()), (f"{where} head", p.head)]
+                (f"{where} question", " ".join([p.lead, *p.lines]).strip()), (f"{where} head", p.head),
+                (f"{where} heading", p.heading), (f"{where} title", p.title), (f"{where} unit", p.unit)]
     out += [("ending", " ".join(design.end_bubble).strip()), ("ending bar", design.end_bar)]
     return [(where, text) for where, text in out if text]
 
 
 def copied_lines(design: Design) -> list[tuple[str, str, str, str]]:
-    """(where, source id, text, highlight) for every rule shown under a source."""
+    """(where, source id, text, highlight) for every rule shown under a source. A note under a place on a map is
+    such a rule: it is shown under the map's source."""
     out = []
     for n, p in enumerate(design.parts):
         where = f"part {n + 1} ({p.kind})"
         out += [(f"{where} card {c + 1} rule {i + 1}", card.source, t, card.mark if i == 0 else "")
                 for c, card in enumerate(p.cards) for i, t in enumerate(card.rules)]
         out += [(f"{where} item {i + 1}", it.source, it.rule, "") for i, it in enumerate(p.items)]
+        out += [(f"{where} place {i + 1} note", p.source, pl.note, "") for i, pl in enumerate(p.places) if pl.note]
+    return out
+
+
+def _stands(book: list[str], i: int, want: list[str], fill: bool) -> bool:
+    """True when the name at i is that place and not a piece of another: `Cebu` inside `Cebu City`, `Samar` inside
+    `Northern Samar`, or a province's name inside `City of ...`."""
+    end, known = i + len(want), geo.places()
+    for a in range(max(0, i - 3), i + 1):
+        for b in range(end, min(len(book), end + 3) + 1):
+            if (a, b) != (i, end) and tuple(book[a:b]) in known:
+                return False
+    if book[end:end + 1] == ["city"] or (fill and book[max(0, i - 2):i] == ["city", "of"]):
+        return False
+    return True
+
+
+def _map_problems(where: str, p: Part, told: list[list[str]]) -> list[str]:
+    """Why a map's places may not be shown: the map cannot draw one, or the script and the dossier never name it."""
+    out = []
+    for n, pl in enumerate(p.places):
+        name, found = f"{where} place {n + 1} ({pl.name!r})", geo.place(pl.name)
+        if found is None:
+            out.append(f"{name}: the map cannot draw that place. Name a province, a region (for example `Central "
+                       f"Luzon`, `Metro Manila`) or one of these cities: {', '.join(geo.CITIES)}. If the place is "
+                       "none of these, use another template")
+            continue
+        want = seq(pl.name)
+        if not any(_stands(book, i, want, "fill" in found) for book in told for i in at(book, want)):
+            out.append(f"{name}: neither the script nor the dossier names that place on its own (`Cebu City` does "
+                       "not name `Cebu`, and `Northern Samar` does not name `Samar`). A map shows only places the "
+                       "material names")
+    return out
+
+
+SCALES = r"thousand|million|billion|trillion|k|m|bn"
+
+
+def _written(value: str, entry: str) -> list[str]:
+    """Each place the entry writes this number exactly, as the scale word that follows it there (`million`, or ""
+    for none). A longer number that holds it, or the same digits with a sign the value leaves out, is not it."""
+    text, v, out = flat(entry), flat(value), []
+    i = text.find(v) if v else -1
+    while i >= 0:
+        before, after = text[:i], text[i + len(v):]
+        if not re.search(r"[\d\u20b1$\u2212-]$|\d[.,]$", before) and not re.match(r"\d|%|[.,]\d", after):
+            out.append((re.match(rf"\s*({SCALES})\b", after) or [None, ""])[1])
+        i = text.find(v, i + 1)
+    return out
+
+
+def _graph_problems(where: str, p: Part, tagged: list[str], sid: str) -> list[str]:
+    """Why a graph may not be shown. Every point must be a number its one source writes, beside the label it is
+    shown with, and all points must be written the same way: one sign, one scale."""
+    if not tagged:
+        return [f"{where}: the dossier has no entry tagged [{sid}], so no graph can be drawn from it"]
+    out, signs, scales, seen = [], set(), [], set()
+    if not 2 <= len(p.points) <= 6:
+        out.append(f"{where}: a graph needs 2 to 6 points from one source, and this has {len(p.points)}. One number "
+                   "is not a trend: use a cards part")
+    for n, pt in enumerate(p.points):
+        name = f"{where} point {n + 1} ({pt.label!r}: {pt.value!r})"
+        if flat(pt.label) in seen:
+            out.append(f"{name}: the label {pt.label!r} is on this graph twice")
+        seen.add(flat(pt.label))
+        got = spec.amount(pt.value)
+        if got is None:
+            out.append(f"{name}: the value must be one plain number as the source writes it (digits, with its "
+                       "commas, decimal point, peso sign or percent sign), with no words")
+            continue
+        homes = [e for e in tagged if _written(pt.value, e)]
+        if not homes:
+            out.append(f"{name}: no dossier entry tagged [{sid}] writes {pt.value!r} exactly like that. Copy the "
+                       "number with its own commas, decimals and signs: never round it or convert it")
+            continue
+        beside = [e for e in homes if not _copied(pt.label, [e], guard=False)]
+        if not beside or not COPIED_TEXT.fullmatch(pt.label):
+            out.append(f"{name}: the label {pt.label!r} is not a run of words from the dossier entry tagged "
+                       f"[{sid}] that gives this value")
+            continue
+        signs.add(got[0])
+        scales.append({scale for e in beside for scale in _written(pt.value, e)})
+    if len(signs) > 1:
+        out.append(f"{where}: the points mix units. Every value must carry the same peso or percent sign, or none")
+    elif scales and not set.intersection(*scales):
+        out.append(f"{where}: the points mix units. The source writes a word like `million` after some of these "
+                   "numbers and not after others")
     return out
 
 
@@ -334,6 +445,7 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
     singles = {key(t) for m in material for t in seq(m)}
     joined = set().union(*(pairs(m) for m in material))
     told = [s for m in [*dossier.splitlines(), *(sc.text for sc in script.scenes), hook_text] for s in sentences(m)]
+    named = [s for m in [dossier, *(sc.text for sc in script.scenes)] for s in sentences(m)]   # where a place is named
 
     labels: dict[str, str] = {}
     for lab in design.labels:
@@ -368,6 +480,12 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
                 problems.append(f"{where}: {why}")
         if p.kind == "sources" and (why := _mark_problem(p.head, p.mark)):
             problems.append(f"{where} head: {why}")
+        if p.kind == "map":
+            problems += _map_problems(where, p, named)
+            if p.source and not any(pl.note for pl in p.places):     # a note brings its own check of the source
+                need(where, p.source)
+        if p.kind == "graph" and need(where, p.source):
+            problems += _graph_problems(where, p, entries(dossier, p.source), p.source)
     for where, sid, text, mark in copied_lines(design):
         if not need(where, sid):
             continue
@@ -424,6 +542,17 @@ def shown(design: Design, labels: dict[str, str] | None = None) -> list[dict]:
     out += [{"where": f"part {n + 1} (quote)", "text": p.quote, "kind": "quote", "marked": p.mark,
              "shown_under": labels.get(p.source, p.source), "source": p.source}
             for n, p in enumerate(design.parts) if p.kind == "quote"]
+    for n, p in enumerate(design.parts):                   # a map or a graph is also judged whole, as one picture
+        under = {"shown_under": labels.get(p.source, p.source), "source": p.source} if p.source else {}
+        if p.kind == "map":
+            places = [{"name": pl.name.upper(), "note": pl.note} for pl in p.places]
+            said = [f"{pl['name']}: {pl['note']}" if pl["note"] else pl["name"] for pl in places]
+            out.append({"where": f"part {n + 1} (map)", "text": " | ".join([p.heading, *said]), "kind": "map",
+                        "marked": "", "heading": p.heading, "places": places, **under})
+        if p.kind == "graph":
+            points = [f"{pt.label}: {pt.value}" for pt in p.points]
+            out.append({"where": f"part {n + 1} (graph)", "text": " | ".join([p.title, p.unit, *points]),
+                        "kind": "graph", "marked": "", "title": p.title, "unit": p.unit, "points": points, **under})
     return out
 
 
@@ -584,6 +713,19 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
             s["items"] = [{"rule": it.rule, "label": labels.get(it.source, "")} for it in p.items]
             if handle:
                 s["follow_t"] = clamp(cue if cue is not None else t0 + 0.1, t0, t1 - 0.55)
+        elif p.kind == "map":
+            s["heading"] = p.heading
+            if labels.get(p.source):
+                s["label"] = labels[p.source]
+            times = _landings([pl.cue for pl in p.places], words, t0, t1, first=0.7)
+            s["places"] = [{"name": pl.name.upper(), **({"note": pl.note} if pl.note else {}), "in_t": t}
+                           for pl, t in zip(p.places, times)]
+        elif p.kind == "graph":
+            s |= {"title": p.title, "label": labels.get(p.source, "")}
+            if p.unit:
+                s["unit"] = p.unit
+            times = _landings([pt.cue for pt in p.points], words, t0, t1, first=0.6, gap=0.15)
+            s["points"] = [{"x": pt.label, "value": pt.value, "in_t": t} for pt, t in zip(p.points, times)]
         scenes.append(s)
     end: dict = {"kind": "end", "t0": end_t0, "t1": round(total, 3), "bubble": "\n".join(design.end_bubble)}
     if design.end_bar:
@@ -620,6 +762,22 @@ def _dated(node):
                 [fix(x) for x in v] if k == "rules" else _dated(v)) for k, v in node.items()}
 
 
+def _landings(said: list[str], words: list[dict], t0: float, t1: float, first: float,
+              gap: float | None = None) -> list[float]:
+    """A time for each place or point: when the narrator says its cue, or else spread over the scene after `first`
+    seconds. With `gap`, each comes at least that long after the one before, because a line is drawn in order."""
+    lo, hi = t0 + first, t1 - 0.45
+    step = min(0.9, max(0.0, hi - lo) / max(1, len(said)))
+    out: list[float] = []
+    for n, cue in enumerate(said):
+        at_cue = find(cue, words, t0, t1) if cue else None
+        want = at_cue if at_cue is not None else lo + n * step
+        if gap is not None and out:
+            want = max(want, out[-1] + gap)
+        out.append(clamp(want, lo, hi))
+    return out
+
+
 def _cards(p: Part, labels: dict[str, str], words: list[dict], t0: float, t1: float) -> list[dict]:
     """One or two cards with their times. The caller has already refused three or more."""
     out: list[dict] = []
@@ -649,7 +807,8 @@ def _cards(p: Part, labels: dict[str, str], words: list[dict], t0: float, t1: fl
 
 # ---------------------------------------------------------------- sound cues and review list
 def cues(plan: dict) -> list[dict]:
-    """Atlas-style shots for sfx_v2.mix only: a swish on each scene change, a slap when a card or bubble lands."""
+    """Atlas-style shots for sfx_v2.mix only: a swish on each scene change, a slap when a card, a bubble or a place
+    on a map lands."""
     out: list[dict] = []
     for n, s in enumerate(plan["scenes"]):
         t0, t1 = s["t0"], s["t1"]
@@ -657,6 +816,7 @@ def cues(plan: dict) -> list[dict]:
             out.append({"k": "split", "t0": round(max(0.0, t0 - 0.1), 3), "t1": round(t0 + 0.2, 3)})
         lands = [s["cards"][1]["in_t"]] if s["kind"] == "cards" and len(s["cards"]) == 2 else []
         lands += [s["bubble_t"]] if s["kind"] == "question" else []
+        lands += [pl["in_t"] for pl in s["places"]] if s["kind"] == "map" else []
         lands += [t0 + 0.1] if s["kind"] in ("hook", "end") else []
         out += [{"k": "bigtext", "t0": round(t, 3), "t1": round(t1, 3)} for t in lands]
     return sorted(out, key=lambda c: c["t0"])
@@ -664,14 +824,17 @@ def cues(plan: dict) -> list[dict]:
 
 def shotlist(plan: dict, script: Script, starts: list[float]) -> ShotList:
     """What the review team should expect to see while each script scene is spoken."""
-    types = {"quote": "quote", "doc_list": "document", "cards": "document", "sources": "document"}
+    types = {"quote": "quote", "doc_list": "document", "cards": "document", "sources": "document", "map": "map",
+             "graph": "stat"}
     shots = []
     for sc, st in zip(script.scenes, starts):
         s = next((x for x in reversed(plan["scenes"]) if x["t0"] <= st + 0.2), plan["scenes"][0])
-        lines = [s.get(k, "") for k in ("big", "small", "quote", "head", "lead")]
+        lines = [s.get(k, "") for k in ("big", "small", "quote", "head", "lead", "heading", "title", "unit")]
         lines += list(s.get("docs", [])) + list(s.get("lines", []))
         lines += [r for c in s.get("cards", []) for r in [c.get("label", ""), *c.get("rules", [])]]
         lines += [f"{i.get('rule', '')} ({i.get('label', '')})" for i in s.get("items", [])]
+        lines += [" ".join(x for x in (pl.get("name"), pl.get("note")) if x) for pl in s.get("places", [])]
+        lines += [f"{pt.get('x', '')}: {pt.get('value', '')}" for pt in s.get("points", [])]
         shots.append(Shot(scene_id=sc.id, kind="card", style="story", image_prompt="",
                           card_type=types.get(s["kind"], "none"), card_title=f"{s['kind']} template"[:330],
                           card_lines=[x for x in lines if x][:8], reuse_of_scene=0, motion="static"))

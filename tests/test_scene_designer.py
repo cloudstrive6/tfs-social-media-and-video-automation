@@ -138,6 +138,7 @@ RUN, NEXT, WORDS = "is not a run of words", "does not sit next to the same word"
     ("parts.3.cards.1.rules", ["MEMORANDUM NO. 2025-012: ASK FOR MORE"], RUN),
     ("parts.3.cards.1.rules", ["921 HIGH-RISK CUSTOMERS"], RUN),
     ("parts.3.cards.1.rules", ["ASK, FOR, MORE"], "a single word between commas"),
+    ("parts.3.cards.1.rules", ["31,2023 LETS AN INSTITUTION"], RUN),                         # no such number there
     ("parts.5.items.0.rule", "NATIONAL ID IS NOT VALID PROOF", RUN),
     ("parts.5.items.1.rule", "ASK FOR MORE INFORMATION AND ID DOCUMENTS", RUN),
     ("parts.5.items.0.source", "S4", "not a source id"),
@@ -362,6 +363,191 @@ def test_the_brief_and_the_settings_exist():
     from tfs import config
     assert "scene_plan_checker" in config.NO_STANDING_NOTES        # a fact gate never takes style or growth advice
     assert "scenes" in (ROOT / ".github" / "workflows" / "sample.yml").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- the map and the graph
+DATA = DOSSIER + """
+- The pilot runs in Cebu and in Davao City, and 12,400 enrolled in Cebu in the first month. [S2]
+- Authenticated transactions were 1,200 in 2023, 4,800 in 2024 and 9,600 in 2025. [S3]
+- Refused IDs were 6.5% in 2023 and 2.1% in 2025, or 1.2 million in 2023 and 950,000 in 2025 by count. [S3]
+"""
+NOTE = "12,400 ENROLLED IN CEBU IN THE FIRST MONTH"
+
+
+def charted() -> sd.Design:
+    """The backed design with a graph in place of its quote and a map in place of its cards."""
+    d = good().model_dump()
+    d["parts"][2] = {"kind": "graph", "script_scenes": [3], "source": "S3", "title": "AUTHENTICATED TRANSACTIONS",
+                     "unit": "TRANSACTIONS", "points": [{"label": "2023", "value": "1,200", "cue": "April 2025"},
+                                                        {"label": "2024", "value": "4,800", "cue": "valid at"},
+                                                        {"label": "2025", "value": "9,600", "cue": "Hindi na"}]}
+    d["parts"][3] = {"kind": "map", "script_scenes": [4], "source": "S2", "heading": "WHERE THE PILOT RUNS",
+                     "places": [{"name": "Cebu", "note": NOTE, "cue": "munang"},
+                                {"name": "Davao City", "cue": "pwedeng humingi"}]}
+    return sd.Design.model_validate(d)
+
+
+def charted_with(path: str, value) -> sd.Design:
+    d = charted().model_dump()
+    node = d
+    keys = path.split(".")
+    for k in keys[:-1]:
+        node = node[int(k)] if k.isdigit() else node[k]
+    node[int(keys[-1]) if keys[-1].isdigit() else keys[-1]] = value
+    return sd.Design.model_validate(d)
+
+
+def pts(*pairs) -> list[dict]:
+    return [{"label": label, "value": value} for label, value in pairs]
+
+
+def test_a_backed_map_and_graph_pass_every_check():
+    assert sd.fact_problems(charted(), script(), DATA, "2 IDs?") == []
+    words, starts, total = timing()
+    plan, problems = sd.make_plan(charted(), script(), words, starts, total, "sample-vertical-1", "@handle")
+    assert problems == [] and spec.check(plan) == []
+    assert [s["kind"] for s in plan["scenes"]] == ["hook", "doc_list", "graph", "map", "question", "sources", "end"]
+    graph, chart = plan["scenes"][2], plan["scenes"][3]
+    assert graph["label"] == "Manual of Regulations Section 921" and graph["unit"] == "TRANSACTIONS"
+    assert [(p["x"], p["value"]) for p in graph["points"]] == [("2023", "1,200"), ("2024", "4,800"), ("2025", "9,600")]
+    assert chart["label"] == "Memorandum No. 2024-026, 9 August 2024"
+    assert chart["places"][0] == {"name": "CEBU", "note": NOTE, "in_t": chart["places"][0]["in_t"]}
+    assert chart["places"][1]["name"] == "DAVAO CITY" and "note" not in chart["places"][1]
+    said: dict = {}
+    for w in words:
+        said.setdefault(w["w"], w["t0"])
+    assert [p["in_t"] for p in graph["points"]] == [said["April"], said["valid"], said["Hindi"]]
+    assert [p["in_t"] for p in chart["places"]] == [said["munang"], said["pwedeng"]]
+
+
+def test_points_and_places_with_no_cue_still_land_inside_the_scene_in_order():
+    d = charted().model_dump()
+    for held in (*d["parts"][2]["points"], *d["parts"][3]["places"]):
+        held["cue"] = "walang ganitong salita"
+    words, starts, total = timing()
+    plan, problems = sd.make_plan(sd.Design.model_validate(d), script(), words, starts, total, "x", "@handle")
+    assert problems == []
+    for s, held in ((plan["scenes"][2], "points"), (plan["scenes"][3], "places")):
+        times = [h["in_t"] for h in s[held]]
+        assert times == sorted(times) and len(set(times)) == len(times)
+        assert all(s["t0"] < t <= s["t1"] - spec.LEAD for t in times)
+
+
+EXACT, UNITS = "exactly like that", "the points mix units"
+
+
+@pytest.mark.parametrize("path,value,expect", [
+    # a place is one the map can draw, named on its own by the script or the dossier
+    ("parts.3.places.0.name", "Atlantis", "the map cannot draw that place"),
+    ("parts.3.places.1.name", "Davao", "the map cannot draw that place"),
+    ("parts.3.places.1.name", "Bohol", "names that place on its own"),
+    ("parts.3.places.0.name", "Cebu City", "names that place on its own"),
+    ("parts.3.places.1.name", "Davao Region", "names that place on its own"),
+    # a note under a place is a rule copied from the map's own source
+    ("parts.3.places.0.note", "15,000 ENROLLED IN CEBU", RUN),
+    ("parts.3.places.0.note", "1,200 IN 2023", RUN),                                   # that is S3, not S2
+    ("parts.3.source", "", "not a source id"),
+    ("parts.3.source", "S9", "not a source id"),
+    ("parts.3.heading", "WHERE 5 PILOTS RUN", NEXT),
+    ("parts.3.heading", "WHERE IT IS BANNED", NEXT),
+    # every graph value is a number its one source writes, beside its label, all written the same way
+    ("parts.2.points.1.value", "4,900", EXACT),
+    ("parts.2.points.1.value", "4800", EXACT),                                         # the comma is part of it
+    ("parts.2.points.1.value", "800", EXACT),                                          # a piece of 4,800
+    ("parts.2.points.1.value", "4.8", EXACT),                                          # worked out, not copied
+    ("parts.2.points.1.value", "12,400", EXACT),                                       # that is S2, not S3
+    ("parts.2.points.1.value", "4,800 TXNS", "one plain number"),
+    ("parts.2.points.1.label", "2019", "is not a run of words from the dossier entry"),
+    ("parts.2.points.1.label", "2023", "is on this graph twice"),
+    ("parts.2.points", pts(("2023", "1,200")), "a graph needs 2 to 6 points"),
+    ("parts.2.points", [], "a graph needs 2 to 6 points"),
+    ("parts.2.points", pts(("2023", "6.5"), ("2025", "2.1")), EXACT),                  # the percent sign dropped
+    ("parts.2.points", pts(("2023", "6.5%"), ("2025", "950,000")), UNITS),             # a rate beside a count
+    ("parts.2.points", pts(("2023", "1.2"), ("2025", "950,000")), UNITS),              # millions beside units
+    ("parts.2.source", "S2", EXACT),                                                   # another source's series
+    ("parts.2.source", "S9", "not a source id"),
+    ("parts.2.title", "TRANSACTIONS DOUBLED", WORDS),
+    ("parts.2.unit", "PESOS", WORDS),
+])
+def test_an_unbacked_place_or_point_is_refused(path, value, expect):
+    found = sd.fact_problems(charted_with(path, value), script(), DATA, "2 IDs?")
+    assert any(expect in f for f in found), found
+
+
+@pytest.mark.parametrize("points", [
+    pts(("2023", "6.5%"), ("2025", "2.1%")),                   # one sign, and no unit line is needed
+    pts(("2023", "1,200"), ("2025", "9,600")),                 # some of the series, in order
+])
+def test_a_series_written_one_way_passes(points):
+    d = charted_with("parts.2.points", points)
+    d.parts[2].unit = "" if "%" in points[0]["value"] else d.parts[2].unit
+    d.parts[2].title = "REFUSED IDs" if "%" in points[0]["value"] else d.parts[2].title
+    assert sd.fact_problems(d, script(), DATA, "2 IDs?") == []
+    assert plan_of(d)[1] == []
+
+
+def test_a_city_does_not_name_its_province_and_a_longer_name_is_not_a_shorter_one():
+    only_city = DATA.replace("in Cebu and", "in Cebu City and").replace("enrolled in Cebu in", "enrolled in Cebu City in")
+    found = sd.fact_problems(charted_with("parts.3.places.0.note", ""), script(), only_city, "2 IDs?")
+    assert len(found) == 1 and "'Cebu'" in found[0] and "names that place on its own" in found[0]
+    samar = DATA + "- A second pilot is planned for Northern Samar and the City of Iloilo. [S2]\n"
+    for name, ok in (("Northern Samar", True), ("Samar", False), ("Iloilo", False)):
+        d = charted_with("parts.3.places", [{"name": name}])
+        assert (sd.fact_problems(d, script(), samar, "2 IDs?") == []) is ok, name
+
+
+def test_text_too_long_for_a_map_or_a_graph_is_a_plan_problem():
+    long_note = "12,400 ENROLLED IN CEBU IN THE FIRST MONTH, THE PILOT RUNS IN CEBU"
+    for path, value, expect in (("parts.3.heading", "WHERE THE NATIONAL ID PILOT RUNS", "at most 28 fit"),
+                                ("parts.3.places.0.note", long_note, "at most 44 fit"),
+                                ("parts.2.title", "AUTHENTICATED TRANSACTIONS IN 2023", "at most 30 fit"),
+                                ("parts.2.points.0.label", "Authenticated transactions", "at most 14 fit"),
+                                ("parts.3.places", [{"name": "Cebu"}] * 4, "must hold 1 to 3 places")):
+        _, problems = plan_of(charted_with(path, value))
+        assert any(expect in p for p in problems), (path, problems)
+
+
+def test_the_plan_checker_judges_a_map_and_a_graph_as_whole_pictures():
+    lines = {ln["where"]: ln for ln in sd.shown(charted())}
+    graph, chart = lines["part 3 (graph)"], lines["part 4 (map)"]
+    assert graph["kind"] == "graph" and graph["source"] == "S3"
+    assert graph["shown_under"] == "Manual of Regulations Section 921"
+    assert graph["points"] == ["2023: 1,200", "2024: 4,800", "2025: 9,600"]
+    assert graph["title"] == "AUTHENTICATED TRANSACTIONS" and graph["unit"] == "TRANSACTIONS"
+    assert all(part in graph["text"] for part in ("AUTHENTICATED TRANSACTIONS", "2024: 4,800"))
+    assert chart["kind"] == "map" and chart["shown_under"] == "Memorandum No. 2024-026, 9 August 2024"
+    assert chart["places"] == [{"name": "CEBU", "note": NOTE}, {"name": "DAVAO CITY", "note": ""}]
+    assert lines["part 4 (map) place 1 note"]["kind"] == "rule" and lines["part 4 (map) heading"]["kind"] == "free line"
+    assert lines["part 3 (graph) title"]["kind"] == "free line" and all("marked" in ln for ln in lines.values())
+    yes = [sd.Verdict(where=w, ok=True) for w in lines]
+    assert sd.check_problems(charted(), sd.PlanCheck(verdicts=yes)) == []
+    no_graph = [v for v in yes if v.where != "part 3 (graph)"]
+    assert any("gave no verdict" in p for p in sd.check_problems(charted(), sd.PlanCheck(verdicts=no_graph)))
+    refused = no_graph + [sd.Verdict(where="part 3 (graph)", ok=False, why="2022 is left out")]
+    assert any("2022 is left out" in p for p in sd.check_problems(charted(), sd.PlanCheck(verdicts=refused)))
+
+
+def test_a_map_and_a_graph_reach_the_sound_cues_and_the_review_list():
+    words, starts, total = timing()
+    plan, _ = sd.make_plan(charted(), script(), words, starts, total, "x", "@handle")
+    lands = {c["t0"] for c in sd.cues(plan) if c["k"] == "bigtext"}
+    assert {p["in_t"] for p in plan["scenes"][3]["places"]} <= lands
+    shots = sd.shotlist(plan, script(), starts).shots
+    assert shots[2].card_type == "stat" and "2024: 4,800" in shots[2].card_lines
+    assert shots[3].card_type == "map" and f"CEBU {NOTE}" in shots[3].card_lines
+
+
+def test_the_briefs_say_when_a_map_or_a_graph_may_be_used():
+    brief = (ROOT / "prompts" / "v2" / "scene_designer.md").read_text(encoding="utf-8")
+    checker = (ROOT / "prompts" / "v2" / "scene_plan_checker.md").read_text(encoding="utf-8")
+    assert "Never invent, estimate or fill in" in brief
+    listed = ("Manila", "Quezon City", "Baguio", "Cebu City", "Iloilo City", "Bacolod", "Cagayan de Oro", "Davao City",
+              "Zamboanga City", "General Santos")
+    assert all(city in brief and city in sd.geo.CITIES for city in listed)
+    assert {sd.geo.CITIES[c] for c in sd.geo.CITIES} == {sd.geo.CITIES[c] for c in listed}    # the brief names them all
+    for kind in ("`map`", "`graph`"):
+        assert kind in checker
+    assert "not all the same measure" in checker and "mix units or periods" in checker
 
 
 # ---------------------------------------------------------------- the pipeline switch

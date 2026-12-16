@@ -1,6 +1,8 @@
 """Scene templates: builds the page for a checked plan and renders it with the engine the live look already uses.
 
-The page is engine/runtime/scenes.js and scenes.css with the plan written in as window.SPEC. It is rendered through
+The page is engine/runtime/scenes.js and scenes.css with the plan written in as window.SPEC. A plan with a map also
+gets the country's shapes, made by geo.py from assets/geo/ph_provinces.json and written into the page with the plan
+(about 90 KB), so the page loads no data file of its own. It is rendered through
 atlas.py's own HyperFrames call, so it runs wherever the live look runs, the cloud's Linux machines included.
 """
 from __future__ import annotations
@@ -15,7 +17,7 @@ from pathlib import Path
 from ...config import ROOT, channel
 from .. import atlas
 from ..mixed import tools
-from . import spec
+from . import geo, spec
 
 RUNTIME = atlas.ENGINE / "runtime"
 FILES = {                                                  # name on the page: where it comes from
@@ -43,7 +45,11 @@ def build_project(sp: dict, out_dir: Path, capture: tuple[int, int] | None = Non
         shutil.copy2(source, out_dir / name)
     css = (RUNTIME / "scenes.css").read_text(encoding="utf-8")
     script = (RUNTIME / "scenes.js").read_text(encoding="utf-8")
-    plan = json.dumps({**sp, "width": SIZE[0], "height": SIZE[1]}, ensure_ascii=False).replace("<", "\\u003c")
+    extra: dict = {"width": SIZE[0], "height": SIZE[1]}
+    named = [p["name"] for s in sp["scenes"] if s["kind"] == "map" for p in s["places"]]
+    if named:                                              # the shapes are written in by code, never taken from a plan
+        extra["map"] = geo.drawing(named)
+    plan = json.dumps({**sp, **extra}, ensure_ascii=False).replace("<", "\\u003c")
     cw, ch = capture or SIZE
     html = (f'<!doctype html><html><head><meta charset="utf-8"><style>{css}</style></head><body>'
             f'<div id="stage" data-composition-id="{sp["id"]}" data-start="0" data-duration="{sp["duration"]}" '

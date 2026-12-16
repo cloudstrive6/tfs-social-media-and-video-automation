@@ -9,14 +9,20 @@ from __future__ import annotations
 
 import re
 
-KINDS = ("hook", "doc_list", "quote", "cards", "question", "sources", "end")
-SHORTEST = {"hook": 1.5, "doc_list": 1.5, "quote": 3.0, "cards": 2.5, "question": 2.0, "sources": 3.0, "end": 1.5}
+from . import geo
+
+KINDS = ("hook", "doc_list", "quote", "cards", "question", "map", "graph", "sources", "end")
+SHORTEST = {"hook": 1.5, "doc_list": 1.5, "quote": 3.0, "cards": 2.5, "question": 2.0, "map": 3.0, "graph": 3.5,
+            "sources": 3.0, "end": 1.5}
 SHORT = 1.2                                   # seconds, for a template with no figure of its own above
 LEAD = 0.4                                    # a timed thing needs this long before its scene ends, to be seen
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 HANDLE = re.compile(r"@[A-Za-z0-9._]{1,30}")
 LAST = ("end", "sources")                     # the film may only stop on a frame that still has words on it
 CAPTION = 34                                  # characters in one caption line
+# A graph value as its source writes it: digits with commas or a decimal point, a peso sign before or a percent
+# sign after. Nothing else, so the page can place it on the scale without guessing what a word means.
+AMOUNT = re.compile(r"(-?)(\u20b1?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%?)")
 
 
 def number(value) -> bool:
@@ -102,6 +108,65 @@ def _question(p, w, s):
         p.append(f"{w}.lines_t needs one time for each line")
 
 
+def amount(text) -> tuple[str, float] | None:
+    """(signs, number) of a graph value: `\u20b11,250.5` is (`\u20b1`, 1250.5) and `6.1%` is (`%`, 6.1). None when
+    the text is not one plain number."""
+    m = AMOUNT.fullmatch(text) if isinstance(text, str) else None
+    if not m:
+        return None
+    return m.group(2) + m.group(5), float(m.group(1) + m.group(3).replace(",", "") + (m.group(4) or ""))
+
+
+def _map(p, w, s):
+    _text(p, f"{w}.heading", s.get("heading"), 28)
+    label = _text(p, f"{w}.label", s.get("label"), 60, needed=False)
+    places = s.get("places")
+    if not isinstance(places, list) or not 1 <= len(places) <= 3 or not all(isinstance(x, dict) for x in places):
+        p.append(f"{w}.places must hold 1 to 3 places")
+        return
+    drawn = []
+    for n, place in enumerate(places):
+        at = f"{w}.places[{n}]"
+        name = _text(p, f"{at}.name", place.get("name"), 32)
+        found = geo.place(name) if name else None
+        if name and found is None:
+            p.append(f"{at}.name: {name!r} is not a place the map can draw")
+        elif found in drawn:
+            p.append(f"{at}.name: {name!r} is on this map twice")
+        drawn.append(found)
+        if _text(p, f"{at}.note", place.get("note"), 44, needed=False) and not label:
+            p.append(f"{at}.note needs the label of its source on the map")
+
+
+def _graph(p, w, s):
+    _text(p, f"{w}.title", s.get("title"), 30)
+    unit = _text(p, f"{w}.unit", s.get("unit"), 30, needed=False)
+    _text(p, f"{w}.label", s.get("label"), 60)
+    points = s.get("points")
+    if not isinstance(points, list) or not 2 <= len(points) <= 6 or not all(isinstance(x, dict) for x in points):
+        p.append(f"{w}.points must hold 2 to 6 points")
+        return
+    wide = len(points) <= 4                                # fewer points leave each one more room
+    seen, signs = [], set()
+    for n, point in enumerate(points):
+        at = f"{w}.points[{n}]"
+        x = _text(p, f"{at}.x", point.get("x"), 14 if wide else 8)
+        if x and x.lower() in seen:
+            p.append(f"{at}.x: {x!r} is on this graph twice")
+        seen.append(x.lower())
+        value = _text(p, f"{at}.value", point.get("value"), 9 if wide else 7)
+        got = amount(value) if value else None
+        if value and got is None:
+            p.append(f"{at}.value: {value!r} is not a plain number (digits, with commas, a decimal point, a peso "
+                     "sign before or a percent sign after)")
+        elif got:
+            signs.add(got[0])
+    if len(signs) > 1:
+        p.append(f"{w}.points mix units: every value must carry the same peso or percent sign, or none")
+    if signs == {""} and not unit:
+        p.append(f"{w}.unit is missing: values with no peso or percent sign need their unit shown")
+
+
 def _sources(p, w, s):
     _mark(p, f"{w}.mark", _text(p, f"{w}.head", s.get("head"), 44), s.get("mark"))
     items = s.get("items")
@@ -126,7 +191,7 @@ def _end(p, w, s):
 
 
 FIELDS = {"hook": _hook, "doc_list": _doc_list, "quote": _quote, "cards": _cards, "question": _question,
-          "sources": _sources, "end": _end}
+          "map": _map, "graph": _graph, "sources": _sources, "end": _end}
 
 
 def _times(found: list, where: str, value) -> None:

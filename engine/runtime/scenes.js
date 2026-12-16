@@ -6,7 +6,7 @@ window.__hfTimelinesBuilding = true;
 const SPEC = window.SPEC, TOTAL = SPEC.duration;
 const stage = document.getElementById("stage");
 const WIPE = { town: "#D9232F", cork: "#D9232F", paper: "#1F5F5B", teal: "#F2C230" };
-const BG = { hook: "town", end: "town", doc_list: "cork", quote: "cork", cards: "paper", question: "teal", sources: "teal" };
+const BG = { hook: "town", end: "town", doc_list: "cork", quote: "cork", cards: "paper", question: "teal", map: "teal", graph: "paper", sources: "teal" };
 const px = (v) => (typeof v === "number" ? v + "px" : v);
 const UNITLESS = new Set(["lineHeight", "opacity", "zIndex", "fontWeight"]);
 
@@ -17,6 +17,13 @@ function box(parent, cls, css = {}, text) {
   if (text !== undefined) d.textContent = text;
   parent.appendChild(d);
   return d;
+}
+
+function draw(parent, tag, attrs = {}) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  parent.appendChild(node);
+  return node;
 }
 
 /* text with one part marked: the mark is an exact part of the text, checked before the page is built */
@@ -261,6 +268,123 @@ const build = {
     tl.fromTo(bub, { autoAlpha: 0, scale: 0.4 }, { autoAlpha: 1, scale: 1, duration: 0.34, ease: "back.out(1.7)" }, tBub);
     lines.forEach((line, n) => tl.fromTo(line, { autoAlpha: 0, scale: 1.35 }, { autoAlpha: 1, scale: 1, duration: 0.18, ease: "back.out(2.2)" },
       or((s.lines_t || [])[n], tBub + 0.4 + n * 0.35)));
+  },
+
+  /* the country as a paper cut-out, with one to three places marked as they are named. The plan only names the
+     places: every shape, pin and position is in SPEC.map, which code makes from the geo file */
+  map(s) {
+    const G = SPEC.map, H = 900, k = H / G.h, W = Math.round(G.w * k), L = 40, T = 410;
+    const head = box(s.inner, "abs anton", { left: 60, top: 286, whiteSpace: "nowrap", color: "#F5EFDF" }, s.heading);
+    fitLine(head, 92, 44, 960);
+    const art = draw(s.inner, "svg", { viewBox: `0 0 ${G.w} ${G.h}`, width: W, height: H });
+    Object.assign(art.style, { position: "absolute", left: L + "px", top: T + "px", overflow: "visible", transformOrigin: "50% 50%" });
+    draw(art, "path", { d: G.land, fill: "#0F3F3C", transform: "translate(7 9)" });          // a flat shadow
+    draw(art, "path", { d: G.land, fill: "#F5EFDF", stroke: "#CDBF9C", "stroke-width": 0.8, "stroke-linejoin": "round" });
+    const lines = draw(s.inner, "svg", { viewBox: "0 0 1080 1920", width: 1080, height: 1920 });
+    Object.assign(lines.style, { position: "absolute", left: 0, top: 0 });
+    const made = s.places.map((p, n) => {
+      const g = G.places[p.name];
+      if (!g) throw new Error("the map has no shape for " + p.name);
+      const x = L + g.x * k, y = T + g.y * k;
+      const fill = g.d ? draw(art, "path", { d: g.d, fill: "#F2C230", stroke: "#1E1A16", "stroke-width": 1.6, "stroke-linejoin": "round" }) : null;
+      const chip = box(s.inner, "chip", { left: 612, top: 0, width: 428 });
+      const name = box(chip, "abs anton", { left: 22, top: 14, whiteSpace: "nowrap" }, p.name);
+      fitLine(name, 58, 28, 384);
+      let tall = 14 + name.offsetHeight + 14;
+      if (p.note) {
+        const note = box(chip, "abs cour", { left: 22, top: tall - 8, width: 384, height: 76, lineHeight: 1.22, color: "#5E4A33" }, p.note);
+        fit(note, 28, 20);
+        note.style.height = "auto";                        // a one-line note does not leave a gap under it
+        tall += note.offsetHeight + 4;
+      }
+      chip.style.height = tall + "px";
+      const pin = box(s.inner, "abs", g.pin
+        ? { left: x - 19, top: y - 19, width: 38, height: 38, borderRadius: "50%", background: "#D9232F", border: "6px solid #1E1A16", boxSizing: "border-box" }
+        : { left: x - 9, top: y - 9, width: 18, height: 18, borderRadius: "50%", background: "#1E1A16" });
+      return { p, x, y, fill, chip, pin, tall, want: y - tall / 2, t: or(p.in_t, s.t0 + 0.9 + n * 0.6) };
+    });
+    /* the name chips stand in a column beside the map, each as near its place as the others allow */
+    const column = made.slice().sort((a, b) => a.want - b.want);
+    let floor = 420;
+    column.forEach((m) => { m.top = Math.max(m.want, floor); floor = m.top + m.tall + 18; });
+    let roof = 1310;
+    column.slice().reverse().forEach((m) => { m.top = Math.min(m.top, roof - m.tall); roof = m.top - 18; });
+    const label = s.label ? box(s.inner, "label", { left: 59, top: 1338 }, s.label) : null;
+    if (label) fitLine(label, 30, 20, 962);
+    hidden([head, art].concat(label ? [label] : []));
+    rise(head, s.t0 + 0.05, { y: 40 });
+    tl.fromTo(art, { autoAlpha: 0, scale: 1.07, y: 30 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.5, ease: "power3.out" }, s.t0 + 0.1);
+    if (label) rise(label, s.t0 + 0.5, { x: -40 });
+    made.forEach((m) => {
+      m.chip.style.top = m.top + "px";
+      const to = { x: 612, y: m.top + m.tall / 2 }, far = Math.hypot(to.x - m.x, to.y - m.y);
+      const line = draw(lines, "line", { x1: m.x, y1: m.y, x2: to.x, y2: to.y, stroke: "#1E1A16", "stroke-width": 5, "stroke-linecap": "round" });
+      line.style.strokeDasharray = far; line.style.strokeDashoffset = far;
+      hidden([m.chip, m.pin, line].concat(m.fill ? [m.fill] : []));     // a round-ended line of no length is a dot
+      tl.set(line, { autoAlpha: 1 }, m.t + 0.08);
+      if (m.fill) tl.to(m.fill, { autoAlpha: 1, duration: 0.22, ease: "power1.out" }, m.t);
+      pop(m.pin, m.t, 2.4);
+      tl.fromTo(line, { strokeDashoffset: far }, { strokeDashoffset: 0, duration: 0.2, ease: "power2.out", immediateRender: false }, m.t + 0.08);
+      rise(m.chip, m.t + 0.2, { x: 40 });
+    });
+  },
+
+  /* a line graph of one source's own numbers. The scale always starts at zero, so a small change looks small.
+     The line is drawn point by point, each as the narrator reaches it */
+  graph(s) {
+    const title = box(s.inner, "abs anton", { left: 60, top: 286, whiteSpace: "nowrap", color: "#1E1A16" }, s.title);
+    fitLine(title, 92, 44, 960);
+    const unit = s.unit ? box(s.inner, "abs cour", { left: 62, top: 394, whiteSpace: "nowrap", color: "#5E4A33" }, s.unit) : null;
+    if (unit) fitLine(unit, 36, 24, 956);
+    const card = box(s.inner, "src", { left: 60, top: 460, width: 960, height: 820 });
+    const n = s.points.length, X0 = 150, X1 = 800, Y0 = 170, Y1 = 650;
+    const values = s.points.map((p) => parseFloat(p.value.replace(/[^0-9.-]/g, "")));
+    if (values.some((v) => !Number.isFinite(v))) throw new Error("a graph value is not a number");
+    const lo = Math.min(0, ...values), hi = Math.max(0, ...values) > lo ? Math.max(0, ...values) : lo + 1;
+    const at = values.map((v, i) => ({ x: X0 + (X1 - X0) * i / (n - 1), y: Y1 - (v - lo) / (hi - lo) * (Y1 - Y0) }));
+    const zero = Y1 - (0 - lo) / (hi - lo) * (Y1 - Y0);
+    box(card, "abs", { left: 96, top: zero - 2, width: 790, height: 4, background: "#1E1A16" });
+    box(card, "abs cour", { left: 40, top: zero - 20, width: 44, textAlign: "right", fontSize: 32, lineHeight: "40px", color: "#1E1A16" }, "0");
+    const art = draw(card, "svg", { viewBox: "0 0 950 810", width: 950, height: 810 });
+    Object.assign(art.style, { position: "absolute", left: 0, top: 0 });
+    const path = draw(art, "path", { d: "M" + at.map((a) => a.x + " " + a.y).join("L"), fill: "none", stroke: "#D9232F", "stroke-width": 9, "stroke-linejoin": "round", "stroke-linecap": "round" });
+    const run = [0];
+    at.forEach((a, i) => { if (i) run.push(run[i - 1] + Math.hypot(a.x - at[i - 1].x, a.y - at[i - 1].y)); });
+    const far = run[n - 1];
+    path.style.strokeDasharray = far; path.style.strokeDashoffset = far;
+    const room = Math.min((X1 - X0) / (n - 1) - 10, 280);     // each point's words stay inside its own column
+    const made = s.points.map((p, i) => {
+      const a = at[i];
+      const tick = box(card, "abs cour", { top: 676, whiteSpace: "nowrap", color: "#1E1A16" }, p.x);
+      fitLine(tick, 30, 20, room - 14); tick.style.left = a.x - tick.offsetWidth / 2 + "px";
+      const dot = box(card, "abs", { left: a.x - 15, top: a.y - 15, width: 30, height: 30, borderRadius: "50%", background: "#D9232F", border: "6px solid #1E1A16", boxSizing: "border-box" });
+      const value = box(card, "abs anton", { whiteSpace: "nowrap", lineHeight: 1.16, padding: "0 8px", background: "#FFFDF6", color: "#1E1A16" }, p.value);
+      fitLine(value, 48, 26, room);
+      /* the number sits above its point, on the side the line does not come from; in a dip it goes underneath */
+      const wide = value.offsetWidth, high = value.offsetHeight;
+      const left = i > 0 && at[i - 1].y < a.y, right = i < n - 1 && at[i + 1].y < a.y;
+      const under = left && right && a.y + 26 + high < zero - 8;
+      const x = left && right ? a.x - wide / 2 : left ? a.x - 12 : right ? a.x + 12 - wide : a.x - wide / 2;
+      value.style.left = Math.max(8, Math.min(942 - wide, x)) + "px";
+      value.style.top = (under ? a.y + 26 : a.y - 26 - high) + "px";
+      return { dot, value, t: or(p.in_t, Math.min(s.t1 - 0.5, s.t0 + 0.6 + i * (s.t1 - s.t0 - 1.4) / n)) };
+    });
+    const label = box(s.inner, "label", { left: 59, top: 1312, background: "#1E1A16", color: "#F5EFDF" }, s.label);
+    fitLine(label, 30, 20, 962);
+    hidden([title, card, label, path, ...made.flatMap((m) => [m.dot, m.value])].concat(unit ? [unit] : []));
+    tl.set(path, { autoAlpha: 1 }, made[0].t);
+    rise(title, s.t0 + 0.05, { y: 40 });
+    if (unit) rise(unit, s.t0 + 0.15, { y: 30 });
+    rise(card, s.t0 + 0.1, { y: 50 });
+    rise(label, s.t0 + 0.5, { x: -40 });
+    made.forEach((m, i) => {
+      if (i) {
+        const took = Math.max(0.05, Math.min(0.45, m.t - made[i - 1].t));
+        tl.fromTo(path, { strokeDashoffset: far - run[i - 1] }, { strokeDashoffset: far - run[i], duration: took, ease: "none", immediateRender: false }, m.t - took);
+      }
+      pop(m.dot, m.t);
+      rise(m.value, m.t + 0.05, { y: 16 });
+    });
   },
 
   /* every source on one card, held long enough to read, with the follow line */

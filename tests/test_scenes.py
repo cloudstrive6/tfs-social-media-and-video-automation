@@ -6,11 +6,11 @@ import re
 import pytest
 
 from tfs.media import atlas
-from tfs.media.scenes import page, spec
+from tfs.media.scenes import geo, page, spec
 
 
 def plan() -> dict:
-    """A made-up plan that uses every template once."""
+    """A made-up plan that uses every template once, apart from the map and the graph (see charted)."""
     return {"id": "t", "duration": 30.0, "handle": "@channel",
             "captions": [{"text": "Una,", "on": 0.1, "off": 0.6}, {"text": "sabi sa memo", "on": 0.6, "off": 1.4}],
             "scenes": [
@@ -31,15 +31,108 @@ def plan() -> dict:
                 {"kind": "end", "t0": 28, "t1": 30, "bubble": "WHAT IS\nIT FOR?", "bar": "ASK FIRST"}]}
 
 
-def broken(change) -> list[str]:
+def charted() -> dict:
+    """The same plan with a map and a graph before the sources card, so every template is used once."""
     sp = plan()
+    for s in sp["scenes"][5:]:
+        s.update(t0=s["t0"] + 8, t1=s["t1"] + 8)
+    sp["scenes"][5]["follow_t"] += 8
+    sp["scenes"][5:5] = [
+        {"kind": "map", "t0": 24, "t1": 28, "heading": "WHERE IT APPLIES", "label": "Memo No. 2, 2 May 2024",
+         "places": [{"name": "CEBU", "note": "FROM 1 MAY 2025", "in_t": 25.0}, {"name": "METRO MANILA", "in_t": 26.0},
+                    {"name": "DAVAO CITY", "in_t": 27.0}]},
+        {"kind": "graph", "t0": 28, "t1": 32, "title": "FORMS FILED", "unit": "FORMS A YEAR",
+         "label": "Manual, Sec. 3", "points": [{"x": "2023", "value": "1,200", "in_t": 29.0},
+                                               {"x": "2024", "value": "4,800", "in_t": 30.0},
+                                               {"x": "2025", "value": "9,600", "in_t": 31.0}]}]
+    sp["duration"] = 38.0
+    return sp
+
+
+def broken(change, base=plan) -> list[str]:
+    sp = base()
     change(sp)
     return spec.check(sp)
 
 
 def test_a_plan_that_uses_every_template_passes():
     assert spec.check(plan()) == []
-    assert {s["kind"] for s in plan()["scenes"]} == set(spec.KINDS)
+    assert spec.check(charted()) == []
+    assert {s["kind"] for s in charted()["scenes"]} == set(spec.KINDS)
+
+
+def points(*values, x="20{n}") -> list[dict]:
+    return [{"x": x.format(n=20 + n), "value": v} for n, v in enumerate(values)]
+
+
+@pytest.mark.parametrize("change, said", [
+    (lambda p: p["scenes"][5]["places"][0].update(name="ATLANTIS"), "is not a place the map can draw"),
+    (lambda p: p["scenes"][5]["places"][0].update(name="MAGUINDANAO"), "is not a place the map can draw"),
+    (lambda p: p["scenes"][5]["places"][2].update(name="NCR"), "is on this map twice"),
+    (lambda p: p["scenes"][5]["places"].append({"name": "BOHOL"}), "must hold 1 to 3 places"),
+    (lambda p: p["scenes"][5].update(places=[]), "must hold 1 to 3 places"),
+    (lambda p: p["scenes"][5].update(heading="W" * 29), "at most 28 fit"),
+    (lambda p: p["scenes"][5]["places"][0].update(note="N" * 45), "at most 44 fit"),
+    (lambda p: p["scenes"][5].pop("label"), "note needs the label of its source"),
+    (lambda p: p["scenes"][5]["places"][1].update(in_t=27.8), "at least 0.4 s before its end"),
+    (lambda p: p["scenes"][5].update(t1=26.5) or p["scenes"][6].update(t0=26.5), "(map) lasts"),
+    (lambda p: p["scenes"][6].update(points=points("1,200")), "must hold 2 to 6 points"),
+    (lambda p: p["scenes"][6].update(points=points(*["5"] * 7)), "must hold 2 to 6 points"),
+    (lambda p: p["scenes"][6]["points"][1].update(x="2023"), "is on this graph twice"),
+    (lambda p: p["scenes"][6]["points"][1].update(value="48%"), "mix units"),
+    (lambda p: p["scenes"][6]["points"][1].update(value="\u20b14,800"), "mix units"),
+    (lambda p: p["scenes"][6]["points"][1].update(value="about 5"), "is not a plain number"),
+    (lambda p: p["scenes"][6]["points"][1].update(value="4.8 million"), "is not a plain number"),
+    (lambda p: p["scenes"][6]["points"][1].update(value="4 800"), "is not a plain number"),
+    (lambda p: p["scenes"][6].pop("unit"), "unit is missing"),
+    (lambda p: p["scenes"][6].pop("label"), "label is missing"),
+    (lambda p: p["scenes"][6].update(title="T" * 31), "at most 30 fit"),
+    (lambda p: p["scenes"][6]["points"][0].update(value="1,234,567.8"), "at most 9 fit"),
+    (lambda p: p["scenes"][6]["points"][0].update(x="1 SEPTEMBER 2023"), "at most 14 fit"),
+    (lambda p: p["scenes"][6].update(points=points(*["12,345.6"] * 5)), "at most 7 fit"),
+    (lambda p: p["scenes"][6].update(points=points(*["5"] * 5, x="JAN 20{n}X")), "at most 8 fit"),
+    (lambda p: p["scenes"][6]["points"][2].update(in_t=33.0), "must be inside its scene"),
+])
+def test_each_fault_in_a_map_or_a_graph_is_named(change, said):
+    assert any(said in problem for problem in broken(change, charted)), broken(change, charted)
+
+
+def test_a_graph_of_signed_values_needs_no_unit_line():
+    def signed(p):
+        p["scenes"][6].pop("unit")
+        p["scenes"][6]["points"] = points("6.0%", "-0.4%", "3.2%")
+    assert broken(signed, charted) == []
+    assert spec.amount("\u20b11,250.5") == ("\u20b1", 1250.5) and spec.amount("-0.4%") == ("%", -0.4)
+    assert spec.amount("1,25") is None and spec.amount("5 %") is None and spec.amount(5) is None
+
+
+def test_the_map_knows_provinces_regions_and_a_few_cities_and_nothing_else():
+    assert "fill" in geo.place("Cebu") and "at" in geo.place("cebu city") and "at" in geo.place("MANILA")
+    assert geo.place("Oriental Mindoro") == geo.place("Mindoro Oriental")
+    assert geo.place("Metro Manila") == geo.place("NCR") and len(geo.place("NCR")["fill"]) == 16
+    for unknown in ("Atlantis", "Davao", "Cebu Island", "Makati", "", None, 5, "Davao del Sur"):
+        assert geo.place(unknown) is None
+    rows = geo._file()
+    names = lambda region: {rows[n]["name"] for n in geo.place(region)["fill"]}      # noqa: E731
+    assert "Sulu" in names("Zamboanga Peninsula") and "Sulu" not in names("Bangsamoro")
+    assert names("Negros Island Region") == {"Negros Occidental", "Negros Oriental", "Siquijor", "Bacolod"}
+    assert not names("Western Visayas") & names("Negros Island Region")
+    assert sum(len(names(names_[0])) for names_ in geo.REGIONS.values()) >= len({r["name"] for r in rows})
+
+
+def test_a_maps_shapes_come_from_code_and_only_when_a_map_is_shown(tmp_path, monkeypatch):
+    fake_files(tmp_path, monkeypatch)
+    plain = page.build_project(plan(), tmp_path / "plain").read_text(encoding="utf-8")
+    assert '"map":' not in plain and len(plain) < 60_000
+    sp = charted()
+    sp["map"] = {"land": "M0 0L9 9Z", "places": {}}            # a plan can never bring its own shapes
+    text = page.build_project(sp, tmp_path / "out").read_text(encoding="utf-8")
+    drawn = json.loads(text[text.index("window.SPEC = ") + 14:text.index(";</script>")])["map"]
+    assert set(drawn["places"]) == {"CEBU", "METRO MANILA", "DAVAO CITY"} and len(drawn["land"]) > 20_000
+    assert "d" in drawn["places"]["CEBU"] and drawn["places"]["CEBU"]["pin"] is False
+    assert drawn["places"]["METRO MANILA"]["pin"] is True and "d" not in drawn["places"]["DAVAO CITY"]
+    assert all(0 <= p["x"] <= drawn["w"] and 0 <= p["y"] <= drawn["h"] for p in drawn["places"].values())
+    assert len(text) < 250_000                                 # the whole country, and still a small page
 
 
 @pytest.mark.parametrize("change, said", [
@@ -209,7 +302,7 @@ def _real_browser():
 @pytest.mark.skipif(bool(_real_browser()), reason=_real_browser() or "ready")
 def test_the_real_page_builds_every_template_and_names_a_text_that_cannot_fit(tmp_path):
     """Runs scenes.js itself in the engine's browser: once with every template, once with a line too wide to fit."""
-    page.build_project(plan(), tmp_path / "good")
+    page.build_project(charted(), tmp_path / "good")
     page.confirm(tmp_path / "good")
     wide = plan()
     wide["captions"][0]["text"] = "W" * 34                     # passes the length check, but is too wide to fit

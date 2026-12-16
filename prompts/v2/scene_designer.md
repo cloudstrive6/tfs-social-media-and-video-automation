@@ -69,6 +69,28 @@ toward every character limit.
   words the narrator says, copied from the script, at which that rule appears.
 - `question`: the thing the viewer can ask or do. `lead` optional, at most 10 (`ASK:`). `lines` holds 1 to 3 lines
   of at most 14 characters each.
+- `map`: the Philippines with 1 to 3 places marked. Use it only when the narrator is talking about where something
+  is or happens, and the script or the dossier names the place. `heading` at most 28 characters, a free line that
+  names the topic. `places` holds 1 to 3 entries. Each `name` is a province (`Cebu`, `Davao del Norte`), a region
+  (`Metro Manila`, `Central Luzon`, `Bicol Region`, `Bangsamoro`) or one of these cities: Manila, Quezon City,
+  Baguio, Cebu City, Iloilo City, Bacolod, Cagayan de Oro, Davao City, Zamboanga City, General Santos. Write the name
+  as the script or the dossier writes it. Code draws the shape and the pin: you never give a position. A place the
+  material does not name, or names only as part of another name (`Cebu City` is not `Cebu`), is refused, and so is
+  any town or barangay outside this list. `note` optional, at most 44 characters: a figure or rule for that place,
+  copied from the map's source exactly as a card rule is. `source` is that source's id: required when any place has a
+  `note`, otherwise leave it empty unless one source is what the map shows. Each place may have its own `cue`.
+- `graph`: a line graph of 2 to 6 numbers from ONE source. Use it only when one source's dossier entries give the
+  same measure at several times (a rate by year, a price by date). `source` is its id. `title` at most 30 characters
+  and `unit` at most 30 are free lines: the title names what is measured and claims nothing more (`INFLATION RATE`,
+  never `PRICES ARE SOARING`); the unit says what the numbers count (`PESOS A DAY`). `unit` may be left empty only
+  when every value carries a peso or percent sign. `points` holds 2 to 6 entries in the order they go on the graph,
+  oldest first. Each `label` is the year or date as that source's entry writes it, at most 14 characters (8 when
+  there are 5 or 6 points). Each `value` is the number exactly as that entry writes it, with its own commas, decimal
+  point, peso sign or percent sign and nothing else, at most 9 characters (7 when there are 5 or 6 points): never
+  round it, convert it or work it out. A value and its label must come from the same dossier entry. Every value
+  must be written the same way: all with a percent sign, all with a peso sign or all with neither, and never some in
+  millions and some not. Each point may have its own `cue`. The line starts from zero, so small changes look small:
+  that is intended.
 - `sources`: the recap, best under the closing follow line. `head` at most 44, `mark` optional and an exact part of
   it. `items` holds 1 to 3 entries, each a `source` id and its `rule` in at most 90 characters, copied from that
   source's dossier entries exactly as a card rule is.
@@ -79,14 +101,21 @@ the entry: never join words across a full stop. A run may not come after a denyi
 before `unless`, `except` or `provided`. A highlight (`mark`) is whole words, and may not start after a denying word
 it leaves out. The same goes for free lines: four words in a row lifted from a sentence that denies them are refused.
 
+A map or a graph is never the default. If the dossier does not name a place, or does not give at least two
+comparable numbers from one source, use `cards`. Never pick points to make a line rise or fall: show every period that
+source gives for the measure, or the most recent ones in a row with none skipped. Never invent, estimate or fill in a
+number or a place so that one of these templates can be used.
+
 `cue`, on any part, is two to four words copied exactly from that part's script text: the words on which its main
 thing appears (the prop, the document list, the marked words of a quote, the question bubble). Leave it empty when
 unsure, and code picks a sensible time.
 
 ## Rules that code and the checker enforce
 - Every source is named by its id only. You never type a source's name outside `labels`.
-- Quotes, card rules and recap items are copied from their own source's dossier entries, as described above.
-- The free lines (`big`, `small`, `prop_title`, `lead`, `lines`, `head`, `end_bubble`, `end_bar`) ask, point or name.
+- Quotes, card rules, recap items and map notes are copied from their own source's dossier entries, as described
+  above. Graph values and labels are copied from one source's entries, each pair from one entry.
+- The free lines (`big`, `small`, `prop_title`, `lead`, `lines`, `head`, `heading`, `title`, `unit`, `end_bubble`,
+  `end_bar`) ask, point or name.
   They never state a fact of their own. They use only words from the script, the dossier or `hook_text`, apart from
   small grammar words (`THE`, `IS`, `FOR`, `YOUR`, `OTHER`, `CAN`, `MAY`) and plain prompts (`ASK`, `WHAT`, `FIRST`,
   `CHECK`, `FOLLOW`). They are English, with only letters, digits and plain punctuation.
