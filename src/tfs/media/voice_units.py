@@ -117,11 +117,20 @@ def _alike(a: str, b: str) -> bool:
 
 
 def clash(before: str, after: str) -> bool:
-    """True when two neighbouring lines must not share a unit: the last word of the first is like either of the
-    first two words of the second, or the first word of the second is like either of the last two of the first.
-    Any alike edge words split the unit, doubled or not: it is the simplest rule that is safe."""
-    a, b = _sayable(before), _sayable(after)
-    return bool(a and b) and (any(_alike(a[-1], w) for w in b[:2]) or any(_alike(b[0], w) for w in a[-2:]))
+    """True when two neighbouring lines must not share a unit. It reads both lines as the spoken tokens the cut
+    checks read (`norm`: a hyphen word is two tokens, a number is its words), never as written words, and splits
+    the unit when the last one, two or three tokens of the first line, run together, are alike (EDGE_MATCH; the
+    same letters count too) the first one, two or three of the second, run together. So "araw-araw" | "Araw araw",
+    "diba" | "Di ba" and "22" | "Two two" are all the same word meeting itself. The token next to the edge is
+    compared as well: the last against the second of the next line, the first against the one before last.
+    Any alike edge splits the unit, doubled or not: it is the simplest rule that is safe."""
+    a, b = vx.norm(before), vx.norm(after)
+    if not a or not b:
+        return False
+    ends = ["".join(a[-n:]) for n in range(1, min(3, len(a)) + 1)]
+    starts = ["".join(b[:n]) for n in range(1, min(3, len(b)) + 1)]
+    return (any(_alike(x, y) for x in ends for y in starts) or (len(b) > 1 and _alike(a[-1], b[1]))
+            or (len(a) > 1 and _alike(b[0], a[-2])))
 
 
 def _key(lines: list[str]) -> str:
@@ -134,14 +143,21 @@ def refused_before(out_dir: Path) -> dict:
         memo = json.loads((out_dir / MEMO).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return memo if isinstance(memo, dict) else {}
+    good = isinstance(memo, dict) and all(
+        isinstance(unit, dict) and isinstance(unit.get("lines"), list) and all(isinstance(k, str) for k in unit["lines"])
+        for unit in memo.values())
+    return memo if good else {}                # any other shape reads as no memo: the units are simply tried
 
 
 def _remember(out_dir: Path, lines: list[str], takes: int) -> None:
     memo = refused_before(out_dir)
     memo[_key(lines)] = {"takes": takes, "lines": [_key([t]) for t in lines]}
-    with open(out_dir / MEMO, "w", encoding="utf-8", newline="\n") as f:
-        f.write(json.dumps(memo, sort_keys=True) + "\n")
+    try:
+        with open(out_dir / MEMO, "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(memo, sort_keys=True) + "\n")
+    except OSError as e:                       # the lines are still voiced singly now; only the memory is lost
+        log.warning("the refused unit could not be noted in %s (%s); a later sitting may try it again", MEMO,
+                    type(e).__name__)
 
 
 def plan(todo: list[int], texts: list[str], chapters: list[str], max_lines: int, max_chars: int,
@@ -170,7 +186,7 @@ def _job(scenes: list, out_dir: Path) -> tuple[list[str], list[int], list[list[i
     texts, ids = [clean(s.text, False) for s in scenes], [s.id for s in scenes]
     chapters = [getattr(s, "chapter", "") or "" for s in scenes]
     takes = max(1, int(tts_gemini._cfg().get("takes", tts_gemini.TAKES)))
-    known = {k for unit in refused_before(out_dir).values() if isinstance(unit, dict) for k in unit.get("lines") or []}
+    known = {k for unit in refused_before(out_dir).values() for k in unit["lines"]}
     todo = tts_gemini._unvoiced(texts, out_dir, ids)
     units = plan(todo, texts, chapters, cfg["max_lines"], cfg["max_chars"],
                  alone={i for i in todo if _key([texts[i]]) in known})

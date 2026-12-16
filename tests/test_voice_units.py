@@ -7,7 +7,9 @@ wrong words, as a real listener would hear it."""
 import io
 import json
 import logging
+import re
 import wave
+from collections import Counter
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -272,7 +274,10 @@ def test_with_the_switch_off_or_for_a_short_nothing_changes(kind, units, studio,
 
 # ---------------------------------------------------------------- units and their text
 def test_units_are_neighbours_of_one_chapter_within_both_limits():
-    texts = ["Isang linya ito."] * 12
+    texts = [f"{a} ang nasa gitna ng {b}." for a, b in zip(
+        "Bata Puno Ilog Daan Lupa Isda Ulan Bato Yelo Kape Mesa Susi".split(),
+        "gubat bahay dagat bukid kalye tulay parke nayon burol hardin silid kahon".replace("hardin", "pader").split())]
+    assert len({len(t) for t in texts}) == 1 and not any(vu.clash(a, b) for a, b in zip(texts, texts[1:]))
     ch = ["A"] * 5 + ["B"] * 7
     assert vu.plan(list(range(12)), texts, ch, 5, 700) == [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9], [10, 11]]
     assert vu.plan(list(range(12)), texts, ch, 3, 700) == [[0, 1, 2], [3, 4], [5, 6, 7], [8, 9, 10], [11]]
@@ -699,6 +704,111 @@ def test_lines_with_alike_words_where_they_meet_are_never_joined(before, after, 
         [[0, 1], [2, 3]] if split else [[0, 1, 2, 3]])       # a new unit starts there; the others still join
 
 
+REVIEW_PAIRS = [
+    ("Ganito ang buhay natin dito araw-araw", "Araw araw na lang ganito ang nangyayari sa atin"),
+    ("Ganito ang buhay natin dito araw araw", "Araw-araw na lang ganito ang nangyayari sa atin"),
+    ("Binilang nila ang mga ito nang isa-isa", "Isa isa lang ang natira sa kanilang lahat"),
+    ("Dahan-dahan silang lumapit sa amin unti-unti", "Unti unti ring nawala ang takot namin"),
+    ("Sama-sama tayong lahat dito ngayon halo-halo", "Halo halo ang paborito ng lahat ng tao"),
+    ("Iyan ang sabi nila sa atin di ba diba", "Di ba totoo naman ang lahat ng ito"),
+    ("Iyan ang sabi nila sa ating lahat diba", "Di ba totoo naman ang lahat ng ito"),
+    ("Ganito ang buhay natin dito araw-araw", "Araw-araw na lang ganito ang nangyayari sa atin"),
+    ("Ganito ang buhay natin dito gabi araw-araw", "Araw gabi na lang ganito ang nangyayari"),
+    ("Ang bilang ng mga dumalo ay 22", "Two two ang sabi ng iba sa kanila"),                 # numbers as spoken
+    ("Ang bilang ng mga dumalo ay twenty-two", "22 din ang bilang sa kabilang bayan"),
+    ("Ang batas ay malinaw sa lahat ng tao a", "O a ang sagot nila sa ating lahat"),
+    ("Ang batas ay malinaw sa lahat ng tao at", "Ay at ang sagot nila sa ating lahat"),
+]
+# thirty neighbouring pairs of one made-up explainer, in the channel's register
+STORY = [
+    "Maraming pamilya ang nagtatanong tungkol sa bagong patakaran.", "Ano ba talaga ang nagbago ngayong taon?",
+    "Una, tumaas ang bayad sa mga permit.", "Pangalawa, mas mahaba na ang pila sa opisina.",
+    "Kaya maraming nagrereklamo sa social media.", "Pero may dahilan ang lokal na pamahalaan.",
+    "Ayon sa kanila, kulang ang pondo para sa serbisyo.", "So kailangan nilang maghanap ng ibang mapagkukunan.",
+    "Hindi ito madaling desisyon para sa konseho.", "May mga negosyanteng tumutol agad.",
+    "Sabi nila, malulugi ang maliliit na tindahan.", "Tingnan natin ang mga numero.",
+    "Noong nakaraang taon, 350 ang bagong permit.", "Ngayon, 210 na lang ang naitala.",
+    "Malaki ang ibinaba, di ba?", "Pero hindi lang bayad ang dahilan niyan.",
+    "Bumagal din ang ekonomiya sa buong rehiyon.", "Actually, ganito rin ang nangyari sa ibang bayan.",
+    "Ang tanong, sino ang dapat managot?", "Para sa mga residente, simple lang ang sagot.",
+    "Gusto nila ng malinaw na paliwanag.", "At gusto nila itong marinig nang maaga.",
+    "May public hearing sa susunod na buwan.", "Doon puwedeng magsalita ang kahit sino.",
+    "Kung pupunta ka, magdala ng valid ID.", "Libre ang pagpasok at bukas ito sa lahat.",
+    "Ano ang puwede mong gawin habang naghihintay?", "Basahin ang buong ordinansa sa website ng munisipyo.",
+    "Itanong sa barangay kung may tulong para sa iyo.", "At ibahagi ang video na ito sa mga kapitbahay mo.",
+    "Iyan ang kuwento sa likod ng bagong patakaran.",
+]
+STORY_SPLITS = [17]                                        # one of the thirty: "...sa ibang bayan." | "Ang tanong, ..."
+STORY_UNITS = [5, 5, 5, 3, 5, 5, 3]
+MATRIX = {"apart": 96, "refused": 186}                 # 16 pairs are never joined; no other take is cut at all
+
+
+@pytest.mark.parametrize("before, after", REVIEW_PAIRS)
+def test_a_word_meeting_itself_in_another_spelling_is_never_joined(before, after):
+    assert vu.clash(before, after) is True
+    assert vu.plan([0, 1], [before, after], ["A", "A"], 5, 700) == [[0], [1]]
+
+
+def test_clash_reads_the_tokens_the_cut_checks_read():
+    assert vu.clash("dito araw-araw", "Araw araw na") and vx.norm("araw-araw") == vx.norm("Araw araw")
+    for a, b in REVIEW_PAIRS:
+        ends, starts = vx.norm(a), vx.norm(b)
+        assert any(vx.letter_match("".join(ends[-i:]), "".join(starts[:j])) >= vu.EDGE_MATCH
+                   for i in (1, 2, 3) for j in (1, 2, 3)) or vx.letter_match(ends[-1], starts[1]) >= vu.EDGE_MATCH
+    assert vu.clash("", "Bukas ulit") is False and vu.clash("...", "Bukas ulit") is False
+
+
+def test_ordinary_neighbouring_lines_still_join():
+    split = [i for i, (a, b) in enumerate(zip(STORY, STORY[1:])) if vu.clash(a, b)]
+    assert len(STORY) == 31 and split == STORY_SPLITS
+    units = vu.plan(list(range(31)), STORY, ["A"] * 31, 5, 700)
+    assert all(not vu.clash(STORY[a], STORY[b]) for u in units for a, b in zip(u, u[1:]))
+    assert [len(u) for u in units] == STORY_UNITS
+
+
+def said_tokens(text):
+    """What the voice says for a line: one burst a spoken token, so a hyphen word is two."""
+    return [t for w in text.split() for t in re.split(r"-+", re.sub(r"[^\w\s-]", "", w)) if t]
+
+
+def attack(studio, a_text, b_text, way, pause=0.2, comma=0.45):
+    """Moves one word across the boundary the way a wrong cut does: the lines are read with a long pause next to
+    the boundary word, and the listener gives that word no time of its own (it shares its neighbour's burst)."""
+    if len(vu.plan([0, 1], [a_text, b_text], ["A", "A"], 5, 700)) == 2:
+        return "apart"
+    a, b, seq = said_tokens(a_text), said_tokens(b_text), []
+    for i, w in enumerate(a):
+        seq += [(w, 0.22), (None, comma if way == "back" and i == len(a) - 2 else 0.03)]
+    seq[-1] = (None, pause)
+    for i, w in enumerate(b):
+        seq += [(w, 0.22), (None, comma if way == "fwd" and i == 0 else 0.03)]
+    y, true, _ = studio.voice.say(seq[:-1])
+    words, k = list(true), len(a) if way == "fwd" else len(a) - 2
+    (w0, _, _), (w1, s, e) = words[k], words[k + 1]
+    if way == "back":
+        (w0, s, e), (w1, _, _) = words[k], words[k + 1]
+    words[k:k + 2] = [(w0, s, (s + e) / 2), (w1, (s + e) / 2, e)]
+    path = studio.tmp / "attack.wav"
+    vx.write_wav(path, y, SR)
+    pieces, _ = vu.split_take([a_text, b_text], {"path": path, "words": words}, 0.85, 0.15, 0.05, studio.tmp)
+    if pieces is None:
+        return "refused"
+    right = sum((s + e) / 2 < pieces[0]["dur"] for _, s, e in true) == len(a)
+    if not all(p["ok"] for p in pieces):
+        return "lines failed"
+    return "right" if right else "WRONG"
+
+
+def test_no_pair_that_planning_joins_can_be_cut_one_word_off(studio):
+    pairs = REVIEW_PAIRS + [(R1, R2), (T1, T2), (L1, L2), (L1T, L2)] + list(zip(STORY, STORY[1:]))
+    got = Counter()
+    for a, b in pairs:
+        for way in ("fwd", "back"):
+            for pause, comma in ((0.2, 0.45), (0.15, 0.3), (0.3, 0.6)):
+                got[attack(studio, a, b, way, pause, comma)] += 1
+    assert got["WRONG"] == 0 and dict(got) == MATRIX       # 47 pairs x 2 ways x 3 timings = 282 takes
+
+
 def test_a_doubled_word_across_two_lines_is_voiced_in_two_requests(studio):
     for n, (a, b) in enumerate(((R1, R2), (T1, T2))):
         studio.voice.calls.clear()
@@ -930,6 +1040,22 @@ def test_a_unit_whose_every_take_was_refused_is_remembered_and_never_tried_as_a_
     assert json.loads((studio.out / vu.MEMO).read_text(encoding="utf-8")) == memo
 
 
+def test_a_memo_that_cannot_be_written_does_not_stop_the_single_line_fallback(studio, monkeypatch, caplog):
+    studio.voice.gaps = {0: 0.10, 1: 0.10}
+    real = open
+
+    def no_memo(path, *a, **k):
+        if str(path).endswith(vu.MEMO) and a and "w" in a[0]:
+            raise PermissionError("read-only folder")
+        return real(path, *a, **k)
+    monkeypatch.setattr("builtins.open", no_memo)
+    assert len(long(studio, scenes(LINES[:3]))) == 3
+    assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2 + [vx.spoken(t) for t in LINES[:3]]
+    assert not (studio.out / vu.MEMO).exists()
+    assert [r.getMessage() for r in caplog.records if "noted" in r.getMessage()] == [
+        "the refused unit could not be noted in units_refused.json (PermissionError); a later sitting may try it again"]
+
+
 def test_a_remembered_unit_also_keeps_its_lines_apart_when_some_are_already_voiced(studio):
     studio.voice.gaps = {0: 0.10, 1: 0.10}
     assert len(long(studio, scenes(LINES[:3]))) == 3         # refused twice, then voiced singly
@@ -944,7 +1070,8 @@ def test_a_unit_that_cut_but_failed_its_lines_is_not_remembered_and_a_bad_memo_i
     studio.voice.slur = {0: [1], 1: [1]}
     long(studio, scenes(LINES[:3]))
     assert not (studio.out / vu.MEMO).exists()
-    for bad in ("not json", "[1, 2]", '{"x": 5}', '{"x": {"lines": null}}'):
+    for bad in ("not json", "[1, 2]", '{"x": 5}', '{"x": {"lines": null}}', '{"x": {"lines": [{"a": 1}]}}',
+                '{"x": {"lines": {"a": 1}}}', '{"x": {"lines": [1]}}', '{"x": {"lines": ["a"]}, "y": []}', "null"):
         (studio.out / vu.MEMO).write_text(bad, encoding="utf-8")
         later = [SimpleNamespace(id=i, text=t, chapter="B") for i, t in zip((4, 5, 6), LINES[3:6])]
         assert vu.requests_needed(later, studio.out) == 2    # still one unit
