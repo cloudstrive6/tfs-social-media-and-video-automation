@@ -357,6 +357,204 @@ def test_a_fixed_second_try_is_used_and_saved_for_the_next_run(tmp_path):
     assert again == plan
 
 
+def revoiced() -> tuple[Script, list[dict], list[float], float]:
+    """The same script after one line was voiced again: scene 2 has a word more, so every later time has moved."""
+    lines = [LINES[0], "Tatlong dokumento ang tingnan natin ngayon.", *LINES[2:]]
+    words, starts, t = [], [], 0.4
+    for line in lines:
+        starts.append(round(t, 3))
+        for w in line.split():
+            words.append({"w": w, "t0": round(t, 3), "t1": round(t + 0.28, 3), "brk": w.endswith((".", "?", "!"))})
+            t += 0.3
+        words[-1]["brk"] = True
+        t += 0.35
+    voiced = round(t - 0.35 + 0.4, 3)
+    told = Script(scenes=[Scene(id=i + 1, chapter="", speaker="NARRATOR", text=x, visual="")
+                          for i, x in enumerate(lines)], sources=SOURCES)
+    return told, words, starts, round(voiced + sd.tail(starts, voiced), 3)
+
+
+def kept_design(tmp_path, made=None, dossier=DOSSIER, **more):
+    """Saves `made` as the design that passed for the first voicing. Returns (file, plan)."""
+    words, starts, total = timing()
+    tmp_path.mkdir(exist_ok=True)
+    saved = tmp_path / "d.json"
+    plan, _ = sd.design({"id": "sample-vertical-1"}, script(), dossier, words, starts, total, "2 IDs?", "@handle",
+                        saved=saved, call=lambda u: made or good(), check=passes, **more)
+    return saved, plan
+
+
+def never(user):
+    raise AssertionError("no call may be made here")
+
+
+def test_a_line_voiced_again_keeps_the_design_that_passed_with_one_check_and_no_new_design(tmp_path):
+    saved, first = kept_design(tmp_path)
+    told, words, starts, total = revoiced()
+    checks = []
+
+    def check(user):
+        checks.append(json.loads(user))
+        return passes(user)
+    plan, made = sd.design({"id": "sample-vertical-1"}, told, DOSSIER, words, starts, total, "2 IDs?", "@handle",
+                           saved=saved, call=never, check=check)
+    assert made == good() and len(checks) == 1               # the checker reads it once, as it would a new design
+    assert plan == sd.make_plan(good(), told, words, starts, total, "sample-vertical-1", "@handle")[0]
+    assert plan["scenes"][2]["t0"] == round(first["scenes"][2]["t0"] + 0.3, 3) and spec.check(plan) == []
+    # and it is saved for this voicing: the same call again makes no call of either kind
+    assert sd.design({"id": "sample-vertical-1"}, told, DOSSIER, words, starts, total, "2 IDs?", "@handle",
+                     saved=saved, call=never, check=never)[0] == plan
+
+
+def test_a_kept_design_that_code_refuses_for_the_new_script_is_the_one_the_designer_mends(tmp_path):
+    saved, _ = kept_design(tmp_path)
+    told, words, starts, total = revoiced()
+    asked, checks = [], []
+    dossier = DOSSIER.replace("subject to authentication", "subject to verification")   # the facts were corrected too
+    mended = sd.Design.model_validate(json.loads(json.dumps(good().model_dump()).replace("AUTHENTICATION", "VERIFICATION")))
+
+    def call(user):
+        asked.append(_payload(user))
+        return mended
+
+    def check(user):
+        checks.append(len(asked))
+        return passes(user)
+    _, made = sd.design({"id": "sample-vertical-1"}, told, dossier, words, starts, total, "2 IDs?", "@handle",
+                        saved=saved, call=call, check=check)
+    assert asked[0]["your_last_plan"] == good().model_dump()        # mended, not designed from nothing
+    told_first = asked[0]["problems_with_your_last_plan"]
+    assert told_first and all(p.startswith("try 0: ") for p in told_first) and any("AUTHENTICATION" in p for p in told_first)
+    assert checks == [1] and made == mended                         # code refused it: the checker was not asked about it
+
+
+def test_a_kept_design_the_checker_refuses_is_the_one_the_designer_mends(tmp_path):
+    saved, _ = kept_design(tmp_path)
+    told, words, starts, total = revoiced()
+    asked, checks = [], []
+
+    def call(user):
+        asked.append(_payload(user))
+        return good()
+
+    def check(user):
+        checks.append(len(asked))
+        body = json.loads(user)
+        return sd.PlanCheck(verdicts=[sd.Verdict(where=ln["where"], ok=len(checks) > 1, why="no longer what is said")
+                                      for ln in body["lines"]])
+    plan, _ = sd.design({"id": "sample-vertical-1"}, told, DOSSIER, words, starts, total, "2 IDs?", "@handle",
+                        saved=saved, call=call, check=check)
+    assert checks == [0, 1] and len(asked) == 1               # one extra check, before any designer call
+    assert asked[0]["your_last_plan"] == good().model_dump()
+    assert any("plan checker refused" in p for p in asked[0]["problems_with_your_last_plan"])
+    assert spec.check(plan) == []
+
+
+def test_the_extra_check_of_a_kept_design_does_not_cost_a_designer_try(tmp_path):
+    saved, _ = kept_design(tmp_path)
+    told, words, starts, total = revoiced()
+    asked = []
+
+    def call(user):
+        asked.append(_payload(user))
+        return good()
+    refuses = lambda user: sd.PlanCheck(verdicts=[sd.Verdict(where=ln["where"], ok=False, why="no")   # noqa: E731
+                                                  for ln in json.loads(user)["lines"]])
+    with pytest.raises(sd.DesignError):
+        sd.design({"id": "sample-vertical-1"}, told, DOSSIER, words, starts, total, "2 IDs?", "@handle",
+                  saved=saved, call=call, check=refuses)
+    assert len(asked) == sd.ATTEMPTS and all("your_last_plan" in a for a in asked)
+
+
+def test_new_review_notes_reach_the_designer_with_the_kept_design(tmp_path):
+    saved, _ = kept_design(tmp_path)
+    words, starts, total = timing()
+    asked, checks = [], []
+
+    def call(user):
+        asked.append(_payload(user))
+        return good()
+
+    def check(user):
+        checks.append(len(asked))
+        return passes(user)
+    args = ({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?", "@handle")
+    sd.design(*args, saved=saved, notes="scene 4: the second card is hard to read", call=call, check=check)
+    assert asked[0]["review_notes"] == "scene 4: the second card is hard to read"
+    assert asked[0]["your_last_plan"] == good().model_dump() and "problems_with_your_last_plan" not in asked[0]
+    assert checks == [1]                                      # the kept design was not passed on unchanged first
+    # the same holds for a new voicing with new notes, and for a file saved before notes were recorded
+    told, words2, starts2, total2 = revoiced()
+    sd.design({"id": "sample-vertical-1"}, told, DOSSIER, words2, starts2, total2, "2 IDs?", "@handle", saved=saved,
+              notes="scene 2: empty frame", call=call, check=check)
+    assert asked[1]["review_notes"] == "scene 2: empty frame" and "your_last_plan" in asked[1] and checks == [1, 2]
+    old = json.loads(saved.read_text(encoding="utf-8"))
+    assert old.pop("notes") == sd._sha("scene 2: empty frame")
+    saved.write_text(json.dumps(old), encoding="utf-8")
+    sd.design(*args, saved=saved, notes="", call=call, check=check)
+    assert len(asked) == 3 and "your_last_plan" in asked[2] and "review_notes" not in asked[2]
+
+
+def test_a_kept_design_with_a_template_now_switched_off_is_refused_and_mended(tmp_path):
+    saved, first = kept_design(tmp_path, made=charted(), dossier=DATA)
+    assert {"map", "graph"} <= {s["kind"] for s in first["scenes"]}
+    told, words, starts, total = revoiced()
+    args = ({"id": "sample-vertical-1"}, told, DATA, words, starts, total, "2 IDs?", "@handle")
+    with pytest.raises(AssertionError, match="no call may be made here"):      # it is not passed on as it stands
+        sd.design(*args, saved=saved, call=never, check=never, kinds_off=["map", "graph"])
+    asked = []
+
+    def call(user):
+        asked.append(_payload(user))
+        return good()
+    plan, _ = sd.design(*args, saved=saved, call=call, check=passes, kinds_off=["map", "graph"])
+    assert asked[0]["your_last_plan"] == charted().model_dump() and asked[0]["kinds_off"] == ["graph", "map"]
+    assert any("map" in p or "graph" in p for p in asked[0]["problems_with_your_last_plan"])
+    assert not {"map", "graph"} & {s["kind"] for s in plan["scenes"]}
+    # with the templates still allowed, the same kept design passes for the new voicing with no designer call
+    saved, _ = kept_design(tmp_path / "allowed", made=charted(), dossier=DATA)
+    plan, made = sd.design(*args, saved=saved, call=never, check=passes)
+    assert made == charted() and {"map", "graph"} <= {s["kind"] for s in plan["scenes"]}
+
+
+@pytest.mark.parametrize("spoil", ["passed", "design", "junk"])
+def test_a_spoilt_saved_design_is_never_a_starting_point(tmp_path, spoil):
+    saved, _ = kept_design(tmp_path)
+    old = json.loads(saved.read_text(encoding="utf-8"))
+    if spoil == "passed":
+        old["passed"] = "0" * 20
+    elif spoil == "design":
+        old["design"]["parts"][5]["head"] = "THE RULES"       # edited after it passed: its hash no longer fits
+    saved.write_text("{not json" if spoil == "junk" else json.dumps(old), encoding="utf-8")
+    told, words, starts, total = revoiced()
+    asked, checks = [], []
+
+    def call(user):
+        asked.append(_payload(user))
+        return good()
+
+    def check(user):
+        checks.append(len(asked))
+        return passes(user)
+    sd.design({"id": "sample-vertical-1"}, told, DOSSIER, words, starts, total, "2 IDs?", "@handle", saved=saved,
+              call=call, check=check)
+    assert len(asked) == 1 and "your_last_plan" not in asked[0] and "problems_with_your_last_plan" not in asked[0]
+    assert checks == [1]                                      # the spoilt design was not sent to the checker either
+    again = json.loads(saved.read_text(encoding="utf-8"))     # and what is saved now can be trusted next time
+    assert again["passed"] == sd._sha(good().model_dump()) and again["notes"] == sd._sha("")
+
+
+def test_the_same_script_timings_and_notes_still_make_no_call_at_all(tmp_path):
+    saved, first = kept_design(tmp_path)
+    words, starts, total = timing()
+    args = ({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?", "@handle")
+    assert sd.design(*args, saved=saved, call=never, check=never)[0] == first
+    old = json.loads(saved.read_text(encoding="utf-8"))
+    del old["notes"]                                          # a file saved before notes were recorded: the key covers them
+    saved.write_text(json.dumps(old), encoding="utf-8")
+    assert sd.design(*args, saved=saved, call=never, check=never)[0] == first
+
+
 @pytest.mark.parametrize("junk", ["[]", "null", "{}", '{"key": 1}', "not json", '{"key": "x", "design": 5}'])
 def test_an_unreadable_saved_design_is_designed_again(tmp_path, junk):
     words, starts, total = timing()

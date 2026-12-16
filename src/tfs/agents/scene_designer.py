@@ -1653,7 +1653,13 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
     allows, so read the film's length from the plan. `kinds_off` names templates this Short may not use (the ones
     still on trial, for a Short that will be posted): the designer is not offered them and a part that uses one is
     refused. A design saved for the same script, timings, notes and switched-off templates was already passed by
-    the plan checker, so a resumed job makes no new call for it."""
+    the plan checker, so a resumed job makes no new call for it.
+
+    A saved design whose script or timings have changed since (a line was voiced again) is not thrown away. It is
+    judged against what there is now, and when code finds nothing wrong the plan checker reads it once, as it would
+    a new design: if it passes, it is saved again and used with no designer call. If either refuses it, or the
+    review's notes are not the ones it was saved with, the first designer call is given it to mend. Only the very
+    design that passed is trusted so: an edited or unreadable file is designed from nothing."""
     kinds_off = tuple(sorted({str(k) for k in kinds_off or ()}))
     try:
         wrong = timing_problems(script, words, starts, total)
@@ -1671,20 +1677,41 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
                     dossier, _briefs(), list(kinds_off), voiced)
     judge = lambda one: _judge(one, script, dossier, words, starts, total, hook_text, item["id"], handle,  # noqa: E731
                                kinds_off, voiced)
+    def keep(one: Design) -> None:
+        if saved:
+            saved.write_text(json.dumps({"key": made_key, "passed": _sha(one.model_dump()), "notes": _sha(notes),
+                                         "design": one.model_dump()}, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    kept, same, noted = None, False, False
     if saved and saved.exists():
         try:
             old = json.loads(saved.read_text(encoding="utf-8"))
-            kept = Design.model_validate(old["design"])
-            if old["key"] == made_key and old["passed"] == _sha(kept.model_dump()):      # the very design that passed
-                plan, problems = judge(kept)
-                if not problems:
-                    return plan, kept
+            one = Design.model_validate(old["design"])
+            if old["passed"] == _sha(one.model_dump()):      # the very design that passed, and no other
+                kept, same, noted = one, old["key"] == made_key, old.get("notes") == _sha(notes)
         except Exception:                                    # noqa: BLE001 - any unreadable file means design again
+            pass
+        if kept is None:
             log.warning("scenes %s: saved design not usable, designing again", item["id"])
     problems: list[str] = []
     told: list[str] = []                                     # every refusal so far, so a fixed fault does not return
     tries: list[dict] = []
     made, mend = None, False
+    if kept is not None:
+        plan, problems = judge(kept)
+        if not problems and same:                            # nothing has changed since it passed: no call at all
+            return plan, kept
+        if not problems and noted:                           # a new voicing, the same notes: the checker reads it once
+            problems = check_problems(kept, check(check_ask(kept, script, dossier, hook_text)))
+            problems = problems or judge(kept)[1]
+            if not problems:
+                log.info("scenes %s: the saved design still passes, no new design made", item["id"])
+                keep(kept)
+                return plan, kept
+        if plan:                                             # the first call mends it, unless it cannot be built
+            made, mend = kept, True
+            told = [f"try 0: {p}" for p in problems]
+            log.info("scenes %s: mending the saved design (%d problems)", item["id"], len(problems))
     for n in range(ATTEMPTS):
         made = call(ask(script, dossier, words, starts, total, hook_text, told, notes, made if mend else None,
                         kinds_off))
@@ -1693,10 +1720,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
             problems = check_problems(made, check(check_ask(made, script, dossier, hook_text)))
             problems = problems or judge(made)[1]            # the answer is judged again as it stands after the call
         if not problems:
-            if saved:
-                saved.write_text(json.dumps({"key": made_key, "passed": _sha(made.model_dump()),
-                                             "design": made.model_dump()}, ensure_ascii=False, indent=1),
-                                 encoding="utf-8")
+            keep(made)
             return plan, made
         mend = bool(plan)                                    # a plan that could not be built is not one to mend
         log.warning("scenes %s: plan refused (%d problems): %s", item["id"], len(problems), "; ".join(problems[:6]))

@@ -13,7 +13,8 @@ these rules, and do not bring back a line an earlier try was refused for.
 `your_last_plan`, when present, is the plan you gave on the try before. Mend it: do not start again. Return that
 same plan with only the lines named in the newest problems changed. Every part, label and line that no problem names
 stays letter for letter as it was, because it has already passed the coded checks. A new plan brings new faults, and
-that is how a Short runs out of tries.
+that is how a Short runs out of tries. On the first try it may instead be a plan that passed for an earlier
+voicing of this script: mend it the same way, changing only what the problems and `review_notes` call for.
 
 Every line is read on its own, without the voice. A rule or recap item must carry its own subject: what a number
 counts, what a vote was on, whose rule it is. Lift the longer stretch that includes those words, or put the rest of
