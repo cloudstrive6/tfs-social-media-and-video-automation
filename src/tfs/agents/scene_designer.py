@@ -1051,37 +1051,41 @@ def _graph_problems(where: str, p: Part, tagged: list[str], sid: str) -> list[st
 
 HOOK_BIG, HOOK_SMALL = 14, 40                              # what media.scenes.spec lets the two lines of a hook hold
 DENIALS = frozenset("no not never without".split())       # a denial on the ending is copied, never composed
-# The words of a hook as they are compared: a number with its signs, or a word with every letter it has, accented
-# ones too. The card's two faces hold `%`, the peso sign and the accented Latin letters (checked in the font
-# files, see the tests), so those may stand on a hook card when the approved hook has them. Nothing else new may.
-HOOK_WORD = re.compile(SIGNED + r"|[^\W\d_]+(?:'[^\W\d_]+)?")
+# One way to read the words of a hook, used for the approved hook and for the card alike: split at spaces, and
+# take from each word only the brackets that open it and the brackets and plain marks that close it. Nothing is
+# ever taken or split inside a word, so `40%`, `500,00`, `HIGH-RISK` and `'NO` are each one word and equal only
+# themselves. Quote marks and an opening `.` or `,` stay, since `5"` and `.5` are not `5`. Capitals do not count
+# (lower(), not casefold(), which would also take a sharp s for `SS`).
+# The card's two faces hold `%`, the peso sign and the accented Latin letters (checked in the font files, see the
+# tests), so a hook that has those can be shown. They are allowed only inside the approved words of a whole card.
+HOOK_OPEN, HOOK_CLOSE = "([{" + chr(0xBF) + chr(0xA1), ".,?!:;)]}" + chr(0x2026)
 HOOK_SIGNS = "%" + chr(0x20B1) + "".join(chr(c) for c in range(0xC0, 0x100) if chr(c).isalpha())
 PIECE = re.compile(r"[,:;()\"/]|\.\.\.|[.?!](?=\s|$)|\s-+\s")       # what parts an ending into its pieces
 
 
-def hook_words(text: str) -> list[tuple[str, int, int]]:
-    """(word in small letters, start, end) for every word and number of a hook line, with places in plain(text)."""
-    return [(m.group().lower(), m.start(), m.end()) for m in HOOK_WORD.finditer(plain(text))]
+def hook_tokens(text: str) -> list[str]:
+    """Every word of plain(text) between spaces, as written, without the marks around it. A mark that stands
+    alone leaves an empty word, which is kept so that it can never be taken for nothing."""
+    return [w.lstrip(HOOK_OPEN).rstrip(HOOK_CLOSE) for w in plain(text).split()]
 
 
 def hook_shown(hook_text: str) -> list[str]:
-    """The approved hook as the words a card would show: each word as it is written, with no punctuation around it
-    but a `?` or `!` that closes it. Marks that stand alone (a dash, an ellipsis) are not words."""
+    """The approved hook as the words a card would show: each word as it is written, with no mark around it but a
+    `?` or `!` that closes it. Marks that stand alone (an ellipsis, a lone `?`) are not words."""
     out = []
-    for word in plain(hook_text).split():
-        found = hook_words(word)
-        if found:
-            core, rest = word[found[0][1]:found[-1][2]], word[found[-1][2]:]
-            out.append(core + (rest[0] if rest[:1] in ("?", "!") else ""))
+    for raw, word in zip(plain(hook_text).split(), hook_tokens(hook_text)):
+        closing = raw.lstrip(HOOK_OPEN)[len(word):]
+        if word:
+            out.append(word + (closing[0] if closing[:1] in ("?", "!") else ""))
     return out
 
 
 def hook_split(hook_text: str) -> tuple[str, str] | None:
     """The approved hook as the two lines of a hook card, with as much of it on the big line as fits, or None when
-    no break between its words leaves both lines within their budgets. Only the words count: punctuation around
-    them is not shown, so it cannot make a hook too long, and a `?` or `!` is left off when only that makes it fit."""
+    no break between its words leaves both lines within their budgets. A `?` or `!` is left off when only that
+    makes it fit."""
     said = hook_shown(hook_text)
-    bare = [w.rstrip("?!") for w in said]
+    bare = [w[:-1] if w[-1] in "?!" else w for w in said]
     for words in (said, bare[:-1] + said[-1:], bare):      # a closing mark is given up before the hook
         fits = [k for k in range(1, len(words) + 1)         # is called too long
                 if len(" ".join(words[:k])) <= HOOK_BIG and len(" ".join(words[k:])) <= HOOK_SMALL]
@@ -1091,11 +1095,12 @@ def hook_split(hook_text: str) -> tuple[str, str] | None:
 
 
 def _hook_whole(p: Part, hook_text: str) -> int:
-    """How far the approved hook reaches on a hook card that shows it whole: the place in plain(`big small`) where
-    its last word ends. 0 when there is no approved hook or the card does not start with all of it, in order."""
-    want = [t for t, _, _ in hook_words(hook_text)]
-    got = hook_words(f"{p.big} {p.small}")
-    return got[len(want) - 1][2] if want and [t for t, _, _ in got[:len(want)]] == want else 0
+    """How many words of a hook card are the approved hook, shown whole: the card's first words, read by
+    hook_tokens, are the hook's words one for one. 0 when there is no approved hook or the card does not start
+    with all of it. A mark standing alone on the card is an empty word and equals none."""
+    want = [w.lower() for w in hook_tokens(hook_text) if w]
+    got = [w.lower() for w in hook_tokens(f"{p.big} {p.small}")]
+    return len(want) if want and got[:len(want)] == want else 0
 
 
 def _hook_problems(design: Design, hook_text: str) -> list[str]:
@@ -1104,24 +1109,26 @@ def _hook_problems(design: Design, hook_text: str) -> list[str]:
     IN IMPEACHMENT`). Nothing is asked when there is no approved hook."""
     out = []
     for n, p in enumerate(design.parts):
-        if p.kind != "hook" or not hook_words(hook_text) or _hook_whole(p, hook_text):
+        if p.kind != "hook" or not any(hook_tokens(hook_text)):
             continue
         shown, split = " ".join(hook_shown(hook_text)), hook_split(hook_text)
         odd = sorted({ch for ch in shown if not FREE_TEXT.fullmatch(ch) and ch not in HOOK_SIGNS})
-        if odd:
+        if odd:                                            # said whether or not the card shows it whole
             out.append(f"part {n + 1} (hook): the approved hook {hook_text!r} cannot be shown: its words hold "
                        f"{' '.join(odd)}, which the card's lettering is not known to have. No design can pass with "
                        "this hook: it must not be rewritten here")
+        elif _hook_whole(p, hook_text):
+            continue
         elif split is None:
-            first = hook_shown(hook_text)[0].rstrip("?!")
+            first = hook_tokens(shown)[0]
             out.append(f"part {n + 1} (hook): the approved hook {hook_text!r} is {len(shown)} characters as its words "
                        f"are shown ({shown!r}) and cannot be shown whole: `big` holds {HOOK_BIG} characters and "
                        f"`small` {HOOK_SMALL}, the break falls between two words, and its first word is {len(first)} "
                        "characters long. No design can pass with this hook: it must not be shortened here")
         else:
             out.append(f"part {n + 1} (hook): `big` then `small` must show the whole approved hook {hook_text!r}, "
-                       "every word in the same order, with nothing left out, moved or put before or between its "
-                       f"words. Write `big`: {split[0]!r} (at most {HOOK_BIG} characters) and `small`: {split[1]!r} "
+                       "every word in the same order and written the same, with nothing left out, moved or put "
+                       f"before, between or inside its words. Write `big`: {split[0]!r} (at most {HOOK_BIG} characters) and `small`: {split[1]!r} "
                        f"(at most {HOOK_SMALL} characters). Words of your own may only follow it on `small`")
     return out
 
@@ -1253,27 +1260,29 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
             problems.append(f"{where} ({text!r}): {why}")
 
     problems += _hook_problems(design, hook_text or "") + _ending_problems(design, hook_text or "", dossier)
-    # A hook card that shows the approved hook whole is read as one line, `big` then `small`. The approved words
-    # were fact-checked as they stand, so they are not judged again, and a second line that is the end of the hook
-    # is not taken for words lifted out of it. Words that follow the hook are judged as on any free line, with the
-    # hook before them: they cannot lean on its denial or its numbers.
-    free: list[tuple[str, str, int]] = []
+    # A hook card that shows the approved hook whole is read as one line, `big` then `small`. Its first words are
+    # the approved ones, word for word (_hook_whole): they were fact-checked as they stand, so they are not judged
+    # again, and a second line that is the end of the hook is not taken for words lifted out of it. The words that
+    # follow are judged as on any free line, with the hook before them: they cannot lean on its denial or its
+    # numbers. The two are read apart, so no number of the one can run into a number of the other.
+    free: list[tuple[str, str, str]] = []                 # where, the approved words, the words judged here
     for n, p in enumerate(design.parts):
         where, reach = f"part {n + 1} ({p.kind})", _hook_whole(p, hook_text or "") if p.kind == "hook" else 0
         mine = [(w, t) for w, t in free_lines(design) if w.startswith(where + " ")]
         if reach:
             mine = [(w, t) for w, t in mine if w not in (f"{where} big", f"{where} small")]
-            free.append((f"{where} big and small", plain(f"{p.big} {p.small}").strip(), reach))
-        free += [(w, t, 0) for w, t in mine]
-    free += [(w, t, 0) for w, t in free_lines(design) if w.startswith("ending")]
-    for where, text, reach in free:
-        own = text[reach:]                                 # all of the line, or what follows the approved hook
-        if not FREE_TEXT.fullmatch(own) or any(not FREE_TEXT.fullmatch(ch) and ch not in HOOK_SIGNS
-                                               for ch in text[:reach]):
+            on_card = plain(f"{p.big} {p.small}").split()
+            free.append((f"{where} big and small", " ".join(on_card[:reach]), " ".join(on_card[reach:])))
+        free += [(w, "", t) for w, t in mine]
+    free += [(w, "", t) for w, t in free_lines(design) if w.startswith("ending")]
+    for where, kept, own in free:
+        text = f"{kept} {own}".strip() if kept else own
+        # a sign the card's faces hold is allowed only in the approved words, each equal to the hook's own word
+        if not FREE_TEXT.fullmatch(own) or any(not FREE_TEXT.fullmatch(ch) and ch not in HOOK_SIGNS for ch in kept):
             odd = sorted({ch for ch in text if not FREE_TEXT.fullmatch(ch)})
             problems.append(f"{where} ({text!r}) uses characters that are not allowed: {' '.join(odd)}")
             continue
-        toks, first = seq(text), len(seq(text[:reach]))
+        toks, first = seq(kept) + seq(own), len(seq(kept))
         ks = [key(t) for t in toks]
         strange = sorted({t for t in toks[first:] if not t[0].isdigit() and t not in HELPERS and not forms(t) & words})
         if strange:

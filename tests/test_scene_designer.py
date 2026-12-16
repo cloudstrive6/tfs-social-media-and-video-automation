@@ -782,11 +782,12 @@ def hooked(big: str, small: str = "", **more) -> sd.Design:
 
 
 def every(design: sd.Design, hook_text: str = APPROVED, dossier: str = FEES) -> list[str]:
-    """Every problem code finds, with nothing filtered away, and what the plan check says of the hook's two lines."""
+    """Every problem code finds, with nothing filtered away: the fact check, what the plan check says of the hook's
+    two lines, and what making the plan says."""
     found: list[str] = []
     hook = design.parts[0]
     spec._hook(found, "scene 1", {"kind": "hook", "t0": 0.0, "t1": 3.0, "big": hook.big, "small": hook.small or None})
-    return sd.fact_problems(design, script(), dossier, hook_text) + found
+    return sd.fact_problems(design, script(), dossier, hook_text) + found + plan_of(design)[1]
 
 
 def test_the_backed_design_is_clean_under_the_hook_these_tests_use():
@@ -833,7 +834,7 @@ HOOKS = [
     "WALANG KULONG SA IMPEACHMENT", "NO JAIL\tIN IMPEACHMENT", " NO JAIL IN IMPEACHMENT ", "NO JAIL IN IMPEACHMENT!!!",
     f"JOS{E_ACUTE} NOT JAILED", "REPUBLIC ACT 11055: FREE?", "FREE NATIONAL ID. ALWAYS?", "IS IT TRUE: NO ID, NO ENTRY?",
     "NO ID, NO ENTRY", "1,000 FINE PER DAY", "YOUR ID - 2 NEEDED?", "NO   FEE", "MUST ALL BANKS ACCEPT THE NATIONAL ID?",
-    "100% FREE", "50/50 SPLIT?", "#1 RULE: NO FEE", "NO FEE (FIRST CARD)", f"NO FEE{DOTS} REALLY?", "ID: 2 NEEDED", "TOP 5.",
+    "100% FREE", "50/50 SPLIT?", "HIGH-RISK? NO FEE", "NO FEE (FIRST CARD)", f"NO FEE{DOTS} REALLY?", "ID: 2 NEEDED", "TOP 5.",
     "BANKS CANNOT ASK FOR A SECOND ID", "YOU DO NOT NEED 2 IDS AT THE BANK", "IMPEACHMENT DOES NOT MEAN JAIL TIME FOR ANYONE",
     "ABCDEFGHIJKLMN " + "X" * 40,
 ]
@@ -844,7 +845,7 @@ def test_the_split_a_refusal_asks_for_is_itself_a_card_that_passes_every_check(h
     assert len(HOOKS) >= 40
     big, small = sd.hook_split(hook)
     assert len(big) <= 14 and len(small) <= 40 and big
-    assert not {DASH, CURLY, DOTS} & set(big + small) and not set("\"():;") & set(big + small)
+    assert not {DASH, CURLY, DOTS} & set(big + small) and not set("():;") & set(big + small)
     assert ", " not in big + " " + small + " "                 # a comma only inside a number
     assert every(hooked(big, small), hook) == []               # the whole list of problems, and the plan check's
     told, = [p for p in every(hooked("ASK FIRST", ""), hook) if "approved hook" in p]
@@ -854,6 +855,115 @@ def test_the_split_a_refusal_asks_for_is_itself_a_card_that_passes_every_check(h
         b, s = " ".join(words[:k]), " ".join(words[k:])
         if len(b) <= 14 and len(s) <= 40:
             assert every(hooked(b, s), hook) == [], (b, s)
+
+
+LEAKS = [                                                      # (approved hook, big, small): each passed once
+    ("40 OF CARDS", "40 %", "OF CARDS"), ("40 OF CARDS", "40 % OF CARDS", ""), ("40 OF CARDS", "40% OF CARDS", ""),
+    ("40 OF CARDS", "%40 OF CARDS", ""), ("500 FINE", PESO + " 500 FINE", ""), ("500 FINE", PESO + "500 FINE", ""),
+    ("FINE OF 500", "FINE OF " + PESO + " 500", ""), ("NO JAIL IN IMPEACHMENT", "NO % JAIL", "IN IMPEACHMENT"),
+    ("NO JAIL IN IMPEACHMENT", "NO " + PESO + " JAIL", "IN IMPEACHMENT"), ("NO JAIL", "% NO JAIL", ""),
+    ("NO JAIL", "NO JAIL %", ""), ("TOP 40", "TOP 40 %", ""), ("5 TAX ON ALL", "5 % TAX ON ALL", ""),
+    ("NO JAIL IN IMPEACHMENT", "NO " + E_ACUTE + " JAIL", "IN IMPEACHMENT"),
+    ("NO JAIL IN IMPEACHMENT", "NO JAIL", "IN IMPEACHMENT " + E_ACUTE),
+    ("FINE OF 500", "FINE OF 500,00", ""), ("FINE OF 500", "FINE OF 500,0", ""), ("ONLY 2", "ONLY 2,5", ""),
+    ("ONLY 2", "ONLY 2,500", ""), ("ONLY 2", "ONLY 2.5", ""), ("ONLY 2 IDS", "ONLY 2,5 IDS", ""), ("TOP 5", "TOP 5,5,5", ""),
+    ("TOP 5", "TOP .5", ""), ("TOP 5", "TOP ,5", ""), ("TOP 5", "TOP -5", ""), ("TOP 5", "TOP 5'", ""), ("TOP 5", 'TOP 5"', ""),
+    ("ONLY 2", "ONLY 2-3", ""), ("ONLY 2", "ONLY 2/3", ""), ("ONLY 2", "ONLY 2'5", ""), ("ONLY 2", "ONLY 2 (5)", ""),
+    ("ONLY 2", "ONLY 2,", "5"), ("ONLY 2", "ONLY 2, 5", ""), ("ONLY 2", "ONLY 2", "5"), ("ONLY 2", "ONLY 2", ",5"),
+    ("ONLY 2", "ONLY 2", ".5"), ("ONLY 2", "ONLY 2 . 5", ""), ("FINE OF 500", "FINE OF 500", "000"),
+]
+
+
+@pytest.mark.parametrize("hook, big, small", LEAKS)
+def test_no_sign_and_no_digit_rides_in_beside_an_approved_number(hook, big, small):
+    assert sd.hook_split(hook) and every(hooked(*sd.hook_split(hook)), hook) == []     # the hook itself can be shown
+    found = every(hooked(big, small), hook)
+    assert found, (big, small)
+    wanted = ("approved hook", "characters that are not allowed", "does not sit next to")
+    assert all(any(w in p for w in wanted) for p in found), found
+
+
+@pytest.mark.parametrize("tail, why", [
+    ("5", "the number '5' does not sit next to"), (",5", "the number '5' does not sit next to"),
+    (".5", "the number '5' does not sit next to"), ("5 IDS", "the number '5' does not sit next to"),
+    ("MILLION", "million"), ("PERCENT", "percent"), ("%", "characters that are not allowed"),
+])
+def test_what_follows_the_approved_hook_is_read_apart_from_its_last_number(tail, why):
+    # `MILLION` is refused here because this material never says it. Where the material does say `2 million`, it
+    # passes as it did before the hook rule: a scale word after an approved number is an open item, not a new gap
+    assert every(hooked("ONLY 2", ""), "ONLY 2") == []
+    for big, small in (("ONLY 2", tail), ("ONLY 2 " + tail, "")):
+        found = every(hooked(big, small), "ONLY 2")
+        assert found and all(why in p for p in found), found
+        assert sd._hook_whole(hooked(big, small).parts[0], "ONLY 2") == 2          # the hook is whole: its tail is not
+
+
+def test_the_card_and_the_hook_are_read_by_one_rule_word_for_word():
+    assert sd.hook_tokens("  (NO FEE): 'for' the... 40%, -5 HIGH-RISK 1,000 ? ") == [
+        "NO", "FEE", "'for'", "the", "40%", "-5", "HIGH-RISK", "1,000", ""]
+    whole = lambda big, small, hook: sd._hook_whole(hooked(big, small).parts[0], hook)     # noqa: E731
+    assert whole("no fee", "for the first card", APPROVED) == 6 and whole("(NO FEE)", "FOR THE FIRST CARD!", APPROVED) == 6
+    for big, small in (("NO , FEE", "FOR THE FIRST CARD"), ("? NO FEE", "FOR THE FIRST CARD"), ("NO-FEE", "FOR THE FIRST CARD"),
+                       ("NO FEE", "FOR THE FIRST-CARD"), ("NO FEE", "FOR 'THE' FIRST CARD"), ("NO FEES", "FOR THE FIRST CARD")):
+        assert whole(big, small, APPROVED) == 0, (big, small)
+        assert any("approved hook" in p for p in every(hooked(big, small)))
+    # a hyphen, a quote mark or a lone dash is part of the hook as it was approved, and is asked for as written
+    assert every(hooked("HIGH-RISK?", "NO FEE"), "HIGH-RISK? NO FEE") == []
+    for big in ("HIGH RISK?", "HIGHRISK?", "HIGH - RISK?"):
+        told, = [p for p in every(hooked(big, "NO FEE"), "HIGH-RISK? NO FEE") if "approved hook" in p]
+        assert "`big`: 'HIGH-RISK? NO' (at most 14 characters) and `small`: 'FEE'" in told
+    assert any("approved hook" in p for p in every(hooked("HIGH-RISK?", "NO FEE"), "HIGH RISK? NO FEE"))
+    assert every(hooked("NO JAIL - IN", "IMPEACHMENT"), f"NO JAIL {DASH} IN IMPEACHMENT") == []
+    assert any("approved hook" in p for p in every(hooked("NO JAIL IN", "IMPEACHMENT"), f"NO JAIL {DASH} IN IMPEACHMENT"))
+    # a sharp s is not `SS`, and a sign that only looks like a letter of the hook is not that letter
+    assert whole("NO PA" + chr(0xDF), "", "NO PASS") == 0 and whole("NO PASS", "", "NO PASS") == 2
+    assert any("characters that are not allowed" in p for p in every(hooked("NO JO" + chr(0x212A), ""), "NO JOK"))
+
+
+@pytest.mark.parametrize("hook, odd", [("#1 RULE: NO FEE", "#"), ("$5 FEE?", "$"), ("NO FEE + TAX", "+"),
+                                       ("N" + chr(0x41E) + " FEE", chr(0x41E)), ("NO FEE " + chr(0x1F389), chr(0x1F389))])
+def test_a_hook_with_a_sign_the_faces_were_not_checked_for_is_refused_even_when_the_card_shows_it_whole(hook, odd):
+    for big, small in (sd.hook_split(hook), ("ASK FIRST", "")):
+        told, = [p for p in every(hooked(big, small), hook) if "approved hook" in p]
+        assert "cannot be shown" in told and odd in told and "must not be rewritten" in told
+
+
+def test_no_edit_of_an_approved_word_and_no_lone_sign_among_them_leaves_the_card_whole():
+    import random
+    rnd = random.Random(20261217)
+    stock = ["NO", "NOT", "FEE", "JAIL", "ONLY", "ALL", "2", "5%", PESO + "500", "1,000", "-3", "2.5", "40", "ID", "IDs",
+             "HINDI", "NG", "THE", "FIRST", "CARD", f"ISN{CURLY}T", "JOS" + E_ACUTE, "HIGH-RISK", "2025-012", "A", "FOR", "TOP"]
+    letters = "ABXYZ0123456789%-'/&" + PESO + E_ACUTE               # none of these is a mark that is read away
+    seen = {"edit": 0, "sign": 0, "digits": 0}
+    while min(seen.values()) < 150:
+        hook = " ".join(rnd.choice(stock) + rnd.choice(["", "", "", "?", ",", ":"]) for _ in range(rnd.randint(1, 6)))
+        if not sd.hook_split(hook):
+            continue
+        card = " ".join(sd.hook_split(hook)).split()
+        count = len(sd.hook_tokens(hook))
+        shows = lambda words: sd._hook_whole(                  # noqa: E731
+            sd.Part(kind="hook", script_scenes=[1], big="X", small=" ".join(words)), "X " + hook)
+        assert shows(card) == count + 1                        # as asked for, it is whole
+        i, how = rnd.randrange(len(card)), rnd.choice(sorted(seen))
+        word = card[i]
+        if how == "edit":
+            k, new = rnd.randrange(len(word)), rnd.choice(letters)
+            way = rnd.choice(["swap", "add", "cut"])
+            if way == "swap" and new.lower() == word[k].lower() or way == "cut" and (len(word) == 1 or word[k] in "?!"):
+                continue                                       # no change, or only a closing mark was cut
+            word = {"swap": word[:k] + new + word[k + 1:], "add": word[:k] + new + word[k:], "cut": word[:k] + word[k + 1:]}[way]
+        elif how == "sign":
+            word = rnd.choice(["%", PESO, "-", ",", ".", "?", "&", "/", "'", E_ACUTE, "5"]) + " " + word
+        else:
+            core = word.rstrip("?!,.:")
+            word = core + rnd.choice(["5", "00", ",5", ".5", ",000", "%", " %"][:5 if how == "digits" else 7])
+        changed = card[:i] + [word] + card[i + 1:]
+        assert shows(changed) == 0, (hook, changed)
+        seen[how] += 1
+    # and through the whole check: a changed card is refused under the hook it changed
+    for hook, big, small in (("ONLY 2 IDS", "ONLY 25 IDS", ""), ("TOP 40", "TOP 40%", ""), ("NO FEE", "NO - FEE", ""),
+                             ("NO FEE", "N0 FEE", ""), ("5% TAX ON ALL", "5 TAX ON ALL", ""), ("5% TAX ON ALL", "5%% TAX ON ALL", "")):
+        assert any("approved hook" in p for p in every(hooked(big, small), hook)), (big, small)
 
 
 def test_a_number_in_the_approved_hook_keeps_its_sign_and_its_scale_word():
@@ -942,7 +1052,8 @@ def test_an_approved_hook_that_cannot_fit_the_card_is_said_so_and_never_shortene
     assert sd.hook_split("NO FEE FOR THE FIRST CARD") == ("NO FEE FOR THE", "FIRST CARD")
     assert sd.hook_split("UNQUESTIONABLY, NO FEE") == ("UNQUESTIONABLY", "NO FEE")           # the comma is not shown
     assert sd.hook_split("CONSTITUTIONAL? NOT ALWAYS") == ("CONSTITUTIONAL", "NOT ALWAYS")
-    assert sd.hook_split(f"NO JAIL {DASH} IN IMPEACHMENT{DOTS}") == ("NO JAIL IN", "IMPEACHMENT")
+    assert sd.hook_split(f"NO JAIL {DASH} IN IMPEACHMENT{DOTS}") == ("NO JAIL - IN", "IMPEACHMENT")   # its dash is a word
+    assert sd.hook_split('"NO JAIL" IN IMPEACHMENT?') == ('"NO JAIL" IN', "IMPEACHMENT?")              # so are its quotes
     assert sd.hook_split("2 IDs?") == ("2 IDs?", "") and sd.hook_split("") is None
     assert sd.hook_split("ABCDEFGHIJKLMNO FEE") is None        # a first word of 15 characters
     assert sd.hook_split("NO " + "X" * 41) is None and sd.hook_split("NO FEE AT ALL " + "X " * 21) is None

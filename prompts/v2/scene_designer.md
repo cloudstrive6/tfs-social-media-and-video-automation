@@ -61,8 +61,10 @@ toward every character limit.
 - `hook` (always the first part, and only there): `big` at most 14 characters, `small` at most 40. When `hook_text`
   is given, `big` then `small` show all of it, every word in the same order: start it on `big` and carry on with
   the rest on `small` (`NO FEE` / `FOR THE FIRST CARD`). Never shorten it, reorder it or put words before or between
-  its words; words of your own may only follow it on `small`. Its `%`, peso sign and accented letters are kept;
-  its other punctuation need not be. With no `hook_text`, `small` is optional.
+  its words; words of your own may only follow it on `small`. Write each of its words exactly as it is written
+  there: a number keeps its `%`, peso sign, minus, comma and point (`40%` is not `40 %`, and nothing is added to
+  it), and a hyphen, a quote mark or an accented letter stays. Only a mark that closes a word (`. , ? ! : ;`) or a
+  bracket around it may be left off. With no `hook_text`, `small` is optional.
   `prop_title` optional, at most 18: the name on a plain drawn card, for example `NATIONAL ID`. Never a real card
   design, a bank's name or a person's name.
 - `doc_list`: `sources` holds 2 or 3 source ids. Use it when the narrator says several documents are coming.
