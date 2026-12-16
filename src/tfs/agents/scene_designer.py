@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -42,6 +43,9 @@ TAIL = 0.15                  # seconds of film added after the voice track, whic
 END = 2.2                    # length of the ending scene. It comes in over the narrator's last words, so it is read
                              # while they are said; it gives way when the part before it needs the time
 EARLY = 0.12                 # a scene changes this long before its first word
+STEP = round(spec.HOLD - 0.2, 3)     # code lands the next thing on a scene at most this long after the one before
+SWEEP = 4.5                  # the longest a card's highlight is drawn for, in seconds
+FIRST = 0.75                 # a scene with nothing on it yet shows its first thing at most this long after it opens
 Kind = Literal["hook", "doc_list", "quote", "cards", "question", "map", "graph", "sources"]
 
 
@@ -135,7 +139,8 @@ class PlanCheck(BaseModel):
 
 
 # ---------------------------------------------------------------- text helpers
-PLAIN = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u00a0": " "}
+PLAIN = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u00a0": " ",
+         "\u2212": "-"}
 COUNT = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
          "nine": "9", "ten": "10", "isa": "1", "isang": "1", "dalawa": "2", "dalawang": "2", "tatlo": "3",
          "tatlong": "3", "apat": "4", "lima": "5", "limang": "5", "anim": "6", "pito": "7", "pitong": "7",
@@ -162,7 +167,10 @@ SENTENCE = re.compile(r"(?<!\bNo\.)(?<!\bno\.)(?<=[.!?;])\s+")
 
 # A number whose commas are thousands commas and nothing else: `12,400`, never `124,00` or `1,2`
 WHOLE = r"(?<![\d,])\d{1,3}(?:,\d{3})+(?!,?\d)"
-RAW = re.compile(WHOLE + r"(?:\.\d+)?|\d+(?:\.\d+)?|[a-z\u00f1]+(?:'[a-z]+)?", re.I)
+# A number as it is written, with its signs: a minus or a peso sign before it and a percent sign after it are part of
+# it, so `6.5%` is not `6.5` and `12,400` is not `-12,400`. A hyphen after a letter or a digit is no minus.
+SIGNED = r"(?:(?<![^\s(])-)?\u20b1?(?:" + WHOLE + r"(?:\.\d+)?|\d+(?:\.\d+)?)%?"
+RAW = re.compile(SIGNED + r"|[a-z\u00f1]+(?:'[a-z]+)?", re.I)
 WORD = re.compile(r"[A-Za-z0-9\u00f1\u00d1]+")
 URL = re.compile(r"(?:https?://|www\.)\S+")
 
@@ -181,7 +189,8 @@ def flat(text: str) -> str:
 def cut(text: str) -> list[tuple[str, int, int]]:
     """The words and numbers of a text as they are written, in small letters, each with where it starts and ends in
     plain(text). A number keeps its commas when they are thousands commas (`12,400`). Any other comma parts two
-    numbers, so `124,00` is `124` and `00` and can never pass for `12,400`."""
+    numbers, so `124,00` is `124` and `00` and can never pass for `12,400`. A number also keeps its minus, peso
+    and percent signs (see SIGNED)."""
     return [(m.group().lower(), m.start(), m.end()) for m in RAW.finditer(plain(text))]
 
 
@@ -322,12 +331,15 @@ def _copied(text: str, sources: list[str], guard: bool = True, tie=None) -> str:
     written as its source writes it, commas and all: `12,400` is not `12400`. With `guard`, a run is refused when
     a denying word comes before it in its sentence, or a condition (`unless`...) straight after it: leaving those
     out turns the meaning round. With `tie`, a run only counts where tie(sentence, start, end) is true."""
-    runs = _runs(text)                                       # brackets are spacing: `3(6)` is `3 6`
+    runs = _runs(text)
     if not runs:
         return text or "(empty)"
+    if odd := re.search(r"\d+,\d+", re.sub(WHOLE, " ", plain(text))):
+        return f"{odd.group()} (a comma inside a number, where no number is written that way)"
     books = [(s, cut(s)) for src in sources for s in parts(src)]
     for run in runs:
-        want = [t for t, _, _ in cut(run)]
+        said = cut(run)
+        want = [t for t, _, _ in said]
         if guard and len(want) < 2 and len(runs) > 1:        # a label may name its outlet in one word
             return f"{run.strip()} (a single word between commas)"
         found = False
@@ -337,10 +349,36 @@ def _copied(text: str, sources: list[str], guard: bool = True, tie=None) -> str:
                 end = i + len(want)
                 turned = any(denies(book, j) for j in range(i)) or any(t in AFTER for t in book[end:end + 3])
                 tied = tie is None or tie(sentence, marks[i][1], marks[end - 1][2])
-                found = found or (tied and not (guard and turned))
+                # two numbers in a row stand as the source stands them: `2023, 400` is never `2023 400`
+                apart = any(_between(plain(run), said[k], said[k + 1])
+                            != _between(sentence, marks[i + k], marks[i + k + 1])
+                            for k in range(len(want) - 1) if _digits(want[k]) and _digits(want[k + 1]))
+                # and a run does not stop on a number whose `million` comes next in the source
+                cut_short = (_digits(want[-1]) and end < len(marks)
+                             and _scale_next(sentence[marks[end - 1][2]:marks[end][2]]))
+                found = found or (tied and not apart and not cut_short and not (guard and turned))
         if not found:
             return run.strip()
     return ""
+
+
+def _digits(token: str) -> bool:
+    """True for a number token, with or without a sign before it."""
+    return any(ch.isdigit() for ch in token[:3]) and not token[0].isalpha()
+
+
+def _between(text: str, one: tuple[str, int, int], two: tuple[str, int, int]) -> str:
+    """What a text writes between two of its tokens, quotation marks left out."""
+    return text[one[2]:two[1]].replace('"', "").replace("'", "")
+
+
+def _scale_next(rest: str) -> bool:
+    """True when the text straight after a number is its scale word or letter: ` million`, `-milyong`, `M`."""
+    m = re.fullmatch(r"([ -]?)([A-Za-z\u00f1]+)", rest)
+    if not m:
+        return False
+    letter = m[2].lower() in LETTERS                         # a letter counts only when joined: `5M`, never `5 m`
+    return bool(scale_of(m[2])) and letter != bool(m[1])
 
 
 def _quote_problem(quote: str, tagged: list[str]) -> str:
@@ -356,12 +394,23 @@ def _quote_problem(quote: str, tagged: list[str]) -> str:
                 continue
             end = i + len(said)
             whole = (i == 0 or not quoted[i - 1].isalnum()) and (end == len(quoted) or not quoted[end].isalnum())
+            whole = whole and not _splits_number(quoted, i, end)
             before, after = (sentences(quoted[:i]) or [[]])[-1], seq(quoted[end:])[:3]
             if whole and not any(denies(before, j) for j in range(len(before))) and not any(t in AFTER for t in after):
                 return ""
     return ("the quote must be copied letter for letter, on whole words, from inside quotation marks on a dossier "
             "entry tagged with its source. It may not start after a word like `not` or `without` in its sentence, or "
-            "stop just before `unless` or `except`. If the dossier has no such wording, use a cards part instead")
+            "stop just before `unless` or `except`, and a number in it keeps its signs and its `million`. If the "
+            "dossier has no such wording, use a cards part instead")
+
+
+def _splits_number(text: str, i: int, end: int) -> bool:
+    """True when text[i:end] starts or stops inside a number as its source writes it: after its peso or minus sign
+    or its first digits (`400` out of `2,400`), or before its decimals, its percent sign or its scale word."""
+    starts = text[i:i + 1].isdigit() and re.search(r"(?:\d[.,]|[\u20b1$]|(?:^|[\s(])-)$", text[:i])
+    stops = text[end - 1:end].isdigit() and (re.match(r"[.,]\d|%", text[end:])
+                                             or _scale_next(re.match(r"[ -]?[A-Za-z\u00f1]*", text[end:]).group()))
+    return bool(starts or stops)
 
 
 def _mark_problem(text: str, mark: str) -> str:
@@ -412,7 +461,7 @@ OTHER = frozenset("""pacific day avenue ave street st boulevard blvd road highwa
 river lake strait sea gulf channel bulletin times star sun daily news post herald inquirer water university college
 school academy hospital airport port bridge dam hall institute bank electric airlines air mall stadium coliseum
 circle memorial shrine monument foundation corp corporation inc company hotel medical center centre city town
-volcano mountains peninsula de del dela""".split())
+volcano mountains peninsula de del dela paper envelope envelopes folder folders express hemp rope""".split())
 # Words that may stand, with a capital letter, straight before a place's name. Any other capitalised word there is a
 # title or a first name (`Senator Aurora`), or makes a longer name (`Metro Cebu`).
 LEAD_IN = frozenset("""In At From To For Of On By With And Or But The Both Within Across Around Near Outside Inside
@@ -425,8 +474,60 @@ islands strait sea bay lake river governor mayor bishop archbishop""".split())  
 # counts as the place only after a word that leads to a place (`in Rizal`, `sa Quezon`), inside a list of places
 # (`Cebu, Quezon and Rizal`) or before `Province`.
 TWO_MEANINGS = frozenset("antique kalinga aurora isabela rizal quezon quirino laguna abra".split())
-TO_A_PLACE = frozenset("in sa of from to at across near nasa mula within throughout and or pati".split())
+TO_A_PLACE = frozenset("in sa of from to at across near nasa mula within throughout".split())
 ALL_CAPS = frozenset("calabarzon mimaropa caraga".split())   # region names the material may write in capitals
+JOINS = frozenset("and or at pati".split())                  # the words that join the names of a list
+# Short titles written with a full stop. The name after one belongs to it (`Brgy. Leyte`, `Mt. Apayao`), and so does
+# the name after a lone capital letter and its stop (`U.P. Leyte`, `J. Rizal`).
+TITLES = frozenset("""Brgy Bgy Mt Mts St Sta Sto Dr Gov Sen Rep Atty Gen Col Fr Hon Mr Mrs Ms Engr Prof Pres Sec Usec
+Asec Cong Capt Lt Sgt Bro Sr Supt Insp Maj Cdr""".split())
+TITLED = re.compile(r"(?:^|[^A-Za-z])(?:" + "|".join(sorted(TITLES)) + r"|[A-Z])\.$")
+# A sentence with one of these says where something is NOT, so it names no place for a map
+NO_PLACE = re.compile(r"(?<![A-Za-z'])(?:not|no(?!\. ?\d)|never|none|neither|nor|excludes?|excluded|excluding"
+                      r"|except|rather than|instead of|hindi|di|'di|wala|walang)(?![A-Za-z])|n't\b", re.I)
+# Words that set a figure against everywhere else: copied words beside one are not about the one place named
+WIDER = re.compile(r"\b(?:nationwide|national|nationally|elsewhere|others|overall|total|buong bansa"
+                   r"|neighbou?r(?:s|ing)?)\b", re.I)
+
+
+def _item(sentence: str, toks: list, low: list[str], at: int, step: int) -> tuple[int, int] | None:
+    """The known place that ends (step -1) or starts (step 1) at toks[at], as (first, last) token places."""
+    known = geo.places()
+    for n in range(max(len(k) for k in known), 0, -1):
+        a, b = (at - n + 1, at) if step < 0 else (at, at + n - 1)
+        if a >= 0 and b < len(toks) and tuple(low[a:b + 1]) in known and all(
+                sentence[toks[j][2]:toks[j + 1][1]] in (" ", "-") for j in range(a, b)):
+            return a, b
+    return None
+
+
+def _listed(sentence: str, toks: list, low: list[str], i: int, n: int) -> bool:
+    """True when the name at toks[i:i + n] stands in a list whose other names are places too, at least one of them
+    a name with no second meaning: `Cebu, Quezon and Rizal`. `Maria, Aurora and Isabela` is a list of people."""
+    sure, first, last = False, i, i + n - 1
+    for step in (-1, 1):
+        a, b = first, last
+        while True:
+            edge = a - 1 if step < 0 else b + 1
+            if not 0 <= edge < len(toks):
+                break
+            gap = sentence[toks[edge][2]:toks[a][1]] if step < 0 else sentence[toks[b][2]:toks[edge][1]]
+            if low[edge] in JOINS and gap == " ":                # `Cebu and Rizal`, `Cebu, and Rizal`
+                far = edge + step
+                if not 0 <= far < len(toks):
+                    break
+                gap = sentence[toks[far][2]:toks[edge][1]] if step < 0 else sentence[toks[edge][2]:toks[far][1]]
+                if gap not in (" ", ", "):
+                    break
+                edge = far
+            elif gap != ", ":
+                break
+            found = _item(sentence, toks, low, edge, step)
+            if found is None:
+                return False                                     # a neighbour in the list is no place
+            a, b = found
+            sure = sure or not (a == b and low[a] in TWO_MEANINGS)
+    return sure
 
 
 def _same(found: dict) -> tuple:
@@ -447,7 +548,8 @@ def _other(sentence: str, toks: list[tuple[str, int, int]], i: int, n: int, key:
             return f"`{text}{gap}{after}` is another thing with that name, not the place"
     if i:
         before, gap = toks[i - 1][0], sentence[toks[i - 1][2]:a]
-        if gap == "-" or (gap == " " and before[0].isupper() and before not in LEAD_IN):
+        if gap == "-" or (gap == " " and before[0].isupper() and before not in LEAD_IN) or (
+                gap == ". " and TITLED.search(sentence[:a - 1])):
             return f"`{before}{gap}{text}` is a person or another thing with that name, not the place"
         if gap == " " and before.lower() == "of" and i >= 2 and sentence[toks[i - 2][2]:toks[i - 1][1]] == " ":
             head = toks[i - 2][0]
@@ -460,15 +562,14 @@ def _other(sentence: str, toks: list[tuple[str, int, int]], i: int, n: int, key:
     if sentence[max(0, a - 1):a] in tuple("/\\_@#=&?.") or re.match(r"[/\\_@=&]|\.\w", sentence[b:]):
         return f"`{text}` is part of an address or a code there"
     if n == 1 and key[0] in TWO_MEANINGS:
-        led = i > 0 and (sentence[toks[i - 1][2]:a] == ", " or (sentence[toks[i - 1][2]:a] == " "
-                                                                 and toks[i - 1][0].lower() in TO_A_PLACE))
+        led = i > 0 and sentence[toks[i - 1][2]:a] == " " and toks[i - 1][0].lower() in TO_A_PLACE
+        led = led or _listed(sentence, toks, [t.lower() for t, _, _ in toks], i, n)
         if not led and not (i + 1 < len(toks) and toks[i + 1][0].lower() == "province"):
             return (f"`{text}` is also a plain word or a person's name, and nothing there shows that it is the "
-                    "place (`in`, `sa` or `from` before it, a list of places, or `Province` after it)")
-    said = cut(sentence)
-    words = [t for t, _, _ in said]
-    if any(denies(words, j) for j, (_, start, _) in enumerate(said) if start < a):
-        return f"the sentence that writes `{text}` denies what it says (a word like `not` or `hindi` comes first)"
+                    "place (`in`, `sa` or `from` before it, a list of other places, or `Province` after it)")
+    if NO_PLACE.search(sentence):
+        return (f"the sentence that writes `{text}` denies what it says or leaves something out (it has a word like "
+                "`not`, `except` or `hindi`), so it does not show that the place is part of the story")
     return ""
 
 
@@ -478,7 +579,7 @@ def _mentions(sentence: str) -> tuple[tuple, tuple]:
     names its place there. `others` holds (place, why) for every name that does not: another thing with that name,
     a plain word, a denied sentence. A name is matched on its own capital letters, the longest name first (so `Cebu
     City` is never `Cebu`), with single spaces or hyphens between its words. Web addresses are not read."""
-    sentence = URL.sub(lambda m: " " * len(m.group()), sentence)
+    sentence = URL.sub(lambda m: " " * len(m.group()), plain(sentence))
     toks = [(m.group(), m.start(), m.end()) for m in WORD.finditer(sentence)]
     low = [t.lower() for t, _, _ in toks]
     known = geo.places()
@@ -501,19 +602,44 @@ def _mentions(sentence: str) -> tuple[tuple, tuple]:
 
 
 def _tied(sentence: str, a: int, b: int, me: tuple) -> bool:
-    """True when words copied from sentence[a:b] are about this place and no other: the copied words name it
-    themselves and name no other place, or they name none and their whole sentence names this place alone."""
+    """True when words copied from sentence[a:b] are about this place and no other. Either the copied words name it
+    themselves and no other place, or they name none and their whole sentence names this place alone. In that second
+    case the sentence may name nothing else that could be a place the map does not know: no other word with a
+    capital letter (a town, a country, a province whose borders changed), bar the sentence's first word, a lead-in
+    and a month, and no word like `nationwide` or `elsewhere`."""
     named = _mentions(sentence)[0]
     inside = {who for who, start, end in named if a <= start and end <= b}
-    return inside == {me} or (not inside and {who for who, _, _ in named} == {me})
+    if inside or {who for who, _, _ in named} != {me}:
+        return inside == {me}
+    mine = [(start, end) for _, start, end in named]
+    first = True
+    for m in WORD.finditer(sentence):
+        word, at = m.group(), m.start()
+        rest = first or any(s <= at < e for s, e in mine) or word in LEAD_IN or word in MONTH_NAMES
+        first = False
+        if word[0].isupper() and not rest:
+            return False
+    return not WIDER.search(sentence)
+
+
+def _whole(told: list[str]) -> list[str]:
+    """The same sentences, with one that was cut after a short title put back together: `Brgy.` and `Leyte has one
+    site.` are one sentence, and its `Leyte` is a village."""
+    out: list[str] = []
+    for s in told:
+        if out and TITLED.search(out[-1]):
+            out[-1] += " " + s
+        else:
+            out.append(s)
+    return out
 
 
 def _map_problems(where: str, p: Part, told: list[str], dossier: str, tagged: list[str] | None) -> list[str]:
     """Why a map's places may not be shown. `told` is every sentence of the script and of the dossier's own text
     (see reading). `tagged` is the dossier entries of the map's source, or None when the map names no usable one."""
     out = []
-    spoken = [_mentions(s) for s in told]
-    sourced = [_mentions(s) for entry in tagged or [] for s in parts(entry)]
+    spoken = [_mentions(s) for s in _whole(told)]
+    sourced = [_mentions(s) for entry in tagged or [] for s in _whole(parts(entry))]
     for n, pl in enumerate(p.places):
         name, found = f"{where} place {n + 1} ({pl.name!r})", geo.place(pl.name)
         if found is None:
@@ -548,15 +674,42 @@ def _map_problems(where: str, p: Part, told: list[str], dossier: str, tagged: li
     return out
 
 
-# Scale words and letters a source writes after a number, each with the one word it stands for
-SCALE = {"thousand": "thousand", "libo": "thousand", "k": "thousand", "million": "million", "milyon": "million",
-         "m": "million", "mn": "million", "billion": "billion", "bilyon": "billion", "b": "billion", "bn": "billion",
-         "trillion": "trillion", "trilyon": "trillion", "t": "trillion", "tn": "trillion"}
-SCALES = "|".join(sorted(SCALE, key=len, reverse=True))
+# Scale words a source writes after a number, by how they begin, each with the one word it stands for. A word is
+# matched with whatever ending it has: `millions`, `milyong`, `libong`, `bilyones`.
+STEMS = {"thousand": "thousand", "libo": "thousand", "million": "million", "milyon": "million",
+         "billion": "billion", "bilyon": "billion", "trillion": "trillion", "trilyon": "trillion",
+         "hundred": "hundred", "daan": "hundred", "dozen": "dozen", "lakh": "lakh", "crore": "crore"}
+# Short forms, matched whole. `MM` is a million only in capitals: `mm` is a length.
+SHORTS = {"mil": "million", "mio": "million", "mm": "million", "bil": "billion"}
+# Letters, a scale only when they are joined to the number (`900B`, `45k`). After a space `m` is metres and `t` is
+# tonnes as often as not, so a number followed by one of these alone is not read as a plain measure at all.
+LETTERS = {"k": "thousand", "m": "million", "mn": "million", "b": "billion", "bn": "billion", "t": "trillion",
+           "tn": "trillion"}
+_SCALE_WORD = rf"(?:{'|'.join(STEMS)})\w*|(?:{'|'.join(SHORTS)})"
+SCALE_WORD = re.compile(rf"(?<![A-Za-z])(?:{_SCALE_WORD})(?![A-Za-z])", re.I)       # wherever a sentence writes one
+UNIT = {"percentage points": "percentage points", "percent": "percent", "porsiyento": "percent",
+        "porsyento": "percent", "pesos": "pesos", "peso": "pesos", "piso": "pesos", "points": "points"}
 # What may follow a number and belongs to it: a scale word after a space or a hyphen, or its letter (`45 million`,
 # `900-million`, `900B`), then a unit word. Numbers written with different ones are different measures.
-AFTER_NUMBER = re.compile(rf"(?:[ -]?(?P<scale>{SCALES})\b)?(?: (?P<unit>percentage points|percent|pesos|points))?",
-                          re.I)
+AFTER_NUMBER = re.compile(rf"(?:(?P<letter>{'|'.join(sorted(LETTERS, key=len, reverse=True))})(?![A-Za-z])"
+                          rf"|[ -]?(?P<scale>{_SCALE_WORD})(?![A-Za-z]))?"
+                          rf"(?: (?P<unit>{'|'.join(UNIT)})(?![A-Za-z]))?", re.I)
+LONE_LETTER = re.compile(rf" (?:{'|'.join(LETTERS)}|mm)(?![A-Za-z])", re.I)
+# Money codes a source writes before a number. They are part of how it is written, as a peso sign is.
+MONEY = re.compile(r"\b(php|usd|eur|gbp|jpy|aud|cad|sgd|hkd|cny|krw|chf|inr|myr|idr|thb|vnd|aed|sar) ?$", re.I)
+# A number after one of these words (up to three words before it) is not the plain figure for its date: it is a
+# bound, an estimate, a change or a target (`less than 5%`, `about 5%`, `rose by 5%`, `a projected 30`).
+LOOSE = frozenset("""less more fewer least most over under above below about around nearly almost roughly
+approximately approx some up down by target targets targeted projected projection forecast estimated estimate expected
+halos mahigit higit kulang humigit lampas tinatayang""".split())
+
+
+def scale_of(word: str) -> str:
+    """The one scale a word or letter stands for (`milyong` is `million`), or "" when it is none."""
+    low = word.lower()
+    if low in LETTERS or low in SHORTS:
+        return "" if low == "mm" and word != "MM" else LETTERS.get(low) or SHORTS[low]
+    return next((to for stem, to in STEMS.items() if low.startswith(stem)), "")
 DIGITS = re.compile(r"\d{1,3}(?:,\d{3})+(?!\d)|\d+")
 # A number after one of these is the number of a document or of a part of one, not a measure
 NOT_COUNTED = re.compile(r"(?:\b(?:section|sec|act|memo|memorandum|article|art|order|circular|rule|resolution|bill"
@@ -621,14 +774,16 @@ def _figures(sentence: str) -> list[dict]:
             a -= 1
         before, after = sentence[:a], sentence[b:]
         tail = AFTER_NUMBER.match(after)
-        scale, unit = SCALE.get((tail["scale"] or "").lower(), ""), (tail["unit"] or "").lower()
+        written = tail["letter"] or tail["scale"] or ""
+        scale, unit = scale_of(written), UNIT.get((tail["unit"] or "").lower(), "")
         rest = after[tail.end():]
         odd = (re.search(r"[\w\u20b1$\u2212/:-]$|\d[.,]$", before) or re.match(r"[-/:]|[.,]\d", rest)
                or (not scale and after[:1].isalpha()) or (len(m.group()) > 1 and m.group()[0] == "0")
-               or NOT_COUNTED.search(before))
-        money = re.search(r"\b(php|usd) ?$", before, re.I)
+               or NOT_COUNTED.search(before) or (written and not scale) or (not written and LONE_LETTER.match(after)))
+        money = MONEY.search(before)
         out.append({"kind": "other" if odd else "count", "a": a, "b": b, "end": b if odd else b + tail.end(),
-                    "text": sentence[a:b], "scale": scale, "unit": unit, "money": money[1].lower() if money else ""})
+                    "text": sentence[a:b], "scale": scale, "unit": unit, "money": money[1].lower() if money else "",
+                    "scale_at": b + after.find(written) if written and scale and not odd else -1})
     out.sort(key=lambda o: o["a"])
     for one, two in zip(out, out[1:]):                       # `4 800` is one number, and `5 to 10` is a range
         joined = sentence[one["end"]:two["a"]] in (" ", " to ", " - ", " and ", " or ", " hanggang ")
@@ -642,11 +797,17 @@ def _series(entry: str) -> list[tuple[dict, dict]]:
     one way: each beside the date straight after it (`1,200 in 2023, 4,800 in 2024`), or each straight after its
     date (`2023: 1,200`). Every date in the sentence must have its number that way, with no other number between
     them, or the sentence gives no pairs at all: a guess could pair a value with its neighbour's year. A number in
-    a sentence that denies it gives no pair either."""
+    a sentence that denies it gives no pair either. Nor does a sentence that writes a scale word apart from its
+    numbers (`Users in millions: 5 in 2022`): the numbers would be shown without it. And a number is no pair when a
+    word just before it makes it a bound, an estimate, a change or a target (see LOOSE), or when it is where
+    something is headed (`to 30 by 2024`)."""
     out = []
     for sentence in parts(entry):
         items = _figures(sentence)
         times = [i for i, item in enumerate(items) if item["kind"] == "time"]
+        joined = {item.get("scale_at", -1) for item in items}
+        if any(m.start() not in joined and scale_of(m.group()) for m in SCALE_WORD.finditer(sentence)):
+            continue
 
         def beside(i: int, step: int) -> bool:
             j = i + step
@@ -664,6 +825,11 @@ def _series(entry: str) -> list[tuple[dict, dict]]:
         words = [t for t, _, _ in said]
         for i in times:
             count = items[i + step]
+            since = max((item["end"] for item in items if item["end"] <= count["a"]), default=0)
+            lead = re.findall(r"[a-z\u00f1]+", sentence[since:count["a"]].lower())[-3:]
+            headed = lead[-1:] == ["to"] and step < 0 and " by " in sentence[count["end"]:items[i]["a"]].lower() + " "
+            if LOOSE & set(lead) or headed:
+                continue
             if not any(denies(words, j) for j, (_, start, _) in enumerate(said) if start < count["a"]):
                 out.append((items[i], count))
     return out
@@ -675,6 +841,36 @@ def _fits(label: str, time: dict) -> bool:
     mine, whole = _when(label), _when(time["text"])
     wanted, written = [t for t, _, _ in cut(label)], [t for t, _, _ in cut(time["text"])]
     return bool(mine and whole and at(written, wanted) and (not whole[0][0] or mine[0][0] == whole[0][0]))
+
+
+MONTH_END = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+
+def _label_problems(where: str, p: Part, pairs: list[tuple[dict, dict]]) -> list[str]:
+    """Why the labels of a graph may not stand for the dates its entry gives. A label may leave out the month, the
+    quarter or the day of its date only when that part is the same on every point (every figure is for December,
+    or for the last day of its month): `2022` for a December figure beside `2024` for a January one draws thirteen
+    months as two years."""
+    months, days = set(), set()
+    for pt in p.points:
+        mine = _when(pt.label)
+        time = next((time for time, count in pairs if count["text"] == pt.value and _fits(pt.label, time)), None)
+        whole = _when(time["text"]) if time else None
+        if not mine or not whole:
+            continue
+        (_, month, day), kind = whole
+        if mine[1] == "year" and kind != "year":
+            months.add((kind.split()[0], month, day))
+        elif not mine[0][2] and day:
+            days.add("end" if day >= MONTH_END[month - 1] else day)
+    if len(months) > 1:
+        return [f"{where}: the labels are years, but the source gives these figures for different months or "
+                "quarters of their years. Label each point with the month or quarter its source gives, or use a "
+                "cards part"]
+    if len(days) > 1:
+        return [f"{where}: the labels leave out the day, but the source gives these figures for different days of "
+                "their months. Label each point with its full date, or use a cards part"]
+    return []
 
 
 def _graph_problems(where: str, p: Part, tagged: list[str], sid: str) -> list[str]:
@@ -714,7 +910,10 @@ def _graph_problems(where: str, p: Part, tagged: list[str], sid: str) -> list[st
                 homes.append(mine)
             else:
                 out.append(f"{name}: the source does not give {pt.value!r} for {pt.label!r}. A value goes with the "
-                           "year or date written beside it in its own sentence, with no other number between them")
+                           "year or date written beside it in its own sentence, with no other number between them. "
+                           "A number after `about`, `over`, `less than`, `by` or `projected` is not that date's "
+                           "plain figure, and a sentence that writes `million` or `thousand` apart from its numbers "
+                           "gives no points")
     if len(homes) < len(p.points) or not homes:
         return out
     full = [n for n in range(len(tagged)) if all(home[n] for home in homes)]
@@ -726,12 +925,13 @@ def _graph_problems(where: str, p: Part, tagged: list[str], sid: str) -> list[st
         out.append(f"{where}: the points mix units. The source must write every value the same way: the same peso "
                    "or percent sign, the same scale word (`million`) and the same unit word (`percent`, `pesos`)")
     else:
-        _, scale, unit, _ = sorted(same[0])[0]
-        needed = [w for w in (scale, *unit.split()) if w]
+        _, scale, unit, money = sorted(same[0])[0]
+        needed = [w for w in (money, scale, *unit.split()) if w]
         lacks = [w for w in needed if not any(forms(t) & forms(w) for t in seq(p.unit))]
         if lacks:
-            out.append(f"{where} unit ({p.unit!r}): the source writes `{' '.join(needed)}` after these numbers, so "
+            out.append(f"{where} unit ({p.unit!r}): the source writes `{' '.join(needed)}` with these numbers, so "
                        f"the unit line must say so. Put {' and '.join(w.upper() for w in lacks)} in `unit`")
+        out += _label_problems(where, p, series[full[0]])
     order, kinds = [w[0] for w in whens], {w[1] for w in whens}
     if len(kinds) > 1:
         out.append(f"{where}: the labels mix periods ({', '.join(sorted(kinds))}). Use one kind for every point")
@@ -741,13 +941,23 @@ def _graph_problems(where: str, p: Part, tagged: list[str], sid: str) -> list[st
         out.append(f"{where}: the years are not evenly spaced ({', '.join(str(o[0]) for o in order)}), but the "
                    "graph draws its points the same distance apart. Use years that are evenly spaced, or a cards "
                    "part")
+    elif next(iter(kinds), "").split()[0] in ("month", "quarter") and len(
+            {12 * b[0] + b[1] - 12 * a[0] - a[1] for a, b in zip(order, order[1:])}) > 1:
+        out.append(f"{where}: the {next(iter(kinds)).split()[0]}s are not evenly spaced "
+                   f"({', '.join(pt.label for pt in p.points)}), but the graph draws its points the same distance "
+                   "apart. Use periods that are evenly spaced, or a cards part")
     return out
 
 
-def fact_problems(design: Design, script: Script, dossier: str, hook_text: str = "") -> list[str]:
+def fact_problems(design: Design, script: Script, dossier: str, hook_text: str = "",
+                  kinds_off: tuple[str, ...] = ()) -> list[str]:
     """Anything on screen that the fact-checked material does not back. An empty list means code found nothing made
-    up. See the module text for the rules."""
-    problems: list[str] = []
+    up. See the module text for the rules. A part whose template is in `kinds_off` is refused whatever it shows:
+    that template is still on trial and is not for this Short."""
+    problems: list[str] = [
+        f"part {n + 1} ({p.kind}): the `{p.kind}` template is switched off for this Short and may not be used. "
+        "Show this part with `cards` or another template instead" for n, p in enumerate(design.parts)
+        if p.kind in kinds_off]
     lines = source_lines(script, dossier)
     if not lines:
         return ["the source list has no line that starts with a source id like [S1], so nothing can be shown under a "
@@ -755,6 +965,9 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
     said = " ".join(sc.text for sc in script.scenes)
     material = [dossier, said, hook_text]                 # never the source list: its web addresses hold stray digits
     words = set().union(*(forms(t) for m in material for t in seq(m) if not t[0].isdigit()))
+    # a scale or unit word the material writes in Tagalog may be shown in English: `milyong` as MILLION, `piso` as PESOS
+    words |= set().union(*(forms(w) for m in material for t in seq(m) if not t[0].isdigit() and len(t) > 2
+                           for w in (scale_of(t), *UNIT.get(t, "").split()) if w))
     singles = {key(t) for m in material for t in seq(m)}
     joined = set().union(*(pairs(m) for m in material))
     told = [s for m in [*dossier.splitlines(), *(sc.text for sc in script.scenes), hook_text] for s in sentences(m)]
@@ -922,11 +1135,18 @@ def clamp(x: float, lo: float, hi: float) -> float:
 def in_order(words: list[dict]) -> list[dict]:
     """The same words, in the order they were given, with start times that never run backwards. A voice's word
     timings can put a short word a hair before the one it follows (`9 to 5` came out timed as `9 5 to`). Reading
-    such words in time order would swap them on screen, so each start is held at or after the one before it."""
+    such words in time order would swap them on screen, so each start is held at or after the one before it. One
+    wild start must not drag the words after it: a start later than the starts of both of the next two words is the
+    odd one, and it is the one pulled down, to the next word's start. And no word starts after its own end."""
+    given = [(min(float(w["t0"]), float(w["t1"])), float(w["t1"])) for w in words]
     out: list[dict] = []
-    for w in words:
-        t0 = max(float(w["t0"]), out[-1]["t0"] if out else 0.0)
-        out.append({**w, "t0": t0, "t1": max(float(w["t1"]), t0)})
+    for i, w in enumerate(words):
+        t0, t1 = given[i]
+        if i + 2 < len(words) and t0 > given[i + 1][0] and t0 > given[i + 2][0]:
+            t0 = given[i + 1][0]
+            t1 = min(t1, max(t0, given[i + 1][0]))
+        t0 = max(t0, out[-1]["t0"] if out else 0.0)
+        out.append({**w, "t0": t0, "t1": max(t1, t0)})
     return out
 
 
@@ -977,13 +1197,15 @@ def captions(words: list[dict], total: float) -> list[dict]:
     return out
 
 
-def tail(starts: list[float], voiced: float) -> float:
+def tail(starts: list[float], voiced: float, kind: str = "") -> float:
     """Seconds of film to add after the voice track. Usually TAIL: the ending comes in over the narrator's last
-    words. A last script scene too short to hold both its own template and the ending gets the time it lacks, so a
-    short closing line never makes a plan impossible."""
+    words. A last part too short to hold both its own template and the ending gets the time it lacks, so a short
+    closing line never makes a plan impossible. `kind` is that part's template and `starts[-1]` the second its first
+    words are spoken. Before a design exists the kind is not known, and the template that needs the longest is
+    assumed: that is the most film a plan may ask for, and make_plan gives back what its own last part leaves over."""
     longest = max(v for k, v in spec.SHORTEST.items() if k not in ("hook", "end"))
     room = voiced - (starts[-1] - EARLY) if starts else voiced
-    return round(max(TAIL, longest + 0.2 + spec.SHORTEST["end"] - room), 3)
+    return round(max(TAIL, spec.SHORTEST.get(kind, longest) + 0.2 + spec.SHORTEST["end"] - room), 3)
 
 
 def timing_problems(script: Script, words, starts, total) -> list[str]:
@@ -1003,9 +1225,52 @@ def timing_problems(script: Script, words, starts, total) -> list[str]:
     return [f"no word timings for script scenes {quiet}: captions and cues cannot follow the voice"] if quiet else []
 
 
+def _soon(want: float, before: float) -> float:
+    """The time a thing wants, unless that would leave its scene standing for longer than the hold allows since the
+    thing before it: then it lands STEP after that. A cue is there to keep step with the voice, never to hold the
+    picture still."""
+    return want if want <= before + spec.HOLD else round(before + STEP, 3)
+
+
+def _paced(wants: list[float], since: float, lo: float, hi: float, gap: float | None = None) -> list[float]:
+    """Times for things that land one after another on a scene, each as near the time it wants as these allow: inside
+    lo..hi, and never longer after the one before it than the hold allows (after `since` for the first; see _soon).
+    With `gap`, each also comes at least that long after the one before."""
+    out: list[float] = []
+    for want in wants:
+        before = out[-1] if out else since
+        t = _soon(want, before)
+        if gap is not None and out:
+            t = max(t, before + gap)
+        out.append(clamp(t, lo, hi))
+    return out
+
+
+def _write_in(count: int, lo: float, done: float) -> list[float]:
+    """The times at which a text of `count` words is written in, a few words at a time, from lo to done."""
+    steps = max(1, min(count, max(2, round((done - lo) / 0.55) + 1)))
+    return [round(lo + i * (done - lo) / max(1, steps - 1), 3) for i in range(steps)]
+
+
+def _beats(s: dict) -> dict:
+    """The same scene with a beat in every stretch that would stand for longer than the hold allows. A template has
+    only so much to land (one card, one line, one place), and a part may still be long: there the page gives what is
+    on screen a small, quick swell at each beat. Beats only fill what is left once everything has been spread."""
+    if s["kind"] in spec.MOVING:
+        return s
+    beats: list[float] = []
+    for a, b in spec.stands(s):
+        if b - a > spec.HOLD - 0.01:
+            n = math.ceil((b - a) / STEP)
+            beats += [round(a + k * (b - a) / n, 3) for k in range(1, n)]
+    return {**s, "beats_t": beats} if beats else s
+
+
 def make_plan(design: Design, script: Script, words: list[dict], starts: list[float], total: float, item_id: str,
-              handle: str = "") -> tuple[dict, list[str]]:
-    """(plan, problems). `total` is the whole film, tail() included. The plan is only usable when problems is empty."""
+              handle: str = "", voiced: float | None = None) -> tuple[dict, list[str]]:
+    """(plan, problems). `total` is the whole film, tail() included: the longest it may be. With `voiced`, the length
+    of the voice track, the film ends as soon after the voice as this design's own last part and the ending allow.
+    The plan is only usable when problems is empty."""
     ids = [sc.id for sc in script.scenes]
     covered = [sid for p in design.parts for sid in p.script_scenes]
     if covered != ids:
@@ -1021,6 +1286,8 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
     labels = {lab.source: lab.label for lab in design.labels}
     first = dict(zip(ids, starts))
     cuts = [0.0] + [round(first[p.script_scenes[0]] - EARLY, 3) for p in design.parts[1:]]
+    if voiced is not None and len(cuts) > 1:               # no more film after the voice than this last part needs
+        total = min(total, round(voiced + tail([cuts[-1] + EARLY], voiced, design.parts[-1].kind), 3))
     need = spec.SHORTEST.get(design.parts[-1].kind, spec.SHORT) + 0.2      # what the last part must keep
     end_t0 = round(total - min(END, max(spec.SHORTEST["end"], total - cuts[-1] - need)), 3)
     cuts.append(end_t0)
@@ -1039,18 +1306,29 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
                 s["prop_t"] = clamp(cue if cue is not None else t0 + 0.55 * d, t0 + 0.25, t1 - 0.45)
         elif p.kind == "doc_list":
             s["docs"] = [labels.get(sid, "") for sid in p.sources]
-            s["docs_t"] = clamp(cue if cue is not None else t0 + 0.15, t0, t1 - 0.45)
+            # the screen is empty until the first document lands, so a cue later than FIRST is not waited for
+            s["docs_t"] = clamp(min(cue, t0 + FIRST) if cue is not None else t0 + 0.15, t0, t1 - 0.45)
             if t1 - s["docs_t"] > spec.HOLD:               # a long scene pins its documents one by one
-                step = min(2.4, (t1 - 0.6 - s["docs_t"]) / len(p.sources))
+                step = min(STEP, (t1 - s["docs_t"]) / max(1, len(p.sources)))
                 s["each_t"] = [clamp(s["docs_t"] + i * step, t0, t1 - 0.45) for i in range(len(p.sources))]
         elif p.kind == "quote":
             s |= {"label": labels.get(p.source, ""), "quote": p.quote}
             if p.mark:
                 s["mark"] = p.mark
+            # The sheet lands and opens early, whatever the cue, and the words are written in a few at a time. The
+            # highlight starts on its cue when that comes within STEP of the words, and is drawn to the end of the
+            # scene. With nothing to highlight the words alone are spread, and beats fill what is left.
             mark = clamp(cue if cue is not None else t0 + 0.4 * d, t0 + 1.6, t1 - 1.2)
-            sheet = round(max(t0 + 0.7, mark - 0.45 - 2.4), 3)     # a folded sheet does not wait long to open
-            s |= {"label_t": round(t0 + 0.1, 3), "sheet_t": sheet, "open_t": round(mark - 0.45, 3), "mark_t": mark,
-                  "mark_end_t": clamp(t1 - 0.8, mark + 0.4, t1 - spec.LEAD)}
+            opened = round(min(mark - 0.45, t0 + 1.3), 3)
+            shown, count = round(opened + 0.3, 3), len(p.quote.split())
+            s |= {"label_t": round(t0 + 0.1, 3), "sheet_t": round(t0 + 0.7, 3), "open_t": opened}
+            if p.mark:
+                mark = _soon(mark, shown)
+                s |= {"mark_t": mark, "mark_end_t": clamp(t1 - 0.8, mark + 0.4, t1 - spec.LEAD)}
+                done = max(shown, mark - 0.25)
+            else:
+                done = shown + max(0.0, min(0.5 * (count - 1), 0.6 * (t1 - 0.6 - shown)))
+            s["build_t"] = _write_in(count, shown, done)
         elif p.kind == "cards":
             s["cards"] = _cards(p, labels, words, t0, t1)
         elif p.kind == "question":
@@ -1059,9 +1337,10 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
                 s["lead_t"] = clamp(t0 + 0.25, t0, t1 - 0.45)
             s["lines"] = list(p.lines)
             bubble = clamp(cue if cue is not None else t0 + 0.3 * d, t0 + 0.3, t1 - 1.2)
-            s["bubble_t"] = bubble
-            room = max(0.0, (t1 - 0.45) - (bubble + 0.4))
-            step = min(0.6, room / max(1, len(p.lines) - 1)) if len(p.lines) > 1 else 0.0
+            # with no lead the screen is empty until the bubble comes, so it comes at once
+            bubble = s["bubble_t"] = _soon(bubble, s["lead_t"]) if p.lead else min(bubble, round(t0 + FIRST, 3))
+            # the lines are spread over the rest of the scene, as the rows of a recap are
+            step = min(STEP, max(0.0, t1 - (bubble + 0.4)) / max(1, len(p.lines)))
             s["lines_t"] = [clamp(bubble + 0.4 + i * step, bubble, t1 - 0.45) for i in range(len(p.lines))]
         elif p.kind == "sources":
             s["head"] = p.head
@@ -1071,15 +1350,12 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
             # follow line after them, so the board is built while the narrator talks and never stands finished
             lo, hi = t0 + 0.4, t1 - 0.7
             step = max(0.0, hi - lo) / (len(p.items) + bool(p.mark))
-            times: list[float] = []
-            for i, it in enumerate(p.items):
-                said = find(it.cue, words, t0, t1) if it.cue else None
-                want = said if said is not None else lo + i * step
-                times.append(clamp(max(want, times[-1] + 0.3) if times else want, lo, hi))
+            said = [find(it.cue, words, t0, t1) if it.cue else None for it in p.items]
+            times = _paced([at if at is not None else lo + i * step for i, at in enumerate(said)], t0, lo, hi, 0.3)
             s["items"] = [{"rule": it.rule, "label": labels.get(it.source, ""), "in_t": t}
                           for it, t in zip(p.items, times)]
-            if p.mark:
-                s["mark_t"] = clamp(max(times[-1] + 0.3, (times[-1] + hi) / 2), lo, hi)
+            if p.mark and times:
+                s["mark_t"] = clamp(_soon(max(times[-1] + 0.3, (times[-1] + hi) / 2), times[-1]), lo, hi)
             if handle:
                 s["follow_t"] = clamp(cue if cue is not None else hi, t0, t1 - 0.55)
         elif p.kind == "map":
@@ -1105,7 +1381,7 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
             "captions": captions(words, total), "scenes": scenes}
     if handle:
         plan["handle"] = handle
-    plan["scenes"] = [_dated(s) for s in scenes]
+    plan["scenes"] = [_dated(_beats(s)) for s in scenes]
     return plan, spec.check(plan)
 
 
@@ -1135,17 +1411,12 @@ def _dated(node):
 def _landings(said: list[str], words: list[dict], t0: float, t1: float, first: float,
               gap: float | None = None) -> list[float]:
     """A time for each place or point: when the narrator says its cue, or else spread over the scene after `first`
-    seconds. With `gap`, each comes at least that long after the one before, because a line is drawn in order."""
+    seconds, and never more than STEP after the one before (see _paced). With `gap`, each comes at least that long
+    after the one before, because a line is drawn in order."""
     lo, hi = t0 + first, t1 - 0.45
     step = max(0.0, t1 - lo) / max(1, len(said))             # spread over the whole scene: none left standing
-    out: list[float] = []
-    for n, cue in enumerate(said):
-        at_cue = find(cue, words, t0, t1) if cue else None
-        want = at_cue if at_cue is not None else lo + n * step
-        if gap is not None and out:
-            want = max(want, out[-1] + gap)
-        out.append(clamp(want, lo, hi))
-    return out
+    at_cue = [find(cue, words, t0, t1) if cue else None for cue in said]
+    return _paced([at if at is not None else lo + n * step for n, at in enumerate(at_cue)], t0, lo, hi, gap)
 
 
 def _cards(p: Part, labels: dict[str, str], words: list[dict], t0: float, t1: float) -> list[dict]:
@@ -1166,20 +1437,26 @@ def _cards(p: Part, labels: dict[str, str], words: list[dict], t0: float, t1: fl
         said = [find(card.cues[i], words, t0, t1) if i < len(card.cues) and card.cues[i] else None
                 for i in range(len(card.rules))]
         # The first rule starts with its card and is written a few words at a time up to its cue, where the
-        # highlight lands. With no cue, or one too close to the card, it takes about a second.
-        soon = min(lo + 1.3, max(lo + 0.5, hi - 0.6))           # sooner on a card that has little time left
-        peak = clamp(said[0] if said and said[0] is not None and said[0] > lo + 0.6 else soon, lo, hi)
-        done = max(lo, peak - 0.25)
+        # highlight lands. With no cue, or one too close to the card, it takes about a second, and longer on a
+        # long scene with many words. A cue never parts two words by more than STEP.
         count = len(card.rules[0].split()) if card.rules else 0
-        steps = max(1, min(count, max(2, round((done - lo) / 0.55) + 1)))
-        c["build_t"] = [round(lo + i * (done - lo) / max(1, steps - 1), 3) for i in range(steps)]
-        c["rules_t"] = [round(lo, 3)] + [clamp(said[i] if said[i] is not None else peak + 0.5 + 0.9 * (i - 1), lo, hi)
-                                         for i in range(1, len(card.rules))]
+        soon = min(lo + 1.3, max(lo + 0.5, hi - 0.6))           # sooner on a card that has little time left
+        soon = max(soon, lo + 0.25 + min(0.5 * (count - 1), 0.45 * (hi - lo)))
+        peak = clamp(said[0] if said and said[0] is not None and said[0] > lo + 0.6 else soon, lo, hi)
+        peak = min(peak, round(lo + STEP * max(1, count - 1), 3))
+        done = max(lo, peak - 0.25)
+        c["build_t"] = _write_in(count, lo, done)
+        last = peak
         if card.mark:
             c["mark"] = card.mark
             c["mark_t"] = peak
-            # the highlight is drawn slowly enough that the card is not left standing before the next thing lands
-            c["mark_end_t"] = round(min(max(peak + 0.5, min(hi - 2.4, peak + 2.5)), t1 - spec.LEAD - 0.01), 3)
+            # the highlight is drawn across what is left of a long scene, for SWEEP seconds at most
+            last = c["mark_end_t"] = round(min(max(peak + 0.5, min(hi - 0.9, peak + SWEEP)), t1 - spec.LEAD - 0.01), 3)
+        later = _paced([said[i] if said[i] is not None else peak + 0.5 + 0.9 * (i - 1)
+                        for i in range(1, len(card.rules))], last, lo, hi)
+        c["rules_t"] = [round(lo, 3), *later]
+        if n == 0 and two and in_t > max(last, *later, done) + STEP:
+            in_t = round(max(last, *later, done) + STEP, 3)   # the second card does not wait on a first that is done
         out.append(c)
     return out
 
@@ -1222,14 +1499,16 @@ def shotlist(plan: dict, script: Script, starts: list[float]) -> ShotList:
 
 # ---------------------------------------------------------------- the model calls
 def ask(script: Script, dossier: str, words: list[dict], starts: list[float], total: float, hook_text: str,
-        problems: list[str], notes: str = "", last: Design | None = None) -> str:
+        problems: list[str], notes: str = "", last: Design | None = None, kinds_off: tuple[str, ...] = ()) -> str:
     ends = [*starts[1:], total - END]                       # the ending comes in over the last part
     body = {
         "script": [{"id": sc.id, "text": sc.text, "starts": round(st, 2), "seconds": round(en - st, 2)}
                    for sc, st, en in zip(script.scenes, starts, ends)],
         "hook_text": hook_text, "dossier": dossier,
         "sources": [f"[{k}] {v}" for k, v in source_lines(script, dossier).items()],
-        "shortest_seconds": {k: v for k, v in spec.SHORTEST.items() if k != "end"},
+        # only the templates this Short may use are offered; the ones held back are named, so none is tried
+        "shortest_seconds": {k: v for k, v in spec.SHORTEST.items() if k != "end" and k not in kinds_off},
+        "kinds_off": sorted(kinds_off),
     }
     if notes:
         body["review_notes"] = notes
@@ -1241,11 +1520,12 @@ def ask(script: Script, dossier: str, words: list[dict], starts: list[float], to
 
 
 def _judge(made: Design, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
-           hook_text: str, item_id: str, handle: str) -> tuple[dict, list[str]]:
+           hook_text: str, item_id: str, handle: str, kinds_off: tuple[str, ...] = (),
+           voiced: float | None = None) -> tuple[dict, list[str]]:
     """(plan, problems) from the coded checks. Any fault in an odd answer is a problem, never a crash."""
     try:
-        problems = fact_problems(made, script, dossier, hook_text)
-        plan, more = make_plan(made, script, words, starts, total, item_id, handle)
+        problems = fact_problems(made, script, dossier, hook_text, kinds_off)
+        plan, more = make_plan(made, script, words, starts, total, item_id, handle, voiced)
         return plan, problems + more
     except Exception as e:                                   # noqa: BLE001 - a model answer may be any shape
         log.exception("scenes %s: the plan could not be built", item_id)
@@ -1264,9 +1544,14 @@ def _briefs() -> str:
 
 def design(item: dict, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
            hook_text: str = "", handle: str = "", saved: Path | None = None, notes: str = "",
-           call=None, check=None) -> tuple[dict, Design]:
-    """(plan, design) for this script, or DesignError. `total` includes tail(). A design saved for the same script,
-    timings and notes was already passed by the plan checker, so a resumed job makes no new call for it."""
+           call=None, check=None, kinds_off=(), voiced: float | None = None) -> tuple[dict, Design]:
+    """(plan, design) for this script, or DesignError. `total` includes tail(): it is the longest the film may be,
+    and with `voiced` (the length of the voice track) the plan ends as soon after the voice as its own last part
+    allows, so read the film's length from the plan. `kinds_off` names templates this Short may not use (the ones
+    still on trial, for a Short that will be posted): the designer is not offered them and a part that uses one is
+    refused. A design saved for the same script, timings, notes and switched-off templates was already passed by
+    the plan checker, so a resumed job makes no new call for it."""
+    kinds_off = tuple(sorted({str(k) for k in kinds_off or ()}))
     try:
         wrong = timing_problems(script, words, starts, total)
     except Exception as e:                                   # noqa: BLE001 - timings of any shape
@@ -1280,13 +1565,15 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         call = call or (lambda user: llm.structured(AGENT, user, Design))
         check = check or (lambda user: llm.structured(CHECKER, user, PlanCheck))
     made_key = _sha([[sc.id, sc.text] for sc in script.scenes], starts, total, hook_text, notes, script.sources,
-                    dossier, _briefs())
+                    dossier, _briefs(), list(kinds_off), voiced)
+    judge = lambda one: _judge(one, script, dossier, words, starts, total, hook_text, item["id"], handle,  # noqa: E731
+                               kinds_off, voiced)
     if saved and saved.exists():
         try:
             old = json.loads(saved.read_text(encoding="utf-8"))
             kept = Design.model_validate(old["design"])
             if old["key"] == made_key and old["passed"] == _sha(kept.model_dump()):      # the very design that passed
-                plan, problems = _judge(kept, script, dossier, words, starts, total, hook_text, item["id"], handle)
+                plan, problems = judge(kept)
                 if not problems:
                     return plan, kept
         except Exception:                                    # noqa: BLE001 - any unreadable file means design again
@@ -1296,12 +1583,12 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
     tries: list[dict] = []
     made, mend = None, False
     for n in range(ATTEMPTS):
-        made = call(ask(script, dossier, words, starts, total, hook_text, told, notes, made if mend else None))
-        plan, problems = _judge(made, script, dossier, words, starts, total, hook_text, item["id"], handle)
+        made = call(ask(script, dossier, words, starts, total, hook_text, told, notes, made if mend else None,
+                        kinds_off))
+        plan, problems = judge(made)
         if not problems:
             problems = check_problems(made, check(check_ask(made, script, dossier, hook_text)))
-            problems = problems or _judge(made, script, dossier, words, starts, total, hook_text, item["id"],
-                                          handle)[1]          # the answer is judged again as it stands after the call
+            problems = problems or judge(made)[1]            # the answer is judged again as it stands after the call
         if not problems:
             if saved:
                 saved.write_text(json.dumps({"key": made_key, "passed": _sha(made.model_dump()),

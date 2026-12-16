@@ -629,10 +629,9 @@ def _scenes_video(item: dict, d: Path, script: Script, hook_text: str = "") -> l
         deadline = now()
     clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline)
     _check_names(item, d)
-    voice, starts, total, _ = atlas_plan.assemble(clips, script.scenes, "vertical")
+    voice, starts, voiced, _ = atlas_plan.assemble(clips, script.scenes, "vertical")
     words = sd.in_order(atlas_plan.caption_words(clips, starts))
-    total = round(total + sd.tail(starts, total), 3)        # a short breath after the voice, then the film ends
-    voice = np.pad(voice.astype(np.float32), (0, max(0, int(total * atlas_plan.SR) - len(voice))))
+    longest = round(voiced + sd.tail(starts, voiced), 3)    # the most film the plan may ask for after the voice
     fixes = _fixes(d)
     done = fixes.setdefault("replanned", {})
     pending = {k: n for k, n in fixes["images"].items() if fixes["attempts"].get(k, 0) > done.get(k, 0)}
@@ -641,8 +640,10 @@ def _scenes_video(item: dict, d: Path, script: Script, hook_text: str = "") -> l
         (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
     notes = "".join(f"\n- {k}: {n}" for k, n in sorted(fixes["images"].items()))
     handle = str(channel().get("channel", {}).get("handle") or "")
-    plan, _ = sd.design(item, script, _dossier(d), words, starts, total, hook_text, handle,
-                        saved=d / "scenes_design.json", notes=notes)
+    plan, _ = sd.design(item, script, _dossier(d), words, starts, longest, hook_text, handle,
+                        saved=d / "scenes_design.json", notes=notes, kinds_off=_trial_kinds(item), voiced=voiced)
+    total = plan["duration"]                                # a short breath after the voice, then the film ends
+    voice = np.pad(voice.astype(np.float32), (0, max(0, int(total * atlas_plan.SR) - len(voice))))
     (d / "scenes.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
     picture = work / "picture.mp4"
     scenes_page.render(plan, work / "scenes", picture)
@@ -1086,6 +1087,12 @@ def _alert_once(key: str, text: str, hours: int = 6) -> None:
 def _is_sample(item: dict) -> bool:
     """A `tfs sample` piece: its id AND the marker `_schedule` checks before booking. Either one alone is not enough."""
     return item["id"].startswith("sample-") and (item.get("data") or {}).get("sample") is True
+
+
+def _trial_kinds(item: dict) -> list[str]:
+    """The scene templates this item may not use: the ones still on trial (`video.scenes_trial_kinds`), for anything
+    that will be posted. Only a sample may show them."""
+    return [] if _is_sample(item) else [str(k) for k in channel().get("video", {}).get("scenes_trial_kinds") or []]
 
 
 def produce(item_id: str) -> bool:

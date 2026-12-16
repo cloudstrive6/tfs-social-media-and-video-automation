@@ -57,14 +57,22 @@ from another source need not be on the same card, as long as its own card or lin
 judged like any other free line, even when it matches `hook_text`.
 
 Code has already checked the parts of a `map` and a `graph` that can be checked by matching text. On a map: the
-name is one the map can draw, some sentence names it with its capital letters and not as part of a longer name, a
-note is copied from a sentence about that place, and the source shown below names every place. On a graph: every
-value is written in one dossier entry beside the year or date it is shown with, the points are in time order and
-evenly spaced when they are years, and all carry the same signs and scale word. Do not spend your verdict
-repeating those checks. Code cannot read meaning, so the rest of the list above is yours: whether the place is
-what the heading says, whether the name is really the place and not a person or thing code did not know, whether
-the points are one measure, whether a forecast stands beside actual figures, whether periods were left out, and
-what the title and unit claim.
+name is one the map can draw, some sentence with no denying word in it (`not`, `no`, `except`, `hindi`...) names
+it with its capital letters and not as part of a longer name or after a short title (`Brgy.`, `Mt.`), a note is
+copied from a sentence that names that place and has no other capitalised word after its first (bar a month) and
+no `nationwide` or `total`, and the source shown below names every place. On a graph: every value is written in
+one dossier entry beside the year or date it is shown with, no value comes within three words after a hedging
+word from a fixed list (`about`, `over`, `less`, `by`, `projected`, `target`...), the points are in time order
+and evenly spaced when they are years, months or quarters, a month or day is dropped from the labels only when it
+is the same on every point, all values carry the same signs and scale word, and a scale word, unit word or money
+code written with the numbers is on the unit line. Code knows only the scale words and hedging words on its
+lists, and only when they stand where it looks. Do not spend your verdict repeating those checks. Code cannot
+read meaning, so the rest of the list above is yours: whether the place is what the heading says, whether the
+name is really the place and not a person or thing code did not know (a surname after `of`, `from` or `to`, a
+team, a ship, an office), whether the sentence that names it says the thing happens there (not a rumour, a
+question or a place that was dropped), whether the points are one measure, whether a forecast, an estimate or a
+change stands beside actual figures in words code does not know, whether a scale is given somewhere code did not
+look (a table heading, an earlier sentence), whether periods were left out, and what the title and unit claim.
 
 A `map` or `graph` gets one verdict for the whole picture, under its own `where`. Its heading, title, unit and notes
 are also in `lines` on their own and get their own verdicts.

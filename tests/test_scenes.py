@@ -445,3 +445,56 @@ def test_the_real_page_builds_every_template_and_names_a_text_that_cannot_fit(tm
     page.build_project(wide, tmp_path / "wide")
     with pytest.raises(page.PlanError, match="text does not fit its box: WWWW"):
         page.confirm(tmp_path / "wide")
+
+
+def test_the_real_page_builds_late_beats_and_a_quote_written_in_by_stages(tmp_path):
+    """What code adds to a long part: `beats_t` on every template that can stand, and a quote's `build_t`."""
+    sp = charted()
+    for s in sp["scenes"]:
+        if s["kind"] not in spec.MOVING:
+            s["beats_t"] = [round(s["t1"] - 1.2, 3), round(s["t1"] - 0.6, 3)]
+        if s["kind"] == "quote":
+            s["build_t"] = [round(s["t0"] + 1.0, 3), round(s["t0"] + 1.4, 3)]
+    assert spec.check(sp) == []
+    page.build_project(sp, tmp_path / "beats")
+    page.confirm(tmp_path / "beats")
+    script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
+    assert "s.beats_t" in script and "immediateRender: false" in script
+
+
+def _has_glyph(path, code: int) -> bool:
+    """True when a TrueType file maps this character (read from its format 4 table, with no font library)."""
+    import struct
+    data = path.read_bytes()
+    tables = {data[12 + 16 * i:16 + 16 * i]: struct.unpack(">I", data[20 + 16 * i:24 + 16 * i])[0]
+              for i in range(struct.unpack(">H", data[4:6])[0])}
+    cmap = tables[b"cmap"]
+    for i in range(struct.unpack(">H", data[cmap + 2:cmap + 4])[0]):
+        at = cmap + struct.unpack(">I", data[cmap + 8 + 8 * i:cmap + 12 + 8 * i])[0]
+        if struct.unpack(">H", data[at:at + 2])[0] != 4:
+            continue
+        twice = struct.unpack(">H", data[at + 6:at + 8])[0]
+        ends = struct.unpack(f">{twice // 2}H", data[at + 14:at + 14 + twice])
+        first = struct.unpack(f">{twice // 2}H", data[at + 16 + twice:at + 16 + 2 * twice])
+        delta = struct.unpack(f">{twice // 2}h", data[at + 16 + 2 * twice:at + 16 + 3 * twice])
+        offs = at + 16 + 3 * twice
+        for k, (lo, hi) in enumerate(zip(first, ends)):
+            if lo <= code <= hi:
+                rng = struct.unpack(">H", data[offs + 2 * k:offs + 2 * k + 2])[0]
+                if not rng:
+                    return bool((code + delta[k]) & 0xffff)
+                spot = offs + 2 * k + rng + 2 * (code - lo)
+                return bool(struct.unpack(">H", data[spot:spot + 2])[0])
+    return False
+
+
+def test_the_typewriter_lines_take_their_peso_sign_from_a_face_that_has_one():
+    css = (page.RUNTIME / "scenes.css").read_text(encoding="utf-8")
+    script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
+    peso = 0x20b1
+    assert not _has_glyph(page.FILES["CourierPrime-Bold.ttf"], peso)     # if it ever gains one, drop the fallback
+    assert _has_glyph(page.FILES["Montserrat-ExtraBold.ttf"], peso)
+    assert "@font-face{font-family:Peso;font-weight:700;src:url(Montserrat-ExtraBold.ttf);unicode-range:U+20B1}" in css
+    copied = [line for line in css.splitlines() if "Cour" in line and "@font-face" not in line and "#fol" not in line]
+    assert len(copied) == 3 and all("Cour,Peso" in line for line in copied)
+    assert '"700 20px Peso", "\\u20b1"' in script                # the page waits for it like any other face

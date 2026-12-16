@@ -33,6 +33,9 @@ out. A quote is only for words the dossier itself shows inside quotation marks; 
   lasts. The narration is Taglish.
 - `hook_text`: the fact-checked on-screen hook.
 - `sources`: the source list, each line starting with its id, for example `[S1]`.
+- `kinds_off`: templates that are switched off for this Short. A kind in `kinds_off` must not be used: code refuses
+  any part of that kind, so show that stretch with `cards` or another template. `shortest_seconds` lists only the
+  templates you may use.
 - `dossier`: the research. It is the only evidence for facts and the only place a quote may come from.
 - `shortest_seconds`: the least time each template needs.
 - `review_notes`, when present: faults the review team found in the last render. Fix them inside these rules.
@@ -82,11 +85,17 @@ toward every character limit.
   - a place the material names only as part of another name (`Cebu City` is not `Cebu`, `Northern Samar` is not
     `Samar`) or as another thing: a company, a day, a street, an island, a person (`Cebu Pacific`, `Rizal Day`,
     `Quezon Avenue`, `Samar Island`, `Senator Aurora Reyes`), or a plain word with no capital letter;
-  - a place named only in the source list, in a web address, or in a sentence that denies it (`does not run in
-    Bohol`).
+  - a place named only in the source list, in a web address, after a short title (`Brgy. Leyte`, `Mt. Apayao`), or
+    in a sentence with a denying word anywhere in it (`not`, `no`, `never`, `except`, `excludes`, `rather than`,
+    `hindi`, `wala`): `does not run in Bohol`, `everywhere except Bohol`;
+  - a name that is also a person's name or a plain word (Rizal, Quezon, Aurora, Isabela, Quirino, Laguna, Antique,
+    Kalinga, Abra), unless it comes after `in`, `sa`, `from` or a similar word, before `Province`, or in a list
+    whose other names are places.
   `note` optional, at most 44 characters: a figure or rule for that place, copied from the map's source exactly as
-  a card rule is. A note is tied to its place: the sentence you copy it from must name that place and no other
-  place the map can draw, or the copied words must name the place themselves. `source` is that source's id:
+  a card rule is. A note is tied to its place: the copied words must name the place themselves, or the sentence you
+  copy it from must name that place and nothing else that could be a place: no other word with a capital letter
+  after its first word (a town, a country, an agency; a month is fine) and no `nationwide`, `national`,
+  `elsewhere`, `others`, `overall` or `total`. `source` is that source's id:
   required when any place has a `note`, otherwise leave it empty unless one source is what the map shows. When you
   give a `source`, that source's own dossier entries must name every place on the map. Each place may have its own
   `cue`.
@@ -96,17 +105,25 @@ toward every character limit.
   what is measured and claims nothing more (`INFLATION RATE`, never `PRICES ARE SOARING`); the unit says what the
   numbers count (`PESOS A DAY`). `unit` may be left empty only when every value carries a peso or percent sign and
   the entry writes no word after the numbers. When the entry writes a scale word or a unit word after them
-  (`45 million`, `6.1 percent`, `45 pesos`), `unit` must contain that word (`MILLION`, `PERCENT`), with a peso or
-  percent sign or without: a number shown without its `million` is a wrong number. `points` holds 3 to 6 entries
+  (`45 million`, `5 milyong`, `3 libong`, `6.1 percent`, `45 pesos`), `unit` must contain that word in English
+  (`MILLION`, `THOUSAND`, `PERCENT`, `PESOS`), with a peso or percent sign or without: a number shown without its
+  `million` is a wrong number. A money code before the numbers (`PHP 500`, `USD 2 million`) goes in `unit` too. An
+  entry that writes its scale apart from the numbers (`Users, in millions: 5 in 2022`) gives no points: use
+  `cards`. `points` holds 3 to 6 entries
   in the order they go on the graph, oldest first: code refuses labels that are not in time order. Each `label` is
   one year or date as the entry writes it (`2024`, `March 2024`, `1 January 2024`), at most 14 characters (8 when
-  there are 5 or 6 points); you may drop the day or the month of a longer date, never the year. Use one kind of
-  label for every point. Years must be evenly spaced (2023, 2024, 2025 or 2021, 2023, 2025, never 2015, 2024,
-  2025), because the points are drawn the same distance apart. Each `value` is the number exactly as that entry
+  there are 5 or 6 points); you may drop the day or the month of a longer date, never the year, and only when the
+  part you drop is the same for every point (every figure is for December, or for the end of its quarter). Use one
+  kind of label for every point. Years, months and quarters must be evenly spaced (2023, 2024, 2025 or 2021, 2023,
+  2025, never 2015, 2024, 2025; never March, April, December), because the points are drawn the same distance
+  apart. Each `value` is the number exactly as that entry
   writes it, with its own commas, decimal point, peso sign or percent sign and nothing else, at most 9 characters
   (7 when there are 5 or 6 points): never round it, convert it or work it out. A value goes with the year or date
   written beside it in its own sentence, with no other number between them: never pair it with another value's
-  year. A piece of a date, a range, a section or document number, or an ordinal (`45th`) is not a value. Every
+  year. A number the entry hedges or bounds is not that date's figure and is refused: one that comes within three
+  words after `about`, `around`, `nearly`, `almost`, `over`, `under`, `more`, `less`, `up`, `down`, `by`,
+  `projected`, `estimated`, `expected`, `target`, `halos`, `mahigit` or `tinatayang`, or a goal (`to 30 by 2026`).
+  A piece of a date, a range, a section or document number, or an ordinal (`45th`) is not a value. Every
   value must be written the same way in the entry: the same sign, the same scale word, the same unit word. Each
   point may have its own `cue`. The line starts from zero, so small changes look small: that is intended.
 - `sources`: the recap, best under the closing follow line. `head` at most 44, `mark` optional and an exact part of
@@ -114,15 +131,24 @@ toward every character limit.
   source's dossier entries exactly as a card rule is. The rows land one at a time while the narrator talks, in the
   order you list them, so list them in the order the script reaches them. Each item may have its own `cue`.
 
-Nothing may stand still: code refuses a part that would be on screen for more than 3 seconds with nothing new
-landing on it. Give a long stretch of script two cards, a `cue` on each rule, item, place or point, or split it
-into two parts.
+Nothing may stand still for more than 3 seconds, and code sees to that itself: it spreads the rules, lines, rows,
+places and points of a part over its time, writes a quote or a card in step by step, and when a part still has
+nothing new to land it makes what is on screen move again. So a part of 7 to 12 seconds is fine with any template.
+A `cue` is followed only when it lands within 3 seconds of the thing before it; a later cue is ignored and the
+thing lands sooner. The first document of a `doc_list`, and the bubble of a `question` with no `lead`, land as the
+part opens whatever their cue, because the screen is empty until then. A long stretch still reads better with
+more on it: two cards, a rule or a row for each thing
+the narrator says.
 
 Copied words (quotes and rules) follow three more rules, checked by code. Each run comes from inside ONE sentence of
 the entry: never join words across a full stop. A run may not come after a denying word in its sentence (`not`, `no`,
 `without`, `never`, `unless`, `except`, `prohibited`, `hindi`...) unless the run includes it, and may not stop just
 before `unless`, `except` or `provided`. A highlight (`mark`) is whole words, and may not start after a denying word
 it leaves out. The same goes for free lines: four words in a row lifted from a sentence that denies them are refused.
+A copied number keeps everything its source writes on it: its peso sign, its minus, its percent sign, its commas
+and the `million` or `thousand` after it (`6.5%` is never `6.5`, and a run never stops on `1.2` when the source
+goes on with `million`). Two numbers the source parts with a comma or other words are never shown side by side
+(`IN 2023, 400 BANKS` keeps its comma and its space).
 
 A map or a graph is never the default. If the dossier does not name a place, or no one entry gives at least three
 comparable numbers for evenly spaced times, use `cards`. Never pick points to make a line rise or fall: show every

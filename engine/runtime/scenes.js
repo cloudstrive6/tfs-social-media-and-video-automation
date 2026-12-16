@@ -176,6 +176,12 @@ const rise = (node, t, from = { y: 26 }) => tl.fromTo(node, { autoAlpha: 0, ...f
 const pop = (node, t, from = 0.5) => tl.fromTo(node, { autoAlpha: 0, scale: from },
   { autoAlpha: 1, scale: 1, duration: 0.3, ease: "back.out(1.7)" }, t);
 const or = (value, fallback) => (typeof value === "number" ? value : fallback);
+/* a beat: a small, quick swell of something already on screen, for a scene that has nothing more to land. The plan
+   gives the times (beats_t). `pick` returns what swells at a time, or nothing when the frame is still empty */
+const swell = (node, t, to = 1.04) => tl.fromTo(node, { scale: 1 },
+  { scale: to, duration: 0.17, ease: "power2.out", yoyo: true, repeat: 1, immediateRender: false }, t);
+const beats = (s, pick) => (s.beats_t || []).filter((t) => typeof t === "number")
+  .forEach((t, k) => [].concat(pick(t, k) || []).forEach((node) => swell(node, t, node.dataset.swell ? +node.dataset.swell : 1.04)));
 
 const build = {
   /* the opening: big words on the first frame, over the town. A sample card can land under them */
@@ -206,13 +212,17 @@ const build = {
   /* two or three documents, each pinned with its full label */
   doc_list(s) {
     const t = or(s.docs_t, s.t0 + 0.4), n = s.docs.length, high = 250, gap = 46, top = 850 - (n * high + (n - 1) * gap) / 2;
-    s.docs.forEach((label, k) => {
+    const made = s.docs.map((label, k) => {
       const card = box(s.inner, "card", { left: 90, top: top + k * (high + gap), width: 900, height: high });
       box(card, "pin", { left: 433, top: -14 });
       const text = box(card, "abs cour", { left: 40, top: 0, textAlign: "center", color: "#1E1A16" }, label);
       credit(text, 820); text.style.top = (high - text.offsetHeight) / 2 + 6 + "px";
-      hidden(card); land(card, or((s.each_t || [])[k], t + k * 0.22), k % 2 ? { rotation: 4 } : {});
+      const at = or((s.each_t || [])[k], t + k * 0.22);
+      hidden(card); land(card, at, k % 2 ? { rotation: 4 } : {});
+      return { card, at };
     });
+    /* the pinned documents swell in turn */
+    beats(s, (at, k) => { const up = made.filter((m) => m.at + 0.4 <= at); return up.length ? up[k % up.length].card : null; });
   },
 
   /* a source's own words on a sheet, with part of them marked as they are said */
@@ -239,8 +249,15 @@ const build = {
     tl.to(sheet, { scaleY: 1, duration: 0.3, ease: "power3.out" }, tOpen);
     tl.to(fold, { autoAlpha: 0, duration: 0.2 }, tOpen + 0.1);
     tl.to(words, { autoAlpha: 1, duration: 0.16 }, tOpen + 0.3);
+    /* with build_t the words are written in a few at a time, the first of them as soon as the sheet is open */
+    const steps = (s.build_t || []).filter((t) => typeof t === "number");
+    const bits = steps.length ? worded(words) : [];
+    hidden(bits);
+    bits.forEach((bit, i) => tl.to(bit, { autoAlpha: 1, duration: 0.14 },
+      i ? Math.max(tOpen + 0.3, steps[Math.floor(i * steps.length / bits.length)]) : tOpen + 0.3));
     if (mark) tl.to(mark, { "--w": "100%", duration: tEnd - tMark, ease: "none" }, tMark);
     tl.to(sheet, { scale: 1.035, duration: 0.16, ease: "power2.out", yoyo: true, repeat: 1 }, tEnd + 0.05);
+    beats(s, (at) => (at >= tOpen + 0.4 && Math.abs(at - tEnd - 0.05) > 0.5 ? sheet : null));
   },
 
   /* one or two source cards, each as wide as the frame. The first stands alone in the middle, then moves up when
@@ -252,7 +269,7 @@ const build = {
       const lab = box(card, "abs lab", { left: 30, top: 22 }, c.label);
       credit(lab, W - 70);
       const under = 22 + lab.offsetHeight + 14;
-      box(card, "abs", { left: 30, top: under, width: W - 70, height: 4, background: "#1E1A16" });
+      const line = box(card, "abs", { left: 30, top: under, width: W - 70, height: 4, background: "#1E1A16", transformOrigin: "0 50%" });
       const pair = c.rules.length > 1, room = H - 34 - (under + 22), high = pair ? (room - 14) / 2 : room;
       const rules = c.rules.map((text, k) => {
         const rule = box(card, "abs rule", { left: 30, top: under + 22 + k * (high + 14), width: W - 70, height: high });
@@ -260,7 +277,7 @@ const build = {
         fit(rule, pair ? 60 : two ? 84 : 120, 40);
         return { rule, mark };
       });
-      return { card, rules, c };
+      return { card, rules, c, line };
     });
     const [a, b] = made;
     hidden(made.map((m) => m.card));
@@ -292,6 +309,12 @@ const build = {
         tl.to(mark, { "--w": "100%", duration: Math.max(0.4, or(c.mark_end_t, t + 0.5) - t), ease: "power1.inOut" }, t);
       });
     });
+    /* a beat on a card: the ink line under its source is drawn again, and its first rule swells */
+    beats(s, (at) => {
+      const m = b && at >= b.c.in_t + 0.5 ? b : a;
+      tl.fromTo(m.line, { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: "power2.out", immediateRender: false }, at);
+      return m.rules[0].rule;
+    });
   },
 
   /* the question to ask, word by word on a card with a speech tail: the same sheet, ink line and type as the cards */
@@ -310,6 +333,7 @@ const build = {
     tl.fromTo(bub, { autoAlpha: 0, scale: 0.4 }, { autoAlpha: 1, scale: 1, duration: 0.34, ease: "back.out(1.7)" }, tBub);
     lines.forEach((line, n) => tl.fromTo(line, { autoAlpha: 0, scale: 1.35 }, { autoAlpha: 1, scale: 1, duration: 0.18, ease: "back.out(2.2)" },
       or((s.lines_t || [])[n], tBub + 0.4 + n * 0.35)));
+    beats(s, (at) => (at >= tBub + 0.4 ? bub : lead));
   },
 
   /* the country as a paper cut-out, with one to three places marked as they are named. The plan only names the
@@ -369,7 +393,10 @@ const build = {
       pop(m.pin, m.t, 2.4);
       tl.fromTo(line, { strokeDashoffset: far }, { strokeDashoffset: 0, duration: 0.2, ease: "power2.out", immediateRender: false }, m.t + 0.08);
       rise(m.chip, m.t + 0.2, { x: 40 });
+      m.pin.dataset.swell = 1.5;
     });
+    /* a beat on a map: the pins that have landed swell */
+    beats(s, (at) => made.filter((m) => m.t + 0.4 <= at).map((m) => m.pin));
   },
 
   /* a line graph of one source's own numbers. The scale always starts at zero, so a small change looks small.
@@ -412,6 +439,7 @@ const build = {
       const x = left && right ? a.x - wide / 2 : left ? a.x - 12 : right ? a.x + 12 - wide : a.x - wide / 2;
       value.style.left = Math.max(8, Math.min(942 - wide, x)) + "px";
       value.style.top = (under ? a.y + 26 : a.y - 26 - high) + "px";
+      dot.dataset.swell = 1.5;
       return { dot, value, t: or(p.in_t, Math.min(s.t1 - 0.5, s.t0 + 0.6 + i * (s.t1 - s.t0 - 1.4) / n)) };
     });
     hidden([title, card, label, path, ...made.flatMap((m) => [m.dot, m.value])].concat(unit ? [unit] : []));
@@ -428,6 +456,8 @@ const build = {
       pop(m.dot, m.t);
       rise(m.value, m.t + 0.05, { y: 16 });
     });
+    /* a beat on a graph: the points that have landed swell */
+    beats(s, (at) => made.filter((m) => m.t + 0.4 <= at).map((m) => m.dot));
   },
 
   /* the recap: a heading, then one row for each source, each landing as the narrator reaches it, then the follow
@@ -451,6 +481,11 @@ const build = {
     hidden([bar, ...rows]);
     tl.fromTo(bar, { autoAlpha: 0, scale: 0.86, y: -40 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.3, ease: "power3.out" }, s.t0 + 0.15);
     rows.forEach((row, k) => land(row, or(s.items[k].in_t, s.t0 + 0.4 + k * spread), k % 2 ? { rotation: 3 } : {}));
+    /* a beat on the recap: the rows that have landed swell in turn */
+    beats(s, (at, k) => {
+      const up = rows.filter((row, n) => or(s.items[n].in_t, s.t0 + 0.4 + n * spread) + 0.4 <= at);
+      return up.length ? up[k % up.length] : null;
+    });
     if (mark) tl.to(mark, { color: "#F2C230", duration: 0.3 }, or(s.mark_t, s.t0 + 0.5));
     if (typeof s.follow_t === "number") {
       tl.fromTo(fol, { autoAlpha: 0, x: -40 }, { autoAlpha: 1, x: 0, duration: 0.24, ease: "power3.out" }, s.follow_t);
@@ -484,7 +519,8 @@ const build = {
 };
 
 /* a font only loads once something uses it, and the text is measured before it is shown, so each is asked for by name */
-const fonts = await Promise.all(["400 20px Anton", "800 20px Mont", "700 20px Cour"].map((f) => document.fonts.load(f)));
+const fonts = await Promise.all(["400 20px Anton", "800 20px Mont", "700 20px Cour"].map((f) => document.fonts.load(f))
+  .concat(document.fonts.load("700 20px Peso", "\u20b1")));   // the peso sign of the typewriter lines (see scenes.css)
 if (fonts.some((got) => !got.length)) throw new Error("a font did not load");
 await document.fonts.ready; await logo.decode();
 capText.forEach((text) => fitLine(text, 56, 38, 1000));

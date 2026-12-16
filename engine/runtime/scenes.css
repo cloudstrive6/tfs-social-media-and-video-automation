@@ -1,6 +1,9 @@
 @font-face{font-family:Anton;src:url(Anton-Regular.ttf)}
 @font-face{font-family:Mont;font-weight:800;src:url(Montserrat-ExtraBold.ttf)}
 @font-face{font-family:Cour;font-weight:700;src:url(CourierPrime-Bold.ttf)}
+/* the typewriter face has no peso sign. That one sign is drawn from the caption face, so a copied amount never shows
+   an empty box or a sign from whatever face the machine happens to have */
+@font-face{font-family:Peso;font-weight:700;src:url(Montserrat-ExtraBold.ttf);unicode-range:U+20B1}
 html,body{margin:0;padding:0;background:#1E1A16;overflow:hidden}
 #stage{position:relative;width:1080px;height:1920px;overflow:hidden;background:#1E1A16}
 .sc,.in,.dr{position:absolute;left:0;top:0;width:1080px;height:1920px;overflow:hidden}
@@ -10,7 +13,7 @@ html,body{margin:0;padding:0;background:#1E1A16;overflow:hidden}
 .in{overflow:visible}
 .abs{position:absolute}
 .anton{font-family:Anton;line-height:1.04;letter-spacing:.01em}
-.cour{font-family:Cour;font-weight:700;line-height:1.22;letter-spacing:-.01em}
+.cour{font-family:Cour,Peso;font-weight:700;line-height:1.22;letter-spacing:-.01em}
 /* one palette for every template: ink, sheet, cork, red, teal, yellow */
 #gl{position:absolute;left:0;top:0;width:1080px;height:1920px}
 .chip{position:absolute;background:#FFFDF6;color:#1E1A16;border:5px solid #1E1A16;box-sizing:border-box;border-radius:14px;box-shadow:0 14px 34px rgba(20,14,8,.35)}
@@ -23,10 +26,10 @@ html,body{margin:0;padding:0;background:#1E1A16;overflow:hidden}
 .bg-teal{background:#1F5F5B}
 .pin{position:absolute;width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FF7A80,#D9232F 55%,#8E1219);box-shadow:0 6px 8px rgba(20,10,4,.45)}
 .card{position:absolute;background:#FFFDF6;box-shadow:0 16px 30px rgba(30,18,8,.42);border-radius:6px}
-.label{position:absolute;box-sizing:border-box;max-width:962px;background:#F5EFDF;color:#1E1A16;font:700 40px/1.25 Cour;padding:16px 26px}
+.label{position:absolute;box-sizing:border-box;max-width:962px;background:#F5EFDF;color:#1E1A16;font:700 40px/1.25 Cour,Peso;padding:16px 26px}
 .src{position:absolute;background:#FFFDF6;border:5px solid #1E1A16;box-sizing:border-box}
 .src .rule{font:400 48px/1.14 Anton;color:#1E1A16;letter-spacing:.01em}
-.src .lab{font:700 40px/1.25 Cour;color:#1E1A16}
+.src .lab{font:700 40px/1.25 Cour,Peso;color:#1E1A16}
 /* a highlight grows with --w. On the tall headline face it is a band as high as the capitals of its own line, so it
    never reaches the commas and full stops of the line above */
 .mark{--w:0%;background:linear-gradient(#F2C230,#F2C230) no-repeat 0 50%/var(--w) 100%}

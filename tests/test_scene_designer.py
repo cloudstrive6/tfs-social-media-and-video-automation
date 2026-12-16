@@ -1220,3 +1220,425 @@ def test_a_refused_plan_is_not_retried(monkeypatch):
     assert fails_with(monkeypatch, sd.DesignError("no plan", ["x"]), {}) == [("failed", {})]
     assert fails_with(monkeypatch, pipeline.LookError("other look"), {}) == [("failed", {})]
     assert fails_with(monkeypatch, RuntimeError("a fault after the build"), {}) == [("failed", {})]
+
+
+# ---------------------------------------------------------------- nothing stands still, whatever the length
+def timed(word: float, lines: list[str] = LINES) -> tuple[list[dict], list[float], float, float]:
+    """(words, starts, voiced, longest) for a narrator who takes `word` seconds a word."""
+    words, starts, t = [], [], 0.4
+    for line in lines:
+        starts.append(round(t, 3))
+        said = line.split()
+        for j, w in enumerate(said):
+            words.append({"w": w, "t0": round(t, 3), "t1": round(t + word - 0.02, 3), "brk": j == len(said) - 1})
+            t += word
+        t += 0.35
+    voiced = round(t - 0.35 + 0.4, 3)
+    return words, starts, voiced, round(voiced + sd.tail(starts, voiced), 3)
+
+
+def cued(design: sd.Design, how: str, lines: list[str] = LINES) -> sd.Design:
+    """The same design with every cue as given, at its part's first words, at its last words, or left out."""
+    if how == "given":
+        return design
+    d = design.model_dump()
+    for part in d["parts"]:
+        said = " ".join(lines[i - 1] for i in part["script_scenes"]).split()
+        cue = "" if how == "none" else " ".join(said[:2] if how == "early" else said[-2:])
+        part["cue"] = cue
+        for card in part["cards"]:
+            card["cues"] = [cue for _ in card["rules"]] if cue else []
+        for thing in [*part["items"], *part["places"], *part["points"]]:
+            thing["cue"] = cue
+    return sd.Design.model_validate(d)
+
+
+@pytest.mark.parametrize("how", ["given", "early", "late", "none"])
+@pytest.mark.parametrize("make", ["good", "charted"])
+def test_no_film_length_makes_a_scene_stand_still(make, how):
+    design, lengths = cued(globals()[make](), how), []
+    for step in range(0, 66, 2):                              # a narrator from brisk to very slow: 25 s to 65 s of film
+        words, starts, voiced, longest = timed(0.3 + 0.01 * step)
+        plan, problems = sd.make_plan(design, script(), words, starts, longest, "sample-vertical-1", "@handle", voiced)
+        assert problems == [] and spec.check(plan) == [], (step, problems, spec.check(plan))
+        assert spec.hold(plan) <= spec.HOLD, (step, spec.hold(plan))
+        lengths.append(plan["duration"])
+    assert lengths[0] < 26 and lengths[-1] > 65, lengths
+
+
+RULE2, RULE3 = "SUBJECT TO AUTHENTICATION", "MORE INFORMATION AND ID DOCUMENTS"
+ALONE = {                                                    # one part of each template, as bare as it may be
+    "doc_list": lambda: sd.Part(kind="doc_list", script_scenes=[2], sources=["S1", "S2"]),
+    "quote": lambda: sd.Part(kind="quote", script_scenes=[2], source="S1", quote=QUOTE),
+    "quote marked": lambda: sd.Part(kind="quote", script_scenes=[2], source="S1", quote=QUOTE,
+                                    mark="valid and sufficient proof of identity"),
+    "cards": lambda: sd.Part(kind="cards", script_scenes=[2], cards=[sd.Card(source="S2", rules=[RULE2])]),
+    "cards marked": lambda: sd.Part(kind="cards", script_scenes=[2],
+                                    cards=[sd.Card(source="S2", rules=[RULE2], mark="AUTHENTICATION")]),
+    "two cards": lambda: sd.Part(kind="cards", script_scenes=[2], cards=[
+        sd.Card(source="S2", rules=[RULE2]), sd.Card(source="S3", rules=["STRICTER CHECKS", RULE3])]),
+    "question": lambda: sd.Part(kind="question", script_scenes=[2], lines=["OTHER ID FOR?"]),
+    "question led": lambda: sd.Part(kind="question", script_scenes=[2], lead="ASK:",
+                                    lines=["WHAT IS THE", "OTHER ID", "FOR?"]),
+    "map": lambda: sd.Part(kind="map", script_scenes=[2], heading="WHERE", places=[sd.Place(name="Cebu")]),
+    "map of three": lambda: sd.Part(kind="map", script_scenes=[2], heading="WHERE", places=[
+        sd.Place(name="Cebu"), sd.Place(name="Leyte"), sd.Place(name="Bohol")]),
+    "graph": lambda: sd.Part(kind="graph", script_scenes=[2], source="S3", title="T", unit="U", points=[
+        sd.Point(label=str(2023 + i), value=str(i + 1)) for i in range(3)]),
+    "sources": lambda: sd.Part(kind="sources", script_scenes=[2], head="ASK WHAT THE OTHER ID IS FOR",
+                               items=[sd.Item(source="S1", rule="VALID AND SUFFICIENT PROOF OF IDENTITY")]),
+}
+
+
+def alone(name: str, seconds: float, at: float | None, last: float = 6.0) -> tuple[dict, list[str]]:
+    """The plan of a hook, the named part for about `seconds` and a recap for `last`. `at` puts every cue of the
+    part that far through it (0 to 1); None gives it no cue."""
+    count = [9, max(1, round(seconds / 0.35)), max(1, round(last / 0.35))]
+    lines = [" ".join(f"w{n}x{i}" for i in range(k)) for n, k in enumerate(count)]
+    words, starts, voiced, longest = timed(0.35, lines)
+    part = ALONE[name]()
+    if at is not None:
+        cue = f"w1x{min(count[1] - 1, int(at * count[1]))}"
+        part.cue = cue
+        for card in part.cards:
+            card.cues = [cue for _ in card.rules]
+        for thing in [*part.items, *part.places, *part.points]:
+            thing.cue = cue
+    recap = sd.Part(kind="sources", script_scenes=[3], head="ASK WHAT THE OTHER ID IS FOR", items=[
+        sd.Item(source="S1", rule="VALID AND SUFFICIENT PROOF OF IDENTITY"), sd.Item(source="S2", rule=RULE2)])
+    design = sd.Design(labels=good().labels, end_bubble=["WHAT IS THE", "OTHER ID FOR?"], end_bar="ASK FIRST", parts=[
+        sd.Part(kind="hook", script_scenes=[1], big="2 IDs?", small="NATIONAL ID"), part, recap])
+    told = Script(scenes=[Scene(id=i + 1, chapter="", speaker="NARRATOR", text=t, visual="")
+                          for i, t in enumerate(lines)], sources=SOURCES)
+    return sd.make_plan(design, told, words, starts, longest, "sample-vertical-1", "@handle", voiced)
+
+
+@pytest.mark.parametrize("name", sorted(ALONE))
+def test_every_template_holds_alone_from_its_shortest_to_fourteen_seconds(name):
+    kind = ALONE[name]().kind
+    for half in range(0, 30):
+        seconds = spec.SHORTEST[kind] + 0.5 + 0.5 * half
+        if seconds > 14.5:
+            break
+        for at in (None, 0.05, 0.5, 0.95):
+            plan, problems = alone(name, seconds, at)
+            assert problems == [] and spec.check(plan) == [], (seconds, at, problems, spec.check(plan))
+            assert spec.hold(plan) <= spec.HOLD, (seconds, at, spec.hold(plan))
+
+
+@pytest.mark.parametrize("last", [1.0, 1.5, 2.0, 3.0, 5.0, 8.0, 12.0])
+def test_a_recap_of_any_length_ends_the_film_without_standing_still(last):
+    plan, problems = alone("doc_list", 4.0, None, last)
+    assert problems == [] and spec.check(plan) == [] and spec.hold(plan) <= spec.HOLD, (problems, spec.check(plan))
+
+
+def test_a_lone_card_with_no_highlight_gets_late_beats_and_the_plan_checks_them():
+    plan, problems = alone("cards", 12.0, None)
+    card = plan["scenes"][1]
+    assert problems == [] and len(card["beats_t"]) >= 2
+    assert all(card["t0"] < t < card["t1"] for t in card["beats_t"]) and card["beats_t"] == sorted(card["beats_t"])
+    assert "beats_t" not in alone("cards", 3.0, None)[0]["scenes"][1]         # a short part needs none
+    bare = json.loads(json.dumps(plan))
+    del bare["scenes"][1]["beats_t"]
+    found = spec.check(bare)
+    assert len(found) == 1 and "scene 2 (cards) stands for" in found[0] and "at most 3.0 s" in found[0]
+    odd = json.loads(json.dumps(plan))
+    odd["scenes"][0]["beats_t"] = [1.0]                       # the town moves by itself: a beat there is a mistake
+    assert any("beats_t" in p for p in spec.check(odd))
+    odd["scenes"][0].pop("beats_t")
+    odd["scenes"][1]["beats_t"] = 4
+    assert any("beats_t" in p for p in spec.check(odd))
+
+
+def test_a_quote_with_no_highlight_is_not_counted_as_a_sweep_and_is_written_in_by_stages():
+    plan, problems = alone("quote", 10.0, None)
+    quote = plan["scenes"][1]
+    assert problems == [] and "mark_t" not in quote and len(quote["build_t"]) >= 2 and quote["beats_t"]
+    marked = alone("quote marked", 10.0, None)[0]["scenes"][1]
+    assert marked["mark_end_t"] > marked["mark_t"] > marked["build_t"][0]
+    faked = {**quote, "mark_t": quote["t0"] + 1.0, "mark_end_t": quote["t1"] - 0.5, "beats_t": []}
+    assert max(b - a for a, b in spec.stands(faked)) > spec.HOLD        # with no `mark` text nothing is being drawn
+
+
+def test_a_cue_is_kept_within_three_seconds_of_the_thing_before_and_dropped_after_that():
+    near = alone("map of three", 9.0, 0.2)[0]["scenes"][1]
+    assert near["places"][0]["in_t"] == pytest.approx(near["t0"] + 0.2 * 9.0, abs=0.5)
+    late = alone("map of three", 12.0, 0.95)[0]["scenes"][1]
+    times = [late["t0"], *(p["in_t"] for p in late["places"])]
+    assert all(b - a <= spec.HOLD for a, b in zip(times, times[1:])), times
+    assert late["places"][0]["in_t"] < late["t0"] + spec.HOLD < late["t0"] + 0.95 * 12.0
+
+
+def test_the_film_ends_as_soon_as_its_own_last_part_allows():
+    assert sd.tail([0.4, 10.0], 12.0, "sources") < sd.tail([0.4, 10.0], 12.0, "graph") == sd.tail([0.4, 10.0], 12.0)
+    assert sd.tail([0.4, 10.0], 20.0, "sources") == sd.TAIL
+    plan, problems = alone("doc_list", 4.0, None, 1.0)        # a one-second closing line under a recap
+    words, starts, voiced, longest = timed(0.35, [" ".join("w" * 9), "w " * 11, "w w w"])
+    assert problems == [] and plan["duration"] < longest and plan["scenes"][-2]["kind"] == "sources"
+    need = spec.SHORTEST["sources"] + 0.2 + spec.SHORTEST["end"]
+    assert plan["duration"] - plan["scenes"][-2]["t0"] == pytest.approx(need, abs=0.01)
+
+
+# ---------------------------------------------------------------- templates on trial
+def test_a_template_on_trial_is_not_offered_and_is_refused_for_a_short_that_will_be_posted(tmp_path):
+    words, starts, total = timing()
+    off = ("graph", "map")
+    body = _payload(sd.ask(script(), DATA, words, starts, total, "2 IDs?", [], kinds_off=off))
+    assert body["kinds_off"] == ["graph", "map"] and not {"map", "graph"} & set(body["shortest_seconds"])
+    open_ = _payload(sd.ask(script(), DATA, words, starts, total, "2 IDs?", []))
+    assert open_["kinds_off"] == [] and {"map", "graph"} <= set(open_["shortest_seconds"])
+    found = sd.fact_problems(charted(), script(), DATA, "2 IDs?", kinds_off=off)
+    assert len(found) == 2 and "part 3 (graph)" in found[0] and "part 4 (map)" in found[1]
+    assert all("switched off for this Short" in p for p in found)
+    assert sd.fact_problems(charted(), script(), DATA, "2 IDs?") == []
+    assert sd.fact_problems(good(), script(), DATA, "2 IDs?", kinds_off=off) == []
+    args = (item(), script(), DATA, words, starts, total, "2 IDs?", "@handle")
+    with pytest.raises(sd.DesignError) as refused:
+        sd.design(*args, call=lambda user: charted(), check=passes, kinds_off=["map", "graph"])
+    assert "switched off" in str(refused.value.problems)
+    plan, _ = sd.design(*args, call=lambda user: charted(), check=passes)
+    assert {"map", "graph"} <= {s["kind"] for s in plan["scenes"]}
+
+
+def _payload(user: str) -> dict:
+    """The JSON a designer request carries."""
+    return json.loads(user[user.index("{"):user.rindex("}") + 1])
+
+
+def test_a_design_saved_for_a_sample_is_not_reused_when_its_templates_are_switched_off(tmp_path):
+    words, starts, total = timing()
+    args = (item(), script(), DATA, words, starts, total, "2 IDs?", "@handle")
+    saved, calls = tmp_path / "d.json", []
+
+    def call(user):
+        calls.append(_payload(user)["kinds_off"])
+        return good() if calls[-1] else charted()
+    sd.design(*args, saved=saved, call=call, check=passes)
+    sd.design(*args, saved=saved, call=call, check=passes)
+    assert calls == [[]]
+    plan, _ = sd.design(*args, saved=saved, call=call, check=passes, kinds_off=["graph", "map"])
+    assert calls == [[], ["graph", "map"]] and not {"map", "graph"} & {s["kind"] for s in plan["scenes"]}
+
+
+def test_only_a_sample_is_offered_the_templates_on_trial(monkeypatch):
+    settings = (ROOT / "config" / "channel.yaml").read_text(encoding="utf-8")
+    assert "  scenes_trial_kinds: [map, graph]" in settings
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_trial_kinds": ["map", "graph"]}})
+    assert pipeline._trial_kinds(item()) == ["map", "graph"]
+    sample = {"id": "sample-vertical-1", "data": {"sample": True}}
+    assert pipeline._trial_kinds(sample) == []
+    assert pipeline._trial_kinds({"id": "sample-vertical-1", "data": {}}) == ["map", "graph"]       # the id alone
+    assert pipeline._trial_kinds({"id": "vertical-1", "data": {"sample": True}}) == ["map", "graph"]
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {}})
+    assert pipeline._trial_kinds(item()) == []
+    brief = (ROOT / "prompts" / "v2" / "scene_designer.md").read_text(encoding="utf-8")
+    assert "A kind in `kinds_off` must not be used" in brief
+
+
+# ---------------------------------------------------------------- numbers keep their scale, their signs and their date
+def series(values, line: str, unit: str, labels=("2022", "2023", "2024"), title: str = "") -> list[str]:
+    return graphed(pts(*zip(labels, values)), f"- {line} [S3]\n", title=title or unit or "RATE", unit=unit)
+
+
+@pytest.mark.parametrize("line,unit,needs", [
+    ("Umabot sa 5 milyong user noong 2022, 6 milyong user noong 2023 at 7 milyong user noong 2024.", "USER", "MILLION"),
+    ("May 5 libong bangko noong 2022, 6 libong bangko noong 2023 at 7 libong bangko noong 2024.", "BANGKO", "THOUSAND"),
+    ("Ang budget ay 5 bilyong piso noong 2022, 6 bilyong piso noong 2023 at 7 bilyong piso noong 2024.", "BUDGET",
+     "BILLION and PESOS"),
+    ("Users were 5 mil in 2022, 6 mil in 2023 and 7 mil in 2024.", "USERS", "MILLION"),
+    ("Users were 5 MM in 2022, 6 MM in 2023 and 7 MM in 2024.", "USERS", "MILLION"),
+    ("Users were 5 lakh in 2022, 6 lakh in 2023 and 7 lakh in 2024.", "USERS", "LAKH"),
+    ("Banks were 5 hundred in 2022, 6 hundred in 2023 and 7 hundred in 2024.", "BANKS", "HUNDRED"),
+    ("The fee was PHP 5 in 2022, PHP 6 in 2023 and PHP 7 in 2024.", "FEE", "PHP"),
+    ("The fund was USD 5 million in 2022, USD 6 million in 2023 and USD 7 million in 2024.", "MILLION", "USD"),
+])
+def test_a_scale_word_in_any_form_and_a_money_code_must_be_on_the_unit_line(line, unit, needs):
+    found = series("567", line, unit)
+    assert len(found) == 1 and f"Put {needs} in `unit`" in found[0], found
+    assert series("567", line, f"{needs.replace(' and ', ' ')} {unit}") == []
+
+
+@pytest.mark.parametrize("line", [
+    "Users in millions: 5 in 2022, 6 in 2023 and 7 in 2024.",
+    "Users (millions) were 5 in 2022, 6 in 2023 and 7 in 2024.",
+    "In million pesos, the budget was 5 in 2022, 6 in 2023 and 7 in 2024.",
+    "Sa milyon, ang user ay 5 noong 2022, 6 noong 2023 at 7 noong 2024.",
+    "The wall was 5 m in 2022, 6 m in 2023 and 7 m in 2024.",              # metres, not millions
+    "The catch was 5 t in 2022, 6 t in 2023 and 7 t in 2024.",             # tonnes, not trillions
+])
+def test_a_scale_written_apart_from_its_numbers_and_a_lone_letter_give_no_points(line):
+    found = series("567", line, "TRANSACTIONS")
+    assert found and all("point" in p and ("does not give" in p or "exactly like that" in p) for p in found), found
+
+
+@pytest.mark.parametrize("line", [
+    "The rate was less than 5% in 2022, 6% in 2023 and 7% in 2024.",
+    "The rate was over 5% in 2022, 6% in 2023 and 7% in 2024.",
+    "The rate was about 5% in 2022, 6% in 2023 and 7% in 2024.",
+    "The rate fell by 5% in 2022, 6% in 2023 and 7% in 2024.",
+    "The rate was 5% in 2022, 6% in 2023 and a projected 7% in 2024.",
+    "The rate was 5% in 2022, 6% in 2023 and an estimated 7% in 2024.",
+    "Ang rate ay halos 5% noong 2022, mahigit 6% noong 2023 at 7% noong 2024.",
+    "The rate was 5% in 2022 and 6% in 2023, with a target of 7% in 2024.",
+])
+def test_a_bound_an_estimate_a_change_or_a_target_is_never_a_point(line):
+    found = series(["5%", "6%", "7%"], line, "")
+    assert found and all("does not give" in p for p in found), found
+    plain = "The rate was 5% in 2022, 6% in 2023 and 7% in 2024."
+    assert series(["5%", "6%", "7%"], plain, "") == []
+    assert series(["5%", "6%", "7%"], "The rate rose from 5% in 2022 to 6% in 2023 and 7% in 2024.", "") == []
+    goal = series("567", "Users grew from 5 in 2022 to 6 by 2023 and to 7 by 2024.", "USERS")
+    assert goal and "does not give" in goal[0]
+
+
+def test_a_label_drops_its_month_or_day_only_when_every_point_shares_it_and_periods_are_even():
+    december = "Inflation was 8.1% in December 2022, 3.9% in December 2023 and 2.8% in {} 2024."
+    values = ["8.1%", "3.9%", "2.8%"]
+    assert series(values, december.format("December"), "", title="INFLATION") == []
+    found = series(values, december.format("January"), "", title="INFLATION")
+    assert len(found) == 1 and "different months or quarters" in found[0], found
+    quarters = "The rate was 5% in Q4 2022, 6% in Q4 2023 and 7% in Q1 2024."
+    assert "different months or quarters" in series(["5%", "6%", "7%"], quarters, "")[0]
+    days = "Fees were 5 on 1 January 2022, 6 on {} January 2023 and 7 on 1 January 2024."
+    by_month = ("January 2022", "January 2023", "January 2024")
+    assert series("567", days.format(1), "FEES", by_month) == []
+    assert "different days" in series("567", days.format(31), "FEES", by_month)[0]
+    months = "Cases were 5 in January 2024, 6 in February 2024 and 7 in {} 2024."
+    assert series("567", months.format("March"), "CASES", ("January 2024", "February 2024", "March 2024")) == []
+    found = series("567", months.format("December"), "CASES", ("January 2024", "February 2024", "December 2024"))
+    assert len(found) == 1 and "months are not evenly spaced" in found[0], found
+    uneven = "The rate was 5% in Q1 2022, 6% in Q2 2022 and 7% in Q4 2024."
+    found = series(["5%", "6%", "7%"], uneven, "", ("Q1 2022", "Q2 2022", "Q4 2024"))
+    assert len(found) == 1 and "quarters are not evenly spaced" in found[0], found
+    even = "The rate was 5% in Q1 2024, 6% in Q2 2024 and 7% in Q3 2024."
+    assert series(["5%", "6%", "7%"], even, "", ("Q1 2024", "Q2 2024", "Q3 2024")) == []
+
+
+BANKS = "- In 2023, 400 banks joined the pilot. The fee is " + PESO + "5,000 per card, down -2.5 points. [S2]\n"
+
+
+@pytest.mark.parametrize("rule,ok", [
+    ("IN 2023, 400 BANKS JOINED THE PILOT", True),
+    ("IN 2023,400 BANKS JOINED THE PILOT", False),            # reads as one number, 2,023,400
+    ("IN 2023 400 BANKS JOINED", False),                      # the comma that parts the two numbers is gone
+    ("400 BANKS JOINED THE PILOT", True),
+    ("THE FEE IS " + PESO + "5,000 PER CARD", True),
+    ("THE FEE IS 5,000 PER CARD", False),                     # its peso sign is part of the number
+    ("THE FEE IS 5,000% PER CARD", False),
+    ("THE FEE IS -" + PESO + "5,000 PER CARD", False),
+    ("DOWN -2.5 POINTS", True),
+    ("DOWN 2.5 POINTS", False),                               # its minus is part of the number
+    ("REFUSED IDS WERE 6.5% IN 2023", True),
+    ("REFUSED IDS WERE 6.5 IN 2023", False),
+    ("OR 1.2 MILLION IN 2023", True),
+    ("OR 1.2", False),                                        # stops before its `million`
+    ("2.1% IN 2025, OR 1.2", False),
+    ("12,400 ENROLLED IN CEBU", True),
+    (PESO + "12,400 ENROLLED IN CEBU", False),
+    ("-12,400 ENROLLED IN CEBU", False),
+    ("12,400% ENROLLED IN CEBU", False),
+])
+def test_a_copied_number_keeps_its_signs_its_scale_and_its_distance_from_the_next_number(rule, ok):
+    source = "S3" if "REFUSED" in rule or "OR 1.2" in rule else "S2"
+    card = change("parts.3.cards.0", {"source": source, "rules": [rule], "mark": "", "cues": []})
+    row = change("parts.5.items.1", {"source": source, "rule": rule, "cue": ""})
+    for where, design in (("card 1 rule 1", card), ("item 2", row)):
+        found = sd.fact_problems(design, script(), DATA + BANKS, "2 IDs?")
+        assert (found == []) is ok, (where, found)
+        assert ok or (len(found) == 1 and where in found[0]), (where, found)
+    if len(rule) <= 44:
+        note = charted_with("parts.3.places.0.note", rule)
+        found = sd.fact_problems(note, script(), DATA + BANKS.replace("the pilot.", "the pilot in Cebu."), "2 IDs?")
+        if "CEBU" in rule or not ok:
+            assert (found == []) is ok, found
+
+
+def test_a_quote_keeps_the_signs_and_the_scale_of_its_numbers():
+    said = f'- The memo says "the fee is {PESO}5,000 for each of 1.2 million cards and 6.5% of banks agree". [S1]\n'
+
+    def quoted(text: str) -> list[str]:
+        return sd.fact_problems(change("parts.2", {"kind": "quote", "script_scenes": [3], "source": "S1",
+                                                   "quote": text}), script(), DOSSIER + said, "2 IDs?")
+    assert quoted("the fee is " + PESO + "5,000 for each of 1.2 million cards") == []
+    assert "copied letter for letter" in quoted("the fee is " + PESO + "5,000 for each of 1.2")[0]
+    assert "copied letter for letter" in quoted("5,000 for each of 1.2 million cards")[0]
+    assert "copied letter for letter" in quoted("1.2 million cards and 6.5")[0]
+    assert quoted("1.2 million cards and 6.5% of banks agree") == []
+
+
+# ---------------------------------------------------------------- a note and a name belong to their place
+@pytest.mark.parametrize("rival", ["Tacloban", "Pasig", "Japan", "Maguindanao", "Bangsamoro", "Davao City"])
+def test_a_note_is_not_put_under_a_place_when_its_sentence_may_be_about_another(rival):
+    line = f"- Leyte recorded 12,400 enrollees, while {rival} recorded 3,100. [S2]\n"
+    found = mapped([{"name": "Leyte", "note": "RECORDED 3,100"}], line)
+    assert len(found) == 1 and "is not tied to that place" in found[0], found
+    assert mapped([{"name": "Leyte", "note": "LEYTE RECORDED 12,400 ENROLLEES"}], line) == []
+
+
+def test_a_note_from_a_sentence_about_one_place_alone_is_kept_and_a_wider_figure_is_not():
+    alone_ = "- In March 2024, Leyte recorded 12,400 enrollees in the first month. [S2]\n"
+    assert mapped([{"name": "Leyte", "note": "12,400 ENROLLEES IN THE FIRST MONTH"}], alone_) == []
+    wide = "- Leyte recorded 12,400 enrollees, against 3,100 nationwide. [S2]\n"
+    assert "is not tied" in mapped([{"name": "Leyte", "note": "3,100 NATIONWIDE"}], wide)[0]
+    total = "- Leyte recorded 12,400 enrollees of the total 90,000. [S2]\n"
+    assert "is not tied" in mapped([{"name": "Leyte", "note": "THE TOTAL 90,000"}], total)[0]
+
+
+@pytest.mark.parametrize("name,line", [
+    ("Bohol", "In Bohol, the pilot does not run."),           # the denial comes after the name
+    ("Bohol", "The pilot excludes Bohol."),
+    ("Bohol", "The pilot runs everywhere except Bohol."),
+    ("Bohol", "The pilot runs in Leyte rather than Bohol."),
+    ("Bohol", "Di kasama ang Bohol."),
+    ("Leyte", "Sa Leyte, hindi pa nagsisimula ang pilot."),
+    ("Leyte", "Wala pang opisina sa Leyte."),
+    ("Leyte", "There are no sites in Leyte."),
+    ("Leyte", "Brgy. Leyte has one site."),                   # a short title and its full stop
+    ("Apayao", "Mt. Apayao was climbed."),
+    ("Leyte", "U.P. Leyte hosts a site."),
+    ("Manila", "Write it on Manila paper."),                  # things that carry a place's name
+    ("Manila", "Bring a Manila envelope."),
+    ("Bicol", "He ordered Bicol express for lunch."),
+    ("Manila", "It is tied with Manila hemp rope."),
+    ("Aurora", "Maria, Aurora and Isabela filed a complaint."),    # a list of people
+    ("Isabela", "Maria and Isabela filed a complaint."),
+    ("Quirino", "Presidents Roxas, Quirino and Magsaysay signed such laws."),
+    ("Quezon", "Laws signed by Osmena and Quezon still apply."),
+])
+def test_a_denied_a_titled_or_a_borrowed_name_and_a_list_of_people_name_no_place(name, line):
+    found = mapped([{"name": name}], f"- {line} [S2]\n")
+    assert len(found) == 1 and "names that place on its own" in found[0], found
+
+
+@pytest.mark.parametrize("name,line", [
+    ("Quezon", "The pilot covers Cebu, Quezon and Rizal."),   # a list whose other names are places
+    ("Rizal", "The pilot covers Cebu, Quezon and Rizal."),
+    ("Aurora", "Offices opened in Bohol and Aurora."),
+    ("Leyte", "Memo No. 12 names Leyte as a pilot site."),    # `No. 12` is a number, not a denial
+    ("Leyte", "Nagsimula ang pilot sa Leyte noong Marso."),
+])
+def test_a_place_in_a_list_of_places_or_beside_a_document_number_is_still_named(name, line):
+    assert mapped([{"name": name}], f"- {line} [S2]\n") == []
+
+
+def test_one_wild_word_time_does_not_drag_the_words_after_it():
+    wild = [{"w": "a", "t0": 1.0, "t1": 1.2}, {"w": "b", "t0": 9.0, "t1": 9.2}, {"w": "c", "t0": 1.5, "t1": 1.7},
+            {"w": "d", "t0": 2.0, "t1": 2.2}]
+    kept = sd.in_order(wild)
+    assert [w["w"] for w in kept] == list("abcd") and [w["t0"] for w in kept] == [1.0, 1.5, 1.5, 2.0]
+    assert all(w["t0"] <= w["t1"] for w in kept) and kept[2]["t1"] == 1.7 and kept[3]["t1"] == 2.2
+    swapped = sd.in_order([{"w": "9", "t0": 1.0, "t1": 1.2}, {"w": "to", "t0": 1.31, "t1": 1.4},
+                           {"w": "5", "t0": 1.30, "t1": 1.6}])
+    assert [w["t0"] for w in swapped] == [1.0, 1.31, 1.31]
+    late = sd.in_order([{"w": "a", "t0": 3.0, "t1": 2.0}, {"w": "b", "t0": 2.5, "t1": 2.8}])    # starts after its end
+    assert late[0]["t0"] == 2.0 and late[1]["t0"] == 2.5
+
+
+@pytest.mark.parametrize("name", ["question", "doc_list"])
+def test_a_scene_that_opens_empty_shows_its_first_thing_at_once_whatever_its_cue(name):
+    for at in (None, 0.3, 0.9):
+        scene = alone(name, 9.0, at)[0]["scenes"][1]
+        first = scene["bubble_t"] if name == "question" else scene["docs_t"]
+        assert first - scene["t0"] <= sd.FIRST + 0.001, (at, first, scene["t0"])
+    led = alone("question led", 9.0, 0.3)[0]["scenes"][1]     # a lead is on screen first, so the bubble keeps its cue
+    assert led["lead_t"] - led["t0"] <= sd.FIRST and led["bubble_t"] - led["t0"] > 2.0

@@ -108,6 +108,9 @@ video:
   # Scene templates for Shorts (HyperFrames, fixed layouts, every word checked against the fact check). While true,
   # Shorts are made and posted in this look only (owner, 2026-12-16). A sample can force it with TFS_SAMPLE_FORMAT=scenes.
   scenes_vertical: true      # the only look for Shorts: a refused or faulty plan fails the item, nothing else is posted
+  # Scene templates still on trial. A Short that will be posted is not offered these, and a plan that uses one is
+  # refused. Only a sample may show them, until a review passes the template and it is taken off this list.
+  scenes_trial_kinds: [map, graph]
   fps_vector: 60              # every format renders at 60 fps
   render_workers: 4           # parallel Chrome capture workers (GitHub runners have 4 vCPUs)
   long_form: {width: 1920, height: 1080, fps: 60, target_minutes: [8, 15]}

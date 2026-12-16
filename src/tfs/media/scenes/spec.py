@@ -215,9 +215,10 @@ def _times(found: list, where: str, value) -> None:
 
 
 def _sweeps(found: list, value) -> None:
-    """Every (mark_t, mark_end_t) pair: a highlight that is still being drawn between its two times."""
+    """Every (mark_t, mark_end_t) pair with words to mark: a highlight that is still being drawn between its two
+    times. Two times with nothing to highlight draw nothing, so they are no sweep."""
     if isinstance(value, dict):
-        if number(value.get("mark_t")) and number(value.get("mark_end_t")):
+        if number(value.get("mark_t")) and number(value.get("mark_end_t")) and value.get("mark"):
             found.append((value["mark_t"], value["mark_end_t"]))
         for inner in value.values():
             _sweeps(found, inner)
@@ -226,22 +227,26 @@ def _sweeps(found: list, value) -> None:
             _sweeps(found, inner)
 
 
-def _hold(s: dict) -> tuple[float, float]:
-    """(seconds, from when) of the longest stretch of one scene in which the plan lands nothing new. The scene's own
-    start and end count as changes, and so does a highlight for as long as it is being drawn. The slow drift every
-    scene has does not: it keeps the frame alive, but it gives the viewer nothing new to look at. Places, points
-    and rows that a plan leaves untimed are spread over the scene by the page itself, so such a scene has no hold
-    to report."""
+def stands(s: dict) -> list[tuple[float, float]]:
+    """(from, to) of every stretch of one scene in which the plan lands nothing new. The scene's own start and end
+    count as changes, and so do a beat (`beats_t`) and a highlight for as long as it is being drawn. The slow drift
+    every scene has does not: it keeps the frame alive, but it gives the viewer nothing new to look at. Places,
+    points and rows that a plan leaves untimed are spread over the scene by the page itself, so such a scene has no
+    stretch to report."""
     if any("in_t" not in x for k in ("places", "points", "items") for x in s.get(k) or [] if isinstance(x, dict)):
-        return 0.0, s["t0"]
+        return []
     found: list = []
     _times(found, "", s)
     t0, t1 = s["t0"], s["t1"]
     points = sorted({t0, t1, *(t for _, t in found if number(t) and t0 <= t <= t1)})
     sweeps: list = []
     _sweeps(sweeps, s)
-    gaps = [(b - a, a) for a, b in zip(points, points[1:]) if not any(x <= a and b <= y for x, y in sweeps)]
-    return max(gaps, default=(0.0, t0))
+    return [(a, b) for a, b in zip(points, points[1:]) if not any(x <= a and b <= y for x, y in sweeps)]
+
+
+def _hold(s: dict) -> tuple[float, float]:
+    """(seconds, from when) of the longest stretch of one scene in which the plan lands nothing new (see stands)."""
+    return max(((b - a, a) for a, b in stands(s)), default=(0.0, s["t0"]))
 
 
 def hold(sp: dict) -> float:
@@ -279,6 +284,8 @@ def check(sp: dict) -> list[str]:
             problems.append(f"{where} ({kind}) lasts {t1 - t0:.2f} s, and needs {SHORTEST.get(kind, SHORT)} s")
         before = t1
         FIELDS[kind](problems, where, s)
+        if "beats_t" in s and (kind in MOVING or not isinstance(s["beats_t"], list)):
+            problems.append(f"{where}.beats_t must be a list of times, and the town needs none: it moves by itself")
         found: list = []
         _times(found, where, s)
         for name, t in found:
@@ -288,7 +295,8 @@ def check(sp: dict) -> list[str]:
         still, since = _hold(s) if kind not in MOVING else (0.0, t0)
         if still > HOLD + 0.001:
             problems.append(f"{where} ({kind}) stands for {still:.1f} s from {since:.1f} s with nothing new landing "
-                            f"on it, and at most {HOLD} s may pass. Give it less of the script, or more to show")
+                            f"on it, and at most {HOLD} s may pass. Land something in that stretch: give the part "
+                            "another rule, card, line, place or point, or split it into two parts")
     if abs(before - duration) > 0.011:
         problems.append(f"the last scene ends at {before}, but the film is {duration} s long")
     if scenes[0].get("kind") != "hook":
