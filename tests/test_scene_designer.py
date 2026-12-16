@@ -437,7 +437,8 @@ def test_the_brief_and_the_settings_exist():
 DATA = DOSSIER + """
 - The pilot runs in Cebu and in Davao City, and 12,400 enrolled in Cebu in the first month. [S2]
 - Authenticated transactions were 1,200 in 2023, 4,800 in 2024 and 9,600 in 2025. [S3]
-- Refused IDs were 6.5% in 2023 and 2.1% in 2025, or 1.2 million in 2023 and 950,000 in 2025 by count. [S3]
+- Refused IDs were 6.5% in 2023, 4.0% in 2024 and 2.1% in 2025, or 1.2 million in 2023 and 950,000 in 2025 by
+  count. [S3]
 """
 NOTE = "12,400 ENROLLED IN CEBU IN THE FIRST MONTH"
 
@@ -525,13 +526,15 @@ EXACT, UNITS = "exactly like that", "the points mix units"
     ("parts.2.points.1.value", "4.8", EXACT),                                          # worked out, not copied
     ("parts.2.points.1.value", "12,400", EXACT),                                       # that is S2, not S3
     ("parts.2.points.1.value", "4,800 TXNS", "one plain number"),
-    ("parts.2.points.1.label", "2019", "is not a run of words from the dossier entry"),
+    ("parts.2.points.1.label", "2019", "the source does not give '4,800' for '2019'"),
     ("parts.2.points.1.label", "2023", "is on this graph twice"),
-    ("parts.2.points", pts(("2023", "1,200")), "a graph needs 2 to 6 points"),
-    ("parts.2.points", [], "a graph needs 2 to 6 points"),
-    ("parts.2.points", pts(("2023", "6.5"), ("2025", "2.1")), EXACT),                  # the percent sign dropped
-    ("parts.2.points", pts(("2023", "6.5%"), ("2025", "950,000")), UNITS),             # a rate beside a count
-    ("parts.2.points", pts(("2023", "1.2"), ("2025", "950,000")), UNITS),              # millions beside units
+    ("parts.2.points.1.label", "transactions", "the label must be one year or date"),
+    ("parts.2.points", pts(("2023", "1,200")), "a graph needs 3 to 6 points"),
+    ("parts.2.points", pts(("2023", "1,200"), ("2024", "4,800")), "a graph needs 3 to 6 points"),   # not a trend
+    ("parts.2.points", [], "a graph needs 3 to 6 points"),
+    ("parts.2.points", pts(("2023", "6.5"), ("2024", "4.0"), ("2025", "2.1")), EXACT),              # no percent sign
+    ("parts.2.points", pts(("2023", "6.5%"), ("2024", "4.0%"), ("2025", "950,000")), UNITS),        # rate and count
+    ("parts.2.points", pts(("2023", "1.2"), ("2024", "4.0%"), ("2025", "950,000")), UNITS),         # three measures
     ("parts.2.source", "S2", EXACT),                                                   # another source's series
     ("parts.2.source", "S9", "not a source id"),
     ("parts.2.title", "TRANSACTIONS DOUBLED", WORDS),
@@ -542,16 +545,270 @@ def test_an_unbacked_place_or_point_is_refused(path, value, expect):
     assert any(expect in f for f in found), found
 
 
-@pytest.mark.parametrize("points", [
-    pts(("2023", "6.5%"), ("2025", "2.1%")),                   # one sign, and no unit line is needed
-    pts(("2023", "1,200"), ("2025", "9,600")),                 # some of the series, in order
-])
-def test_a_series_written_one_way_passes(points):
+def graphed(points: list[dict], line: str = "", title: str = "AUTHENTICATED TRANSACTIONS",
+            unit: str = "TRANSACTIONS") -> list[str]:
+    """What code refuses in the backed graph with these points, when the dossier also holds `line`."""
     d = charted_with("parts.2.points", points)
-    d.parts[2].unit = "" if "%" in points[0]["value"] else d.parts[2].unit
-    d.parts[2].title = "REFUSED IDs" if "%" in points[0]["value"] else d.parts[2].title
+    d.parts[2].title, d.parts[2].unit = title, unit
+    return sd.fact_problems(d, script(), DATA + line, "2 IDs?")
+
+
+def test_a_series_written_one_way_passes():
+    d = charted_with("parts.2.points", pts(("2023", "6.5%"), ("2024", "4.0%"), ("2025", "2.1%")))
+    d.parts[2].unit, d.parts[2].title = "", "REFUSED IDs"      # one sign on every value: no unit line is needed
     assert sd.fact_problems(d, script(), DATA, "2 IDs?") == []
     assert plan_of(d)[1] == []
+    # the year first and the value after it, and a date cut down to its month and year
+    late = "- Refused IDs: 2023: 700, 2024: 650, 2025: 610. [S3]\n"
+    assert graphed(pts(("2023", "700"), ("2024", "650"), ("2025", "610")), late, "REFUSED IDs", "REFUSED IDs") == []
+    dated = "- Refused IDs were 700 as of 31 March 2023, 650 as of 30 June 2023 and 610 as of 30 September 2023. [S3]\n"
+    shown = pts(("March 2023", "700"), ("June 2023", "650"), ("September 2023", "610"))
+    assert graphed(shown, dated, "REFUSED IDs", "REFUSED IDs") == []
+
+
+SERIES = "- Authenticated transactions were 1,200 in 2023, 4,800 in 2024 and 9,600 in 2025. [S3]"
+
+
+@pytest.mark.parametrize("points,expect", [
+    # a value shown with the year of another value, in any arrangement
+    (pts(("2023", "9,600"), ("2024", "4,800"), ("2025", "1,200")), "the source does not give '9,600' for '2023'"),
+    (pts(("2023", "4,800"), ("2024", "9,600"), ("2025", "1,200")), "the source does not give '4,800' for '2023'"),
+    (pts(("2023", "1,200"), ("2024", "1,200"), ("2025", "1,200")), "the source does not give '1,200' for '2024'"),
+    # the right pairs, out of time order
+    (pts(("2025", "9,600"), ("2023", "1,200"), ("2024", "4,800")), "must stand in time order"),
+    (pts(("2025", "9,600"), ("2024", "4,800"), ("2023", "1,200")), "must stand in time order"),
+    # two entries of the same source are two measures: a count beside a share
+    (pts(("2023", "1,200"), ("2024", "4.0%"), ("2025", "9,600")), "come from different dossier entries"),
+])
+def test_a_graph_point_keeps_its_own_year_and_the_years_stay_in_order(points, expect):
+    assert SERIES in DATA
+    found = graphed(points)
+    assert any(expect in f for f in found), found
+
+
+def test_a_value_is_paired_only_with_the_date_its_sentence_gives_it():
+    pair = lambda text: [(t["text"], c["text"]) for t, c in sd._series(text)]      # noqa: E731
+    assert pair(SERIES) == [("2023", "1,200"), ("2024", "4,800"), ("2025", "9,600")]
+    assert pair("In 2023 it was 1,200, in 2024 4,800 and in 2025 9,600.") == [
+        ("2023", "1,200"), ("2024", "4,800"), ("2025", "9,600")]
+    assert pair("Refusals were 610 as of 1 January 2024.") == [("1 January 2024", "610")]
+    # a sentence that does not give every date its own number gives no pair at all, and neither does a denial
+    assert pair("Section 921 lists 2023 as 1,200 and 2024 as 4,800.") == [("2023", "1,200"), ("2024", "4,800")]
+    assert pair("It was 1,200 in 2023, then 2024 and 4,800.") == []
+    assert pair("It was not 1,200 in 2023.") == []
+    assert pair("It was 4,800 more than in 2023.") == [] and pair("In 2024 it was up from 1,200.") == []
+    assert pair("It was 1,200 in 2023. It was 4,800 in 2024.") == [("2023", "1,200"), ("2024", "4,800")]
+
+
+PESO = chr(0x20b1)
+
+
+@pytest.mark.parametrize("values,line,unit,expect", [
+    # the scale word is part of the number: it may not be dropped, and scales may not be mixed
+    (("45", "52", "61"), "{p}45 million in 2023, {p}52 million in 2024 and {p}61 million in 2025", "", "must say so"),
+    (("45", "52", "61"), "{p}45 million in 2023, {p}52 million in 2024 and {p}61 million in 2025", "THE BUDGET",
+     "Put MILLION in `unit`"),
+    (("900", "5.2", "6.1"), "{p}900-million in 2023, {p}5.2-trillion in 2024 and {p}6.1-trillion in 2025", "",
+     "the points mix units"),
+    (("900", "5.2", "6.1"), "{p}900B in 2023, {p}5.2T in 2024 and {p}6.1T in 2025", "", "the points mix units"),
+    (("900", "5.2", "6.1"), "{p}900 milyon in 2023, {p}5.2 bilyon in 2024 and {p}6.1 bilyon in 2025", "",
+     "the points mix units"),
+    (("45", "52", "61"), "{p}45k in 2023, {p}52 in 2024 and {p}61 in 2025", "", "the points mix units"),
+])
+def test_a_scale_word_is_never_dropped_or_mixed(values, line, unit, expect):
+    points = pts(*zip(("2023", "2024", "2025"), (PESO + v for v in values)))
+    found = graphed(points, f"- The budget was {line.format(p=PESO)}. [S3]\n", "THE BUDGET", unit)
+    assert any(expect in f for f in found), found
+
+
+def test_the_unit_line_carries_the_scale_and_the_unit_word():
+    budget = f"- The budget was {PESO}45 million in 2023, {PESO}52 million in 2024 and {PESO}61 million in 2025. [S3]\n"
+    points = pts(("2023", PESO + "45"), ("2024", PESO + "52"), ("2025", PESO + "61"))
+    assert graphed(points, budget, "THE BUDGET", "MILLION") == []
+    rate = "- The rate was 6.1 percent in 2023, 5.5 percent in 2024 and 4.9 percent in 2025. [S3]\n"
+    points = pts(("2023", "6.1"), ("2024", "5.5"), ("2025", "4.9"))
+    assert graphed(points, rate, "THE RATE", "PERCENT") == []
+    assert any("Put PERCENT in `unit`" in f for f in graphed(points, rate, "THE RATE", "THE RATE"))
+    # words after a number are part of how it is written: a rate, a price and a change in points are three measures
+    for values, line in (
+            (("6.1", "45", "4.9"), "The rate was 6.1 percent in 2023, 45 pesos in 2024 and 4.9 percent in 2025"),
+            (("6.1%", "0.5%", "4.9%"), "The rate was 6.1% in 2023, 0.5% points in 2024 and 4.9% in 2025"),
+            (("6.1", "5.5", "4.9"),
+             "The rate was 6.1 percentage points in 2023, 5.5 percent in 2024 and 4.9 percent in 2025")):
+        found = graphed(pts(*zip(("2023", "2024", "2025"), values)), f"- {line}. [S3]\n", "THE RATE", "THE RATE")
+        assert any(UNITS in f for f in found), (line, found)
+
+
+@pytest.mark.parametrize("value,line", [
+    ("2023", "The launch was on 2023-01-15, and it was 4,800 in 2024 and 9,600 in 2025"),     # a piece of a date
+    ("921", "Section 921 in 2023, and 4,800 in 2024 and 9,600 in 2025"),                      # a section number
+    ("012", "Memo 012 in 2023, and 4,800 in 2024 and 9,600 in 2025"),                         # a document number
+    ("45", "The 45th in 2023, and 4,800 in 2024 and 9,600 in 2025"),                          # an ordinal
+    ("800", "It was 4 800 in 2023, and 4,800 in 2024 and 9,600 in 2025"),                     # a space in a number
+    ("5%", "It was 3-5% in 2023, and 4.0% in 2024 and 2.1% in 2025"),                         # the end of a range
+    ("-5%", "It was 3-5% in 2023, and 4.0% in 2024 and 2.1% in 2025"),
+    ("30", "It opened at 9:30 in 2023, and 4,800 in 2024 and 9,600 in 2025"),                 # a time of day
+    ("8", "It rose 4,8 in 2023, and 4,800 in 2024 and 9,600 in 2025"),                        # a stray comma
+    ("10", "It was 5 to 10 in 2023, and 4,800 in 2024 and 9,600 in 2025"),                    # the end of a range
+])
+def test_a_number_that_is_not_a_measure_is_never_a_point(value, line):
+    found = graphed(pts(("2023", value), ("2024", "4,800"), ("2025", "9,600")), f"- {line}. [S3]\n")
+    assert any(EXACT in f for f in found), found
+
+
+def test_years_drawn_evenly_must_be_evenly_spaced():
+    early = "- Authenticated transactions were 300 in 2015, 4,800 in 2024 and 9,600 in 2025. [S3]\n"
+    found = graphed(pts(("2015", "300"), ("2024", "4,800"), ("2025", "9,600")), early)
+    assert len(found) == 1 and "the years are not evenly spaced (2015, 2024, 2025)" in found[0]
+    odd = "- Authenticated transactions were 300 in 2021, 4,800 in 2023 and 9,600 in 2025. [S3]\n"
+    assert graphed(pts(("2021", "300"), ("2023", "4,800"), ("2025", "9,600")), odd) == []
+    mixed = "- Authenticated transactions were 300 in 2022, 4,800 in March 2023 and 9,600 in 2025. [S3]\n"
+    found = graphed(pts(("2022", "300"), ("March 2023", "4,800"), ("2025", "9,600")), mixed)
+    assert any("the labels mix periods" in f for f in found), found
+
+
+@pytest.mark.parametrize("rule,source,ok", [
+    ("12,400 ENROLLED IN CEBU", "12,400 enrolled in Cebu in the first month.", True),
+    ("124,00 ENROLLED IN CEBU", "12,400 enrolled in Cebu in the first month.", False),
+    ("12,40 ENROLLED IN CEBU", "12,400 enrolled in Cebu in the first month.", False),
+    ("12400 ENROLLED IN CEBU", "12,400 enrolled in Cebu in the first month.", False),
+    ("12,400 ENROLLED", "12400 enrolled", False),                # the commas are the source's, not the card's
+    ("UP TO 1,2 YEARS", "A term of up to 12 years.", False),
+    ("FINE OF 5,00", "A fine of 500 pesos.", False),
+    ("RULE 1,2,3 APPLY", "Rule 123 apply here.", False),
+    ("PAY 500,000", "You must pay 500,000 pesos.", True),
+    ("IN 2023, 400 CASES", "In 2023, 400 cases were filed.", True),
+    ("SECTIONS 5, 6 APPLY", "Sections 5, 6 apply.", True),
+])
+def test_a_copied_number_keeps_its_own_commas(rule, source, ok):
+    assert (sd._copied(rule, [source]) == "") is ok
+
+
+@pytest.mark.parametrize("number,ok", [("12,400", True), ("124,00", False), ("12,40", False), ("1,2400", False)])
+def test_a_misplaced_comma_is_refused_on_a_card_a_recap_row_and_a_map_note(number, ok):
+    rule = f"{number} ENROLLED IN CEBU"
+    card = change("parts.3.cards.0", {"source": "S2", "rules": [rule], "mark": "", "cues": []})
+    row = change("parts.5.items.1.rule", rule)
+    note = charted_with("parts.3.places.0.note", rule)
+    for where, design in (("card 1 rule 1", card), ("item 2", row), ("place 1 note", note)):
+        found = sd.fact_problems(design, script(), DATA, "2 IDs?")
+        assert (found == []) is ok, (where, found)
+        assert ok or (len(found) == 1 and where in found[0] and RUN in found[0]), (where, found)
+
+
+def mapped(places: list[dict], line: str = "", source: str = "S2") -> list[str]:
+    """What code refuses in the backed map with these places, when the dossier also holds `line`."""
+    d = charted_with("parts.3.places", places)
+    d.parts[3].source = source
+    return sd.fact_problems(d, script(), DATA + line, "2 IDs?")
+
+
+@pytest.mark.parametrize("name", ["Cebu " + chr(0x39d) + chr(0x39f), "Cebu " + chr(0x2191) + " " + chr(0x5371),
+                                  "Davao City?!", "Cebu!?", "Cebu  City", " Cebu", "Cebu,Bohol", "Cebu\u200b"])
+def test_a_name_with_anything_else_in_it_is_no_name(name):
+    found = mapped([{"name": name}])
+    assert len(found) == 1 and "the map cannot draw that place" in found[0], found
+    assert sd.geo.label(name) is None and sd.geo.place(name) is None
+
+
+def test_the_screen_shows_the_maps_own_spelling_of_a_place():
+    line = "- A pilot also runs in Tawi-Tawi and in General Santos City. [S2]\n"
+    typed = [{"name": "cebu"}, {"name": "tawi tawi"}, {"name": "GENERAL-SANTOS"}]
+    assert mapped(typed, line) == []
+    d = charted_with("parts.3.places", typed)
+    words, starts, total = timing()
+    plan, problems = sd.make_plan(d, script(), words, starts, total, "x", "@handle")
+    assert problems == []
+    assert [pl["name"] for pl in plan["scenes"][3]["places"]] == ["CEBU", "TAWI-TAWI", "GENERAL SANTOS"]
+    seen = {ln["where"]: ln for ln in sd.shown(d)}["part 4 (map)"]
+    assert [pl["name"] for pl in seen["places"]] == ["CEBU", "TAWI-TAWI", "GENERAL SANTOS"]
+
+
+@pytest.mark.parametrize("name,line", [
+    # another thing with the same name: a company, a day, a street, an island, a person, a plain word
+    ("Bohol", "Bohol Pacific airline refunded tickets."),
+    ("Rizal", "Offices close on Rizal Day."),
+    ("Quezon", "The office on Quezon Avenue is open."),
+    ("Samar", "The whole of Samar Island lost power."),
+    ("Laguna", "The fish came from Laguna de Bay."),
+    ("Aurora", "Senator Aurora Reyes filed the bill."),
+    ("Aurora", "Aurora filed the bill."),
+    ("Quezon", "The law passed when Quezon signed it."),
+    ("Bohol", "The page example.org/Bohol has the list."),
+    ("Quirino", "The law was signed by President Quirino."),
+    ("Kalinga", "Ang kalinga ng gobyerno ay para sa lahat."),
+    ("Antique", "An antique ID card is still valid."),
+    ("Antique", "Antique cards are still valid."),
+    ("Region I", "In the region I visited, the pilot is slow."),
+    ("Bohol", "The University of Bohol hosts a pilot."),
+    ("Bohol", "A Bohol-based bank joined."),
+    ("Leyte", "A pilot runs in Northern Leyte."),
+    # a sentence that denies it
+    ("Bohol", "The pilot does not run in Bohol."),
+    ("Bohol", "Hindi kasama ang Bohol sa pilot."),
+    # words joined across two bullets
+    ("Davao Oriental", "Regional office: Davao\n- Oriental Mindoro has one too."),
+    # the source list and web addresses name outlets and pages, not places
+    ("Manila", "A new rollout began.\n\n## Sources\n[S7] ID rollout, Manila Bulletin, 2025, https://example.org/x"),
+    ("Manila", "A new rollout began.\n[S7] ID rollout story in Manila, Daily, 2025"),
+    ("Bohol", "A new rollout began, see https://example.org/news/Bohol or www.example.org/Bohol for more."),
+    ("Bohol", "A new rollout began.\n\n### sources\n- [S7] The Bohol rollout, Daily, 2025"),
+])
+def test_text_that_does_not_name_the_place_does_not_put_it_on_a_map(name, line):
+    found = mapped([{"name": name}], f"- {line} [S2]\n")
+    assert len(found) == 1 and "names that place on its own" in found[0], found
+
+
+def test_a_refused_place_is_told_what_the_material_writes_instead():
+    said = lambda name, line: mapped([{"name": name}], f"- {line} [S2]\n")[0]      # noqa: E731
+    assert "`Bohol Pacific` is another thing with that name" in said("Bohol", "Bohol Pacific airline refunded tickets.")
+    assert "`Aurora Reyes` is another thing with that name" in said("Aurora", "Senator Aurora Reyes filed the bill.")
+    assert "`President Quirino` is a person" in said("Quirino", "The law was signed by President Quirino.")
+    assert "denies what it says" in said("Bohol", "The pilot does not run in Bohol.")
+    assert "not written there with the capital letters" in said("Antique", "An antique ID card is still valid.")
+    assert "also a plain word or a person's name" in said("Aurora", "Aurora filed the bill.")
+    assert "only in the source list or in a web address" in said(
+        "Manila", "A new rollout began.\n\n## Sources\n[S7] ID rollout story, Manila Bulletin, 2025")
+    assert "Write the name alone" in mapped([{"name": "Cebu!?"}])[0]
+
+
+@pytest.mark.parametrize("name,line", [
+    ("Bohol", "A pilot runs in Bohol."),
+    ("Bohol", "A pilot runs in the Province of Bohol, and in Leyte."),
+    ("General Santos", "A pilot runs in General Santos City."),
+    ("Cagayan de Oro", "A pilot runs in Cagayan de Oro City."),
+    ("Manila", "A pilot runs in the City of Manila."),
+    ("Mimaropa", "A pilot runs in Mimaropa Region."),
+    ("Mimaropa", "A pilot runs in MIMAROPA."),
+    ("Caraga Region", "A pilot runs in Caraga."),
+    ("Bicol", "A pilot runs in the Bicol Region."),
+    ("Region I", "A pilot runs in Region I and Region II."),
+    ("Tawi-Tawi", "Sa Tawi-Tawi, may pilot din."),
+    ("Rizal", "A pilot runs in Bohol, Rizal and Quezon Province."),
+    ("Quezon", "A pilot runs in Bohol, Rizal and Quezon Province."),
+    ("Aurora", "May pilot sa Aurora."),
+])
+def test_a_place_named_in_a_longer_or_shorter_form_is_still_named(name, line):
+    assert mapped([{"name": name}], f"- {line} [S2]\n") == []
+
+
+def test_a_note_and_a_source_label_are_tied_to_their_place():
+    davao = "- In Davao City 9,000 enrolled in the first month. [S2]\n"
+    under_cebu = [{"name": "Cebu", "note": "9,000 ENROLLED IN THE FIRST MONTH"}, {"name": "Davao City"}]
+    found = mapped(under_cebu, davao)
+    assert len(found) == 1 and "place 1" in found[0] and "is not tied to that place" in found[0], found
+    under_davao = [{"name": "Cebu"}, {"name": "Davao City", "note": "9,000 ENROLLED IN THE FIRST MONTH"}]
+    assert mapped(under_davao, davao) == []
+    # a sentence about two places backs a note only when the copied words name the place themselves
+    both = [{"name": "Cebu", "note": "12,400 ENROLLED IN CEBU"}, {"name": "Davao City", "note": "THE PILOT RUNS"}]
+    found = mapped(both)
+    assert len(found) == 1 and "place 2" in found[0] and "is not tied to that place" in found[0], found
+    assert mapped([{"name": "Davao City", "note": "12,400 ENROLLED IN CEBU"}])[0].count("not tied") == 1
+    # a map shown under a source shows only places that source names
+    other = "- A pilot runs in Bohol. [S3]\n"
+    found = mapped([{"name": "Bohol"}], other)
+    assert len(found) == 1 and "no dossier entry tagged [S2] names that place" in found[0], found
+    assert mapped([{"name": "Bohol"}], other, source="S3") == [] and mapped([{"name": "Bohol"}], other, source="") == []
 
 
 def test_a_city_does_not_name_its_province_and_a_longer_name_is_not_a_shorter_one():
@@ -609,6 +866,10 @@ def test_the_briefs_say_when_a_map_or_a_graph_may_be_used():
     brief = (ROOT / "prompts" / "v2" / "scene_designer.md").read_text(encoding="utf-8")
     checker = (ROOT / "prompts" / "v2" / "scene_plan_checker.md").read_text(encoding="utf-8")
     assert "Never invent, estimate or fill in" in brief
+    for rule in ("3 to 6 numbers", "oldest first", "evenly spaced", "must contain that word",
+                 "The screen shows the map's own spelling", "tied to its place"):
+        assert rule in brief, rule
+    assert "Code has already checked" in checker
     listed = ("Manila", "Quezon City", "Baguio", "Cebu City", "Iloilo City", "Bacolod", "Cagayan de Oro", "Davao City",
               "Zamboanga City", "General Santos")
     assert all(city in brief and city in sd.geo.CITIES for city in listed)

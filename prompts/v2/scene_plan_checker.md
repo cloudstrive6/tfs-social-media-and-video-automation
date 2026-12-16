@@ -56,6 +56,16 @@ An example the source gives (`for example...`) is not a condition: a line may le
 from another source need not be on the same card, as long as its own card or line is also in `lines`. A hook line is
 judged like any other free line, even when it matches `hook_text`.
 
+Code has already checked the parts of a `map` and a `graph` that can be checked by matching text. On a map: the
+name is one the map can draw, some sentence names it with its capital letters and not as part of a longer name, a
+note is copied from a sentence about that place, and the source shown below names every place. On a graph: every
+value is written in one dossier entry beside the year or date it is shown with, the points are in time order and
+evenly spaced when they are years, and all carry the same signs and scale word. Do not spend your verdict
+repeating those checks. Code cannot read meaning, so the rest of the list above is yours: whether the place is
+what the heading says, whether the name is really the place and not a person or thing code did not know, whether
+the points are one measure, whether a forecast stands beside actual figures, whether periods were left out, and
+what the title and unit claim.
+
 A `map` or `graph` gets one verdict for the whole picture, under its own `where`. Its heading, title, unit and notes
 are also in `lines` on their own and get their own verdicts.
 

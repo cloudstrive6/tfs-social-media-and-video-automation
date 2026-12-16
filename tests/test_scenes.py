@@ -76,8 +76,15 @@ def points(*values, x="20{n}") -> list[dict]:
     (lambda p: p["scenes"][5].pop("label"), "note needs the label of its source"),
     (lambda p: p["scenes"][5]["places"][1].update(in_t=27.8), "at least 0.4 s before its end"),
     (lambda p: p["scenes"][5].update(t1=26.5) or p["scenes"][6].update(t0=26.5), "(map) lasts"),
-    (lambda p: p["scenes"][6].update(points=points("1,200")), "must hold 2 to 6 points"),
-    (lambda p: p["scenes"][6].update(points=points(*["5"] * 7)), "must hold 2 to 6 points"),
+    (lambda p: p["scenes"][5]["places"][0].update(name="Cebu"), "must be written as the map writes it, 'CEBU'"),
+    (lambda p: p["scenes"][5]["places"][0].update(name="TAWI TAWI"), "as the map writes it, 'TAWI-TAWI'"),
+    (lambda p: p["scenes"][5]["places"][0].update(name="CEBU?!"), "is not a place the map can draw"),
+    (lambda p: p["scenes"][5]["places"][0].update(name="CEBU " + chr(0x39d) + chr(0x39f)), "is not a place the map"),
+    (lambda p: p["scenes"][5]["places"][0].update(name="BANGSAMORO"), "is not a place the map can draw"),
+    (lambda p: p["scenes"][5]["places"][0].update(name="COTABATO"), "is not a place the map can draw"),
+    (lambda p: p["scenes"][6].update(points=points("1,200")), "must hold 3 to 6 points"),
+    (lambda p: p["scenes"][6].update(points=points("1,200", "4,800")), "must hold 3 to 6 points"),
+    (lambda p: p["scenes"][6].update(points=points(*["5"] * 7)), "must hold 3 to 6 points"),
     (lambda p: p["scenes"][6]["points"][1].update(x="2023"), "is on this graph twice"),
     (lambda p: p["scenes"][6]["points"][1].update(value="48%"), "mix units"),
     (lambda p: p["scenes"][6]["points"][1].update(value="\u20b14,800"), "mix units"),
@@ -112,12 +119,63 @@ def test_the_map_knows_provinces_regions_and_a_few_cities_and_nothing_else():
     assert geo.place("Metro Manila") == geo.place("NCR") and len(geo.place("NCR")["fill"]) == 16
     for unknown in ("Atlantis", "Davao", "Cebu Island", "Makati", "", None, 5, "Davao del Sur"):
         assert geo.place(unknown) is None
+    rows, grouped = geo._file(), geo.regions()
+    names = lambda region: {rows[n]["name"] for n in grouped[region]}      # noqa: E731
+    assert "Sulu" in names(geo.IX) and "Sulu" not in names(geo.ARMM)
+    assert names(geo.NIR) == {"Negros Occidental", "Negros Oriental", "Siquijor", "Bacolod"}
+    assert geo.place("Negros Island Region")["fill"] == grouped[geo.NIR]
+    assert not names("Western Visayas (Region VI)") & names(geo.NIR)
+    # every row of the file is in exactly one region, so no province is drawn in two regions or in none
+    for n, row in enumerate(rows):
+        assert len([own for own, held in grouped.items() if n in held]) == 1, row["name"]
+    # every province a plan may name is one whole row, and that row is in one region a plan could be drawn from
+    for key, found in geo.places().items():
+        if "fill" in found and len(found["fill"]) == 1:
+            assert rows[found["fill"][0]]["type"] == "Province", key
+    # a region whose drawn shape is known to be wrong cannot be named, and neither can a province with a stale border
+    for unsure in ("Bangsamoro", "BARMM", "Zamboanga Peninsula", "Region IX", "Soccsksargen", "Region XII",
+                   "Cotabato", "North Cotabato", "Maguindanao"):
+        assert geo.place(unsure) is None, unsure
+    # the long forms the material may write
+    assert geo.place("General Santos City") == geo.place("General Santos") == {"at": (125.17, 6.12)}
+    assert geo.place("Cagayan de Oro City") == geo.place("Cagayan de Oro")
+    for region in ("Mimaropa", "Bicol", "Caraga", "Calabarzon", "Cordillera", "Central Luzon"):
+        assert geo.place(region + " Region") == geo.place(region), region
+    assert geo.place("Metro Manila Region") is None
+
+
+def test_a_name_is_shown_in_the_maps_own_spelling_or_not_at_all():
+    assert geo.label("tawi tawi") == geo.label("TAWI-TAWI") == "Tawi-Tawi"
+    assert geo.label("cebu city") == "Cebu City" and geo.label("ncr") == "NCR"
+    assert geo.label("oriental mindoro") == "Oriental Mindoro" and geo.label("region iv-a") == "Region IV-A"
+    for odd in ("Cebu!?", "Cebu " + chr(0x39d) + chr(0x39f), "Cebu  City", " Cebu", "Cebu ", "Cebu\n", "Cebu.",
+                "Davao City?!", "", None, 5, "Atlantis"):
+        assert geo.label(odd) is None and geo.place(odd) is None, odd
+
+
+def _inside(x: float, y: float, ring: list) -> bool:
+    hit = False
+    for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]):
+        if (y0 > y) != (y1 > y) and x < (x1 - x0) * (y - y0) / (y1 - y0) + x0:
+            hit = not hit
+    return hit
+
+
+def test_a_label_points_at_its_own_shape_and_a_pin_stands_in_its_own_city():
     rows = geo._file()
-    names = lambda region: {rows[n]["name"] for n in geo.place(region)["fill"]}      # noqa: E731
-    assert "Sulu" in names("Zamboanga Peninsula") and "Sulu" not in names("Bangsamoro")
-    assert names("Negros Island Region") == {"Negros Occidental", "Negros Oriental", "Siquijor", "Bacolod"}
-    assert not names("Western Visayas") & names("Negros Island Region")
-    assert sum(len(names(names_[0])) for names_ in geo.REGIONS.values()) >= len({r["name"] for r in rows})
+    filled = sorted({" ".join(key) for key, found in geo.places().items() if "fill" in found})
+    drawn = geo.drawing(filled)["places"]
+    assert {"aurora", "quezon", "calabarzon", "sorsogon", "southern leyte", "zamboanga sibugay",
+            "pangasinan"} <= set(filled)                       # the bent shapes whose middle lies outside them
+    for name in filled:
+        rings = [[geo._xy(*p) for p in ring] for n in geo.place(name)["fill"] for ring in rows[n]["polys"]]
+        assert any(_inside(drawn[name]["x"], drawn[name]["y"], ring) for ring in rings), name
+    cities = {"General Santos": "General Santos", "Manila": "Manila", "Cebu City": "Cebu", "Davao City": "Davao",
+              "Zamboanga City": "Zamboanga", "Cagayan de Oro": "Cagayan de Oro", "Iloilo City": "Iloilo",
+              "Bacolod": "Bacolod", "Baguio": "Baguio", "Quezon City": "Quezon City"}
+    for city, row in cities.items():
+        rings = [ring for r in rows if r["name"] == row and r["type"] != "Province" for ring in r["polys"]]
+        assert any(_inside(*geo.CITIES[city], [tuple(p) for p in ring]) for ring in rings), city
 
 
 def test_a_maps_shapes_come_from_code_and_only_when_a_map_is_shown(tmp_path, monkeypatch):

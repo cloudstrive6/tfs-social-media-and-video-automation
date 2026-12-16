@@ -135,6 +135,8 @@ def _map(p, w, s):
             p.append(f"{at}.name: {name!r} is not a place the map can draw")
         elif found in drawn:
             p.append(f"{at}.name: {name!r} is on this map twice")
+        elif name and name != geo.label(name).upper():       # what is typed goes on screen: only the map's own name
+            p.append(f"{at}.name: {name!r} must be written as the map writes it, {geo.label(name).upper()!r}")
         drawn.append(found)
         if _text(p, f"{at}.note", place.get("note"), 44, needed=False) and not label:
             p.append(f"{at}.note needs the label of its source on the map")
@@ -145,8 +147,8 @@ def _graph(p, w, s):
     unit = _text(p, f"{w}.unit", s.get("unit"), 30, needed=False)
     _text(p, f"{w}.label", s.get("label"), 60)
     points = s.get("points")
-    if not isinstance(points, list) or not 2 <= len(points) <= 6 or not all(isinstance(x, dict) for x in points):
-        p.append(f"{w}.points must hold 2 to 6 points")
+    if not isinstance(points, list) or not 3 <= len(points) <= 6 or not all(isinstance(x, dict) for x in points):
+        p.append(f"{w}.points must hold 3 to 6 points")              # two points are not a trend
         return
     wide = len(points) <= 4                                # fewer points leave each one more room
     seen, signs = [], set()

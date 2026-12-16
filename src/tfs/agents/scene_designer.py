@@ -5,13 +5,16 @@ Everything else is done here in code:
 - every time comes from the narrator's own word timings, never from the model;
 - a source is named by its id, and its label is a run of words from its own line in the source list;
 - a quote is copied whole from inside quotation marks on a dossier entry tagged with its source;
-- a rule shown under a source is a run of words copied from that source's own dossier entries;
+- a rule shown under a source is a run of words copied from that source's own dossier entries, each number with its
+  own commas;
 - the few free lines (hook, question, ending) may only use words from the material, and a number or a word like
   "not", "must" or "only" must sit next to the same word as it does there;
-- a map shows only places that `media.scenes.geo` can draw and that the script or the dossier names; the shapes and
-  pins come from that file, never from the model;
-- a graph shows only numbers one source's dossier entries write, each with the label written beside it there, all
-  with the same signs and on the same scale;
+- a map shows only places that `media.scenes.geo` can draw and that a sentence of the script or the dossier names
+  as a place (not a company, a street or a person with that name, not in a sentence that denies it, not in the source
+  list). The shapes, the pins and the name on screen come from that file, never from the model. A note is tied to
+  its place, and a map shown under a source shows only places that source names;
+- a graph shows three to six numbers from one dossier entry of one source, each beside the year or date its own
+  sentence gives it, oldest first, all with the same signs and scale word, and that word is in the unit line;
 - a second model call (the plan checker, which did not write the plan) reads every line that will be on screen;
 - the finished plan must pass `media.scenes.spec.check` before a page is built.
 A refused plan goes back to the designer once with the reasons. After ATTEMPTS tries the design fails loudly.
@@ -22,6 +25,7 @@ import hashlib
 import json
 import logging
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -74,7 +78,7 @@ class Place(BaseModel):
 
 
 class Point(BaseModel):
-    label: str                    # what the point is for, as its source writes it: a year, a date
+    label: str                    # the year or date the point is for, as its source writes it
     value: str                    # the number exactly as its source writes it
     cue: str = ""
 
@@ -156,10 +160,34 @@ TAGS = re.compile(r"((?:\[S\d+[a-z]?\]\s*)+)")
 SENTENCE = re.compile(r"(?<!\bNo\.)(?<!\bno\.)(?<=[.!?;])\s+")
 
 
-def flat(text: str) -> str:
+# A number whose commas are thousands commas and nothing else: `12,400`, never `124,00` or `1,2`
+WHOLE = r"(?<![\d,])\d{1,3}(?:,\d{3})+(?!,?\d)"
+RAW = re.compile(WHOLE + r"(?:\.\d+)?|\d+(?:\.\d+)?|[a-z\u00f1]+(?:'[a-z]+)?", re.I)
+WORD = re.compile(r"[A-Za-z0-9\u00f1\u00d1]+")
+URL = re.compile(r"(?:https?://|www\.)\S+")
+
+
+def plain(text: str) -> str:
+    """The text with plain quotes and dashes and single spaces. Its capital letters are kept."""
     for a, b in PLAIN.items():
         text = text.replace(a, b)
-    return " ".join(text.lower().split())
+    return " ".join(text.split())
+
+
+def flat(text: str) -> str:
+    return plain(text).lower()
+
+
+def cut(text: str) -> list[tuple[str, int, int]]:
+    """The words and numbers of a text as they are written, in small letters, each with where it starts and ends in
+    plain(text). A number keeps its commas when they are thousands commas (`12,400`). Any other comma parts two
+    numbers, so `124,00` is `124` and `00` and can never pass for `12,400`."""
+    return [(m.group().lower(), m.start(), m.end()) for m in RAW.finditer(plain(text))]
+
+
+def parts(text: str) -> list[str]:
+    """The text's sentences as they are written, with plain quotes and single spaces."""
+    return [s for s in SENTENCE.split(plain(text)) if s.strip()]
 
 
 def seq(text: str) -> list[str]:
@@ -227,11 +255,9 @@ def bare(sid: str) -> str:
     return m.group(1).upper()[:1] + m.group(1)[1:] if m else sid
 
 
-def entries(dossier: str, sid: str) -> list[str]:
-    """The dossier text tagged with this source. An entry is one bullet, numbered point or paragraph with the wrapped
-    lines that continue it. Inside an entry, text belongs to the tags that follow it, so a sentence tagged for another
-    source is not counted. A block of quoted lines (`> ...`) with no tag of its own belongs to the tags of the
-    paragraph straight after it, where the researcher names its source."""
+def blocks(dossier: str) -> list[str]:
+    """The dossier as its bullets, numbered points, headings, quoted lines and paragraphs, each with the wrapped
+    lines that continue it. An empty text marks a blank line."""
     found: list[str] = []
     for ln in dossier.splitlines():
         text = ln.strip()
@@ -240,8 +266,31 @@ def entries(dossier: str, sid: str) -> list[str]:
             found.append(text)
         else:
             found[-1] = f"{found[-1]} {text}"
+    return found
+
+
+SOURCES_HEAD = re.compile(r"^[ \t]*#{1,6}[ \t]*sources\b", re.I | re.M)
+LISTED = re.compile(r"[\s>*_`\-\u2022(]*\[S\d+[a-z]?\]")
+
+
+def reading(dossier: str) -> list[str]:
+    """The sentences of the dossier that say something, for finding what it names. The source list is left out (from
+    its heading on, and any line that starts with a source id), and so is every web address and source tag: an
+    outlet called `Manila Bulletin` or an address ending in `/bohol-governor` names no place. Two bullets are never
+    read as one sentence."""
+    heads = [m.start() for m in (SOURCES_HEAD.search(dossier),) if m] + [dossier.find("## Sources")]
+    end = min([i for i in heads if i >= 0] or [len(dossier)])
+    body = "\n".join("" if LISTED.match(line) else line for line in dossier[:end].splitlines())
+    return [s for block in blocks(body) if block for s in parts(TAGS.sub(" ", URL.sub(" ", block)))]
+
+
+def entries(dossier: str, sid: str) -> list[str]:
+    """The dossier text tagged with this source. An entry is one bullet, numbered point or paragraph with the wrapped
+    lines that continue it. Inside an entry, text belongs to the tags that follow it, so a sentence tagged for another
+    source is not counted. A block of quoted lines (`> ...`) with no tag of its own belongs to the tags of the
+    paragraph straight after it, where the researcher names its source."""
     out, waiting = [], []
-    for entry in found:
+    for entry in blocks(dossier):
         if not entry:
             continue
         parts = TAGS.split(entry)
@@ -260,26 +309,35 @@ def entries(dossier: str, sid: str) -> list[str]:
 
 
 # ---------------------------------------------------------------- fact match
-def _copied(text: str, sources: list[str], guard: bool = True) -> str:
+def _runs(text: str) -> list[str]:
+    """A copied line as its runs: the pieces between its commas, colons and semicolons. A comma inside a number is
+    kept only when the number is well formed (`12,400`): in `124,00`, `1,2` or `2023,400` it parts two runs."""
+    kept = re.sub(WHOLE, lambda m: m.group().replace(",", "\0"), text)
+    return [r.replace("\0", ",") for r in re.split(r"[,:;]|\.\.\.", kept) if seq(r)]
+
+
+def _copied(text: str, sources: list[str], guard: bool = True, tie=None) -> str:
     """"" when the text is made of runs of words, each copied in order from inside one sentence of the sources (each
-    run two words or more, unless the text is a single run). Otherwise the run that was not found. With `guard`, a
-    run is refused when a denying word comes before it in its sentence, or a condition (`unless`...) straight after
-    it: leaving those out turns the meaning round."""
-    # brackets are spacing: `3(6)` is `3 6`. A comma inside a number (`12,400`) does not end a run
-    runs = [r for r in re.split(r"(?<!\d),|,(?!\d)|[:;]|\.\.\.", text) if seq(r)]
+    run two words or more, unless the text is a single run). Otherwise the run that was not found. A number must be
+    written as its source writes it, commas and all: `12,400` is not `12400`. With `guard`, a run is refused when
+    a denying word comes before it in its sentence, or a condition (`unless`...) straight after it: leaving those
+    out turns the meaning round. With `tie`, a run only counts where tie(sentence, start, end) is true."""
+    runs = _runs(text)                                       # brackets are spacing: `3(6)` is `3 6`
     if not runs:
         return text or "(empty)"
-    books = [s for src in sources for s in sentences(src)]
+    books = [(s, cut(s)) for src in sources for s in parts(src)]
     for run in runs:
-        want = seq(run)
+        want = [t for t, _, _ in cut(run)]
         if guard and len(want) < 2 and len(runs) > 1:        # a label may name its outlet in one word
             return f"{run.strip()} (a single word between commas)"
         found = False
-        for book in books:
+        for sentence, marks in books:
+            book = [t for t, _, _ in marks]
             for i in at(book, want):
                 end = i + len(want)
                 turned = any(denies(book, j) for j in range(i)) or any(t in AFTER for t in book[end:end + 3])
-                found = found or not (guard and turned)
+                tied = tie is None or tie(sentence, marks[i][1], marks[end - 1][2])
+                found = found or (tied and not (guard and turned))
         if not found:
             return run.strip()
     return ""
@@ -348,89 +406,341 @@ def copied_lines(design: Design) -> list[tuple[str, str, str, str]]:
     return out
 
 
-def _stands(book: list[str], i: int, want: list[str], fill: bool) -> bool:
-    """True when the name at i is that place and not a piece of another: `Cebu` inside `Cebu City`, `Samar` inside
-    `Northern Samar`, or a province's name inside `City of ...`."""
-    end, known = i + len(want), geo.places()
-    for a in range(max(0, i - 3), i + 1):
-        for b in range(end, min(len(book), end + 3) + 1):
-            if (a, b) != (i, end) and tuple(book[a:b]) in known:
-                return False
-    if book[end:end + 1] == ["city"] or (fill and book[max(0, i - 2):i] == ["city", "of"]):
-        return False
-    return True
+# What a place's name belongs to when the next word is one of these: `Cebu Pacific`, `Rizal Day`, `Quezon Avenue`,
+# `Samar Island`, `Manila Bulletin`, `Laguna de Bay`. A capital letter on the next word says the same (see _other).
+OTHER = frozenset("""pacific day avenue ave street st boulevard blvd road highway expressway park bay island islands
+river lake strait sea gulf channel bulletin times star sun daily news post herald inquirer water university college
+school academy hospital airport port bridge dam hall institute bank electric airlines air mall stadium coliseum
+circle memorial shrine monument foundation corp corporation inc company hotel medical center centre city town
+volcano mountains peninsula de del dela""".split())
+# Words that may stand, with a capital letter, straight before a place's name. Any other capitalised word there is a
+# title or a first name (`Senator Aurora`), or makes a longer name (`Metro Cebu`).
+LEAD_IN = frozenset("""In At From To For Of On By With And Or But The Both Within Across Around Near Outside Inside
+Only While When Since Like Unlike Under Over Between Among As Into Through Throughout Sa Ang Ng Mga Para Mula
+Hanggang Dito Doon Nasa Pati Kasama Maging Tulad Kahit Pero Kaya Then Also Even Now""".split())
+OF_PLACE = frozenset("Province Provinces Region Most All Part Parts Much Some".split())       # `Province of Cebu`
+OF_OTHER = frozenset("""city university college bank diocese archdiocese port gulf municipality battle town island
+islands strait sea bay lake river governor mayor bishop archbishop""".split())               # `University of Cebu`
+# Names that are also plain words or people's names. Their capital letter alone proves nothing, so one of these
+# counts as the place only after a word that leads to a place (`in Rizal`, `sa Quezon`), inside a list of places
+# (`Cebu, Quezon and Rizal`) or before `Province`.
+TWO_MEANINGS = frozenset("antique kalinga aurora isabela rizal quezon quirino laguna abra".split())
+TO_A_PLACE = frozenset("in sa of from to at across near nasa mula within throughout and or pati".split())
+ALL_CAPS = frozenset("calabarzon mimaropa caraga".split())   # region names the material may write in capitals
 
 
-def _map_problems(where: str, p: Part, told: list[list[str]]) -> list[str]:
-    """Why a map's places may not be shown: the map cannot draw one, or the script and the dossier never name it."""
+def _same(found: dict) -> tuple:
+    """One key for a place however it is named: `Mimaropa` and `Mimaropa Region`, `Baguio` and `Baguio City`."""
+    return ("fill", *found["fill"]) if "fill" in found else ("at", *found["at"])
+
+
+def _other(sentence: str, toks: list[tuple[str, int, int]], i: int, n: int, key: tuple[str, ...]) -> str:
+    """"" when the name at toks[i:i + n] names its place there. Otherwise what it is instead, in plain words."""
+    a, b = toks[i][1], toks[i + n - 1][2]
+    text = sentence[a:b]
+    spelt = WORD.findall(geo.label(" ".join(key)) or "")
+    if any(t != w and not (t == w.upper() and w.lower() in ALL_CAPS) for (t, _, _), w in zip(toks[i:i + n], spelt)):
+        return f"`{text}` is not written there with the capital letters of the place's name"
+    if i + n < len(toks):
+        after, gap = toks[i + n][0], sentence[b:toks[i + n][1]]
+        if gap == "-" or (gap == " " and (after.lower() in OTHER or (after[0].isupper() and after != "Province"))):
+            return f"`{text}{gap}{after}` is another thing with that name, not the place"
+    if i:
+        before, gap = toks[i - 1][0], sentence[toks[i - 1][2]:a]
+        if gap == "-" or (gap == " " and before[0].isupper() and before not in LEAD_IN):
+            return f"`{before}{gap}{text}` is a person or another thing with that name, not the place"
+        if gap == " " and before.lower() == "of" and i >= 2 and sentence[toks[i - 2][2]:toks[i - 1][1]] == " ":
+            head = toks[i - 2][0]
+            if head.lower() == "city":
+                other = "fill" in geo.places()[key]          # `City of Iloilo` is not the province of Iloilo
+            else:
+                other = head.lower() in OF_OTHER or (head[0].isupper() and head not in OF_PLACE)
+            if other:
+                return f"`{head} of {text}` is another thing with that name, not the place"
+    if sentence[max(0, a - 1):a] in tuple("/\\_@#=&?.") or re.match(r"[/\\_@=&]|\.\w", sentence[b:]):
+        return f"`{text}` is part of an address or a code there"
+    if n == 1 and key[0] in TWO_MEANINGS:
+        led = i > 0 and (sentence[toks[i - 1][2]:a] == ", " or (sentence[toks[i - 1][2]:a] == " "
+                                                                 and toks[i - 1][0].lower() in TO_A_PLACE))
+        if not led and not (i + 1 < len(toks) and toks[i + 1][0].lower() == "province"):
+            return (f"`{text}` is also a plain word or a person's name, and nothing there shows that it is the "
+                    "place (`in`, `sa` or `from` before it, a list of places, or `Province` after it)")
+    said = cut(sentence)
+    words = [t for t, _, _ in said]
+    if any(denies(words, j) for j, (_, start, _) in enumerate(said) if start < a):
+        return f"the sentence that writes `{text}` denies what it says (a word like `not` or `hindi` comes first)"
+    return ""
+
+
+@lru_cache(maxsize=4096)
+def _mentions(sentence: str) -> tuple[tuple, tuple]:
+    """(named, others) for one sentence as it is written. `named` holds (place, start, end) for every name that
+    names its place there. `others` holds (place, why) for every name that does not: another thing with that name,
+    a plain word, a denied sentence. A name is matched on its own capital letters, the longest name first (so `Cebu
+    City` is never `Cebu`), with single spaces or hyphens between its words. Web addresses are not read."""
+    sentence = URL.sub(lambda m: " " * len(m.group()), sentence)
+    toks = [(m.group(), m.start(), m.end()) for m in WORD.finditer(sentence)]
+    low = [t.lower() for t, _, _ in toks]
+    known = geo.places()
+    longest = max(len(k) for k in known)
+    named, others, i = [], [], 0
+    while i < len(toks):
+        n = next((n for n in range(min(longest, len(toks) - i), 0, -1) if tuple(low[i:i + n]) in known
+                  and all(sentence[toks[j][2]:toks[j + 1][1]] in (" ", "-") for j in range(i, i + n - 1))), 0)
+        if not n:
+            i += 1
+            continue
+        key = tuple(low[i:i + n])
+        why = _other(sentence, toks, i, n, key)
+        if why:
+            others.append((_same(known[key]), why))
+        else:
+            named.append((_same(known[key]), toks[i][1], toks[i + n - 1][2]))
+        i += n
+    return tuple(named), tuple(others)
+
+
+def _tied(sentence: str, a: int, b: int, me: tuple) -> bool:
+    """True when words copied from sentence[a:b] are about this place and no other: the copied words name it
+    themselves and name no other place, or they name none and their whole sentence names this place alone."""
+    named = _mentions(sentence)[0]
+    inside = {who for who, start, end in named if a <= start and end <= b}
+    return inside == {me} or (not inside and {who for who, _, _ in named} == {me})
+
+
+def _map_problems(where: str, p: Part, told: list[str], dossier: str, tagged: list[str] | None) -> list[str]:
+    """Why a map's places may not be shown. `told` is every sentence of the script and of the dossier's own text
+    (see reading). `tagged` is the dossier entries of the map's source, or None when the map names no usable one."""
     out = []
+    spoken = [_mentions(s) for s in told]
+    sourced = [_mentions(s) for entry in tagged or [] for s in parts(entry)]
     for n, pl in enumerate(p.places):
         name, found = f"{where} place {n + 1} ({pl.name!r})", geo.place(pl.name)
         if found is None:
-            out.append(f"{name}: the map cannot draw that place. Name a province, a region (for example `Central "
-                       f"Luzon`, `Metro Manila`) or one of these cities: {', '.join(geo.CITIES)}. If the place is "
-                       "none of these, use another template")
+            odd = "" if geo.NAME.fullmatch(pl.name) else ("Write the name alone, its words joined by single spaces "
+                                                         "or hyphens, with no other sign. ")
+            out.append(f"{name}: the map cannot draw that place. {odd}Name a province, a region (for example "
+                       f"`Central Luzon`, `Metro Manila`) or one of these cities: {', '.join(geo.CITIES)}. A few "
+                       "provinces and regions whose borders changed cannot be drawn either. If the place is none of "
+                       "these, use another template")
             continue
-        want = seq(pl.name)
-        if not any(_stands(book, i, want, "fill" in found) for book in told for i in at(book, want)):
-            out.append(f"{name}: neither the script nor the dossier names that place on its own (`Cebu City` does "
-                       "not name `Cebu`, and `Northern Samar` does not name `Samar`). A map shows only places the "
-                       "material names")
+        me, key = _same(found), geo.words(pl.name)
+        if not any(who == me for named, _ in spoken for who, _, _ in named):
+            whys = sorted({why for _, others in spoken for who, why in others if who == me})
+            listed = re.search(r"(?<![a-z0-9])" + "[ -]".join(map(re.escape, key)) + r"(?![a-z0-9])", flat(dossier))
+            why = ("What the material writes: " + "; ".join(whys[:2]) if whys else
+                   "It is only in the source list or in a web address, and those name outlets and pages, not places"
+                   if listed else "`Cebu City` does not name `Cebu`, and `Northern Samar` does not name `Samar`")
+            out.append(f"{name}: neither the script nor the dossier names that place on its own. {why}. A map shows "
+                       "only places the material names as places")
+            continue
+        if tagged is not None and not any(who == me for named, _ in sourced for who, _, _ in named):
+            out.append(f"{name}: the map is shown under [{p.source}], but no dossier entry tagged [{p.source}] names "
+                       "that place. Give the map the source that names every place on it, or leave `source` empty "
+                       "and give no notes")
+            continue
+        if pl.note and tagged and not _copied(pl.note, tagged):
+            miss = _copied(pl.note, tagged, tie=lambda sentence, a, b: _tied(sentence, a, b, me))
+            if miss:
+                out.append(f"{name} note ({pl.note!r}): {miss!r} is not tied to that place. The sentence it is "
+                           "copied from must name this place and no other place the map can draw, or the copied "
+                           "words must name this place themselves")
     return out
 
 
-SCALES = r"thousand|million|billion|trillion|k|m|bn"
+# Scale words and letters a source writes after a number, each with the one word it stands for
+SCALE = {"thousand": "thousand", "libo": "thousand", "k": "thousand", "million": "million", "milyon": "million",
+         "m": "million", "mn": "million", "billion": "billion", "bilyon": "billion", "b": "billion", "bn": "billion",
+         "trillion": "trillion", "trilyon": "trillion", "t": "trillion", "tn": "trillion"}
+SCALES = "|".join(sorted(SCALE, key=len, reverse=True))
+# What may follow a number and belongs to it: a scale word after a space or a hyphen, or its letter (`45 million`,
+# `900-million`, `900B`), then a unit word. Numbers written with different ones are different measures.
+AFTER_NUMBER = re.compile(rf"(?:[ -]?(?P<scale>{SCALES})\b)?(?: (?P<unit>percentage points|percent|pesos|points))?",
+                          re.I)
+DIGITS = re.compile(r"\d{1,3}(?:,\d{3})+(?!\d)|\d+")
+# A number after one of these is the number of a document or of a part of one, not a measure
+NOT_COUNTED = re.compile(r"(?:\b(?:section|sec|act|memo|memorandum|article|art|order|circular|rule|resolution|bill"
+                         r"|chapter|page|paragraph|item|form|series|blg|bilang|number|ra|eo)\.?"
+                         r"|\bno\.|\br\.a\.|\be\.o\.) ?$", re.I)
+MONTH_NAMES = "January February March April May June July August September October November December".split()
+_MONTH = "|".join(f"{m[:3]}(?:{m[3:]})?" if len(m) > 3 else m for m in MONTH_NAMES)
+_YEAR = r"(?:19|20)\d{2}"
+_DAY = r"[12]?\d|3[01]"
+# A year or a date as a source writes it: `2024`, `March 2024`, `1 January 2024`, `July 17, 2025`, `Q1 2024`,
+# `2026-12-09`. Never a piece of a longer number, a range (`2024-2025`) or a document number (`2025-012`).
+TIME = re.compile(rf"(?<![\w,.$\u20b1/-])(?:(?P<iy>{_YEAR})-(?P<im>0[1-9]|1[0-2])-(?P<id>0[1-9]|[12]\d|3[01])"
+                  rf"|Q(?P<q>[1-4]) (?P<qy>{_YEAR})"
+                  rf"|(?:(?P<d1>{_DAY}) )?(?P<mon>{_MONTH})(?: (?P<d2>{_DAY})(?:,|(?= {_YEAR})))?(?: (?P<my>{_YEAR}))?"
+                  rf"|(?P<y>{_YEAR}))(?![\w%/-]|[,.:]\d)")
+# What stands between a value and the year after it (`1,200 in 2023`, `4,800 transactions as of 2024`) ...
+VALUE_FIRST = re.compile(r"(?: [A-Za-z'-]+){0,3} (?:in|for|by|during|on|of|at|from|effective|noong|nitong|sa|ng)"
+                         r"(?: (?:the|year|end|of|month|start|taong|buwan)){0,3} | \(")
+# ... and between a year and the value after it (`2023: 1,200`, `in 2023 it was 1,200`)
+LABEL_FIRST = re.compile(r"(?:: ?|, | )(?:[A-Za-z'-]+ ){0,4}")
+# Words that make the number beside a date something else: a comparison, a limit, the figure of another time
+NOT_BESIDE = frozenset("than versus vs against before after until unlike over above below under up down".split())
 
 
-def _written(value: str, entry: str) -> list[str]:
-    """Each place the entry writes this number exactly, as the scale word that follows it there (`million`, or ""
-    for none). A longer number that holds it, or the same digits with a sign the value leaves out, is not it."""
-    text, v, out = flat(entry), flat(value), []
-    i = text.find(v) if v else -1
-    while i >= 0:
-        before, after = text[:i], text[i + len(v):]
-        if not re.search(r"[\d\u20b1$\u2212-]$|\d[.,]$", before) and not re.match(r"\d|%|[.,]\d", after):
-            out.append((re.match(rf"\s*({SCALES})\b", after) or [None, ""])[1])
-        i = text.find(v, i + 1)
+def _when(text: str) -> tuple[tuple[int, int, int], str] | None:
+    """((year, month, day), kind) of a label that is one year or date, with 0 for a part it does not give. None for
+    anything else. A bare `May` is not read as a month."""
+    m = TIME.fullmatch(" ".join(w.capitalize() for w in plain(text).split()))
+    if not m or (m["mon"] == "May" and not (m["d1"] or m["d2"] or m["my"])):
+        return None
+    if m["iy"]:
+        return (int(m["iy"]), int(m["im"]), int(m["id"])), "day"
+    if m["q"]:
+        return (int(m["qy"]), 3 * int(m["q"]), 0), "quarter"
+    if m["mon"]:
+        day = int(m["d1"] or m["d2"] or 0)
+        month = [name[:3] for name in MONTH_NAMES].index(m["mon"][:3]) + 1
+        return (int(m["my"] or 0), month, day), ("day" if day else "month") + ("" if m["my"] else " with no year")
+    return (int(m["y"]), 0, 0), "year"
+
+
+def _figures(sentence: str) -> list[dict]:
+    """Every date and every number one sentence writes, in order. A year or a date is a `time`. A number is a
+    `count`: a measure, with the signs written on it (`text`), the scale word after it (`scale`), the unit word after
+    that (`unit`) and a currency code before it (`money`). It is `other` when it is not one plain measure: a piece of
+    a date, a range, a time of day or a document number (`2023-01-15`, `3-5%`, `9:30`, `Section 921`, `Memo 012`),
+    an ordinal or a code (`45th`, `P45`, `Q1`), a number written with a space or a stray comma (`4 800`, `4,8`),
+    or one end of a range written in words (`5 to 10`)."""
+    out: list[dict] = []
+    for m in TIME.finditer(sentence):
+        if not (m["mon"] == "May" and not (m["d1"] or m["d2"] or m["my"])):
+            out.append({"kind": "time", "a": m.start(), "b": m.end(), "end": m.end(), "text": m.group()})
+    dated, done = [(o["a"], o["b"]) for o in out], 0
+    for m in DIGITS.finditer(sentence):
+        a, b = m.span()
+        if a < done or any(x <= a < y for x, y in dated):    # the digits after a decimal point, or inside a date
+            continue
+        done = b = b + len(re.match(r"(?:\.\d+)?%?", sentence[b:]).group())
+        if a and sentence[a - 1] in "\u20b1$":
+            a -= 1
+        if a and sentence[a - 1] == "-" and (a == 1 or sentence[a - 2] in " ("):     # a minus sign, not a hyphen
+            a -= 1
+        before, after = sentence[:a], sentence[b:]
+        tail = AFTER_NUMBER.match(after)
+        scale, unit = SCALE.get((tail["scale"] or "").lower(), ""), (tail["unit"] or "").lower()
+        rest = after[tail.end():]
+        odd = (re.search(r"[\w\u20b1$\u2212/:-]$|\d[.,]$", before) or re.match(r"[-/:]|[.,]\d", rest)
+               or (not scale and after[:1].isalpha()) or (len(m.group()) > 1 and m.group()[0] == "0")
+               or NOT_COUNTED.search(before))
+        money = re.search(r"\b(php|usd) ?$", before, re.I)
+        out.append({"kind": "other" if odd else "count", "a": a, "b": b, "end": b if odd else b + tail.end(),
+                    "text": sentence[a:b], "scale": scale, "unit": unit, "money": money[1].lower() if money else ""})
+    out.sort(key=lambda o: o["a"])
+    for one, two in zip(out, out[1:]):                       # `4 800` is one number, and `5 to 10` is a range
+        joined = sentence[one["end"]:two["a"]] in (" ", " to ", " - ", " and ", " or ", " hanggang ")
+        if one["kind"] != "time" and two["kind"] != "time" and joined:
+            one["kind"] = two["kind"] = "other"
     return out
+
+
+def _series(entry: str) -> list[tuple[dict, dict]]:
+    """(time, count) for every number one dossier entry gives for a year or a date. A sentence gives its numbers
+    one way: each beside the date straight after it (`1,200 in 2023, 4,800 in 2024`), or each straight after its
+    date (`2023: 1,200`). Every date in the sentence must have its number that way, with no other number between
+    them, or the sentence gives no pairs at all: a guess could pair a value with its neighbour's year. A number in
+    a sentence that denies it gives no pair either."""
+    out = []
+    for sentence in parts(entry):
+        items = _figures(sentence)
+        times = [i for i, item in enumerate(items) if item["kind"] == "time"]
+
+        def beside(i: int, step: int) -> bool:
+            j = i + step
+            if not 0 <= j < len(items) or items[j]["kind"] != "count":
+                return False
+            gap = sentence[items[j]["end"]:items[i]["a"]] if step < 0 else sentence[items[i]["b"]:items[j]["a"]]
+            if set(gap.lower().split()) & (NOT_BESIDE if step < 0 else NOT_BESIDE | {"from", "to"}):
+                return False
+            return (VALUE_FIRST if step < 0 else LABEL_FIRST).fullmatch(gap) is not None
+
+        step = -1 if all(beside(i, -1) for i in times) else 1 if all(beside(i, 1) for i in times) else 0
+        if not times or not step:
+            continue
+        said = cut(sentence)
+        words = [t for t, _, _ in said]
+        for i in times:
+            count = items[i + step]
+            if not any(denies(words, j) for j, (_, start, _) in enumerate(said) if start < count["a"]):
+                out.append((items[i], count))
+    return out
+
+
+def _fits(label: str, time: dict) -> bool:
+    """True when a point's label is that date as the source writes it, or a run of its words that keeps the year
+    (`December 2023` for `31 December 2023`)."""
+    mine, whole = _when(label), _when(time["text"])
+    wanted, written = [t for t, _, _ in cut(label)], [t for t, _, _ in cut(time["text"])]
+    return bool(mine and whole and at(written, wanted) and (not whole[0][0] or mine[0][0] == whole[0][0]))
 
 
 def _graph_problems(where: str, p: Part, tagged: list[str], sid: str) -> list[str]:
-    """Why a graph may not be shown. Every point must be a number its one source writes, beside the label it is
-    shown with, and all points must be written the same way: one sign, one scale."""
+    """Why a graph may not be shown. Every point must be a number one dossier entry of its source writes as a
+    measure, beside the year or date it is shown with. All points come from the same entry, are written the same
+    way (signs, scale word, unit word), and stand in time order, evenly spaced when they are years."""
     if not tagged:
         return [f"{where}: the dossier has no entry tagged [{sid}], so no graph can be drawn from it"]
-    out, signs, scales, seen = [], set(), [], set()
-    if not 2 <= len(p.points) <= 6:
-        out.append(f"{where}: a graph needs 2 to 6 points from one source, and this has {len(p.points)}. One number "
-                   "is not a trend: use a cards part")
+    out, seen = [], set()
+    if not 3 <= len(p.points) <= 6:
+        out.append(f"{where}: a graph needs 3 to 6 points from one source, and this has {len(p.points)}. One or two "
+                   "numbers are not a trend: use a cards part")
+    series = [_series(entry) for entry in tagged]
+    counts = {item["text"] for entry in tagged for s in parts(entry) for item in _figures(s) if item["kind"] == "count"}
+    whens, homes = [], []
     for n, pt in enumerate(p.points):
         name = f"{where} point {n + 1} ({pt.label!r}: {pt.value!r})"
         if flat(pt.label) in seen:
             out.append(f"{name}: the label {pt.label!r} is on this graph twice")
         seen.add(flat(pt.label))
-        got = spec.amount(pt.value)
+        got, when = spec.amount(pt.value), _when(pt.label)
         if got is None:
             out.append(f"{name}: the value must be one plain number as the source writes it (digits, with its "
                        "commas, decimal point, peso sign or percent sign), with no words")
-            continue
-        homes = [e for e in tagged if _written(pt.value, e)]
-        if not homes:
-            out.append(f"{name}: no dossier entry tagged [{sid}] writes {pt.value!r} exactly like that. Copy the "
-                       "number with its own commas, decimals and signs: never round it or convert it")
-            continue
-        beside = [e for e in homes if not _copied(pt.label, [e], guard=False)]
-        if not beside or not COPIED_TEXT.fullmatch(pt.label):
-            out.append(f"{name}: the label {pt.label!r} is not a run of words from the dossier entry tagged "
-                       f"[{sid}] that gives this value")
-            continue
-        signs.add(got[0])
-        scales.append({scale for e in beside for scale in _written(pt.value, e)})
-    if len(signs) > 1:
-        out.append(f"{where}: the points mix units. Every value must carry the same peso or percent sign, or none")
-    elif scales and not set.intersection(*scales):
-        out.append(f"{where}: the points mix units. The source writes a word like `million` after some of these "
-                   "numbers and not after others")
+        elif when is None:
+            out.append(f"{name}: the label must be one year or date as the source writes it (`2024`, `March 2024`, "
+                       "`1 January 2024`). A graph shows one measure over time: for anything else use a cards part")
+        elif pt.value not in counts:
+            out.append(f"{name}: no dossier entry tagged [{sid}] writes {pt.value!r} exactly like that, as a figure "
+                       "of its own. Copy the number with its own commas, decimals and signs: never round it or "
+                       "convert it. A piece of a date, a range, a document number or a longer number is not a figure")
+        else:
+            mine = [{(got[0], count["scale"], count["unit"], count["money"]) for time, count in pairs
+                     if count["text"] == pt.value and _fits(pt.label, time)} for pairs in series]
+            if any(mine):
+                whens.append(when)
+                homes.append(mine)
+            else:
+                out.append(f"{name}: the source does not give {pt.value!r} for {pt.label!r}. A value goes with the "
+                           "year or date written beside it in its own sentence, with no other number between them")
+    if len(homes) < len(p.points) or not homes:
+        return out
+    full = [n for n in range(len(tagged)) if all(home[n] for home in homes)]
+    same = [kinds for kinds in (set.intersection(*(home[n] for home in homes)) for n in full) if kinds]
+    if not full:
+        out.append(f"{where}: the points come from different dossier entries. Every point of one graph must come "
+                   "from the same entry, so that the source itself gives them as one series")
+    elif not same:
+        out.append(f"{where}: the points mix units. The source must write every value the same way: the same peso "
+                   "or percent sign, the same scale word (`million`) and the same unit word (`percent`, `pesos`)")
+    else:
+        _, scale, unit, _ = sorted(same[0])[0]
+        needed = [w for w in (scale, *unit.split()) if w]
+        lacks = [w for w in needed if not any(forms(t) & forms(w) for t in seq(p.unit))]
+        if lacks:
+            out.append(f"{where} unit ({p.unit!r}): the source writes `{' '.join(needed)}` after these numbers, so "
+                       f"the unit line must say so. Put {' and '.join(w.upper() for w in lacks)} in `unit`")
+    order, kinds = [w[0] for w in whens], {w[1] for w in whens}
+    if len(kinds) > 1:
+        out.append(f"{where}: the labels mix periods ({', '.join(sorted(kinds))}). Use one kind for every point")
+    elif any(b <= a for a, b in zip(order, order[1:])):
+        out.append(f"{where}: the points must stand in time order, oldest first, and they do not")
+    elif kinds == {"year"} and len({b[0] - a[0] for a, b in zip(order, order[1:])}) > 1:
+        out.append(f"{where}: the years are not evenly spaced ({', '.join(str(o[0]) for o in order)}), but the "
+                   "graph draws its points the same distance apart. Use years that are evenly spaced, or a cards "
+                   "part")
     return out
 
 
@@ -448,7 +758,7 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
     singles = {key(t) for m in material for t in seq(m)}
     joined = set().union(*(pairs(m) for m in material))
     told = [s for m in [*dossier.splitlines(), *(sc.text for sc in script.scenes), hook_text] for s in sentences(m)]
-    named = [s for m in [dossier, *(sc.text for sc in script.scenes)] for s in sentences(m)]   # where a place is named
+    named = reading(dossier) + [s for sc in script.scenes for s in parts(sc.text)]     # where a place may be named
 
     labels: dict[str, str] = {}
     for lab in design.labels:
@@ -484,7 +794,8 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
         if p.kind == "sources" and (why := _mark_problem(p.head, p.mark)):
             problems.append(f"{where} head: {why}")
         if p.kind == "map":
-            problems += _map_problems(where, p, named)
+            sourced = entries(dossier, p.source) if p.source in lines else None
+            problems += _map_problems(where, p, named, dossier, sourced)
             if p.source and not any(pl.note for pl in p.places):     # a note brings its own check of the source
                 need(where, p.source)
         if p.kind == "graph" and need(where, p.source):
@@ -548,7 +859,7 @@ def shown(design: Design, labels: dict[str, str] | None = None) -> list[dict]:
     for n, p in enumerate(design.parts):                   # a map or a graph is also judged whole, as one picture
         under = {"shown_under": labels.get(p.source, p.source), "source": p.source} if p.source else {}
         if p.kind == "map":
-            places = [{"name": pl.name.upper(), "note": pl.note} for pl in p.places]
+            places = [{"name": (geo.label(pl.name) or pl.name).upper(), "note": pl.note} for pl in p.places]
             said = [f"{pl['name']}: {pl['note']}" if pl["note"] else pl["name"] for pl in places]
             out.append({"where": f"part {n + 1} (map)", "text": " | ".join([p.heading, *said]), "kind": "map",
                         "marked": "", "heading": p.heading, "places": places, **under})
@@ -776,8 +1087,9 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
             if labels.get(p.source):
                 s["label"] = labels[p.source]
             times = _landings([pl.cue for pl in p.places], words, t0, t1, first=0.7)
-            s["places"] = [{"name": pl.name.upper(), **({"note": pl.note} if pl.note else {}), "in_t": t}
-                           for pl, t in zip(p.places, times)]
+            # the name on screen is the map's own spelling of the place, never the designer's typing
+            s["places"] = [{"name": (geo.label(pl.name) or pl.name).upper(), **({"note": pl.note} if pl.note else {}),
+                            "in_t": t} for pl, t in zip(p.places, times)]
         elif p.kind == "graph":
             s |= {"title": p.title, "label": labels.get(p.source, "")}
             if p.unit:
