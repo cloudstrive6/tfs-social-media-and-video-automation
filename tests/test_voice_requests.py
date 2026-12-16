@@ -1241,21 +1241,21 @@ def test_a_job_may_reserve_more_and_never_spends_past_what_it_holds(caplog):
     with lease(led, LONG, 2) as job:
         job.spend()
         job.spend()
-        assert job.more(0) is True and job.more(4) is True and job.granted == 6
+        assert job.more(0) == 0 and job.more(4) == 4 and job.granted == 6
         assert rows(bucket.doc(), "holds") == [("long-a", "long_form", False, 4)]
-        assert job.more(1) is False and job.granted == 6     # nothing is left
+        assert job.more(1) == 0 and job.granted == 6         # nothing is left
         assert job.why.startswith("needs 1 more voice requests in the worst case; 0 are left")
         job.spend()
     assert rows(bucket.doc(), "spent")[-1] == ("long-a", "long_form", False, 3) and bucket.doc()["holds"] == []
     said = [r.getMessage() for r in caplog.records]
     assert said[1].startswith("voice requests: long-a (long_form) reserved 4 more (6 in all). ")
-    assert said[2].startswith("voice requests: long-a (long_form) gets no 1 more: needs 1 more voice requests")
+    assert said[2].startswith("voice requests: long-a (long_form) gets 0 of 1 more: needs 1 more voice requests")
     assert said[3].startswith("voice requests: long-a (long_form) made 3, released 3. ")
 
 
 def test_reserving_more_on_an_uncounted_machine_or_with_failed_books():
     with vr.Lease(None, LONG, 2, clock=at) as job:
-        assert job.more(4) is True and job.granted == 6
+        assert job.more(4) == 4 and job.granted == 6
     led, bucket = ledger()
     with lease(led, LONG, 2) as job:
         bucket.read_error = OSError("down")
@@ -1264,4 +1264,33 @@ def test_reserving_more_on_an_uncounted_machine_or_with_failed_books():
     led, bucket = ledger()
     bucket.read_error = OSError("down")
     with lease(led, SHORT, 2) as job:                        # a production Short already goes on uncounted
-        assert job.more(2) is True
+        assert job.more(2) == 2
+
+
+def test_a_top_up_with_a_step_drops_whole_lines_until_it_fits():
+    led, bucket = ledger()
+    led.reserve(SAMPLE, 75, at())
+    led.settle(SAMPLE, 75, at())                             # 7 are left above the Short's 18
+    led.reserve(LONG, 2, at())                               # 5 after this
+    granted, reason, n = led.top_up(LONG, 8, at(), step=2)   # four lines of two takes: two fit
+    assert granted == 4 and n["left"] == 1 and rows(bucket.doc(), "holds") == [("long-a", "long_form", False, 6)]
+    assert reason == ("needs 8 more voice requests in the worst case; 5 are left for it today (used 75 of 100, "
+                      f"reserved 2, set aside for the Short 18); the day ends {ENDS}")
+    writes = bucket.writes
+    assert led.top_up(LONG, 3, at(), step=2)[0] == 1         # 3 is one line and a half already held: the 1 completes it
+    assert led.top_up(LONG, 2, at(), step=2)[0] == 0 and led.top_up(LONG, 2, at())[0] == 0
+    assert bucket.writes == writes + 1
+    with pytest.raises(vr.LedgerError):
+        led.top_up(LONG, 2, at(), step=0)
+
+
+def test_a_job_that_gets_part_of_what_it_asked_for_knows_how_much(caplog):
+    led, bucket = ledger()
+    led.reserve(SAMPLE, 76, at())
+    led.settle(SAMPLE, 76, at())                             # 6 are left
+    with lease(led, LONG, 2) as job:
+        assert job.more(6, step=2) == 4 and job.granted == 6
+        assert job.why.startswith("needs 6 more voice requests in the worst case; 4 are left")
+    assert [r.getMessage().split(". voice requests")[0] for r in caplog.records if r.levelname == "WARNING"] == [
+        "voice requests: long-a (long_form) gets 4 of 6 more: needs 6 more voice requests in the worst case; 4 are "
+        f"left for it today (used 76 of 100, reserved 2, set aside for the Short 18); the day ends {ENDS}"]

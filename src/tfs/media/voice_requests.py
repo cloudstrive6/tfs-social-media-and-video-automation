@@ -332,11 +332,14 @@ class Ledger:
 
         return self._change(now, change, healer=w)
 
-    def top_up(self, w: Who, n: int, now: datetime) -> tuple[int, str, dict]:
-        """(granted, reason, numbers). Adds `n` to the reserve the item already holds, all of it or nothing: `n`
-        when it fits in what is left for the item now, else 0 and nothing is written. The same rules as `reserve`:
-        never from the set-aside unless the item is a production Short, and not after the day's exhausted mark."""
+    def top_up(self, w: Who, n: int, now: datetime, step: int | None = None) -> tuple[int, str, dict]:
+        """(granted, reason, numbers). Adds to the reserve the item already holds: `n` when it fits in what is left
+        for the item now. When it does not fit: with `step`, `n` less as many whole steps as it takes to fit (a
+        step is one line's takes, so whole lines drop out); without, or when not even that fits, 0 and nothing is
+        written. The same rules as `reserve`: never from the set-aside unless the item is a production Short, and
+        not after the day's exhausted mark."""
         n = _whole(n, "n", 1)
+        step = None if step is None else _whole(step, "step", 1)
 
         def change(cfg: _Config, doc: dict):
             nums = _numbers(cfg, doc, now)
@@ -344,19 +347,23 @@ class Ledger:
                 return (0, f"the voice refused a request today (its per-day limit); no request until {doc['ends']}",
                         nums), False
             room = nums["left_for_shorts"] if w.short else nums["left"]
+            grant, why = n, "reserved"
             if n > room:
-                return (0, f"needs {n} more voice requests in the worst case; {room} are left for it today (used "
-                           f"{nums['used']} of {nums['limit']}, reserved {nums['reserved']}, set aside for the Short "
-                           f"{nums['set_aside']}); the day ends {doc['ends']}", nums), False
+                why = (f"needs {n} more voice requests in the worst case; {room} are left for it today (used "
+                       f"{nums['used']} of {nums['limit']}, reserved {nums['reserved']}, set aside for the Short "
+                       f"{nums['set_aside']}); the day ends {doc['ends']}")
+                grant = n - -(-(n - room) // step) * step if step else 0
+                if grant <= 0:
+                    return (0, why, nums), False
             utc = _utc(now)
             hold = _mine(_live(doc, now), w)
             if hold is None:
                 doc["holds"] = [h for h in doc["holds"] if h["item"] != w.item]
                 hold = {"item": w.item, "kind": w.kind, "sample": w.sample, "n": 0, "at": utc.isoformat()}
                 doc["holds"].append(hold)
-            hold["n"] += n
+            hold["n"] += grant
             hold["expires"] = (utc + cfg.expiry).isoformat()
-            return (n, "reserved", _numbers(cfg, doc, now)), True
+            return (grant, why, _numbers(cfg, doc, now)), True
 
         return self._change(now, change, healer=w)
 
@@ -510,28 +517,30 @@ class Lease:
         return VoiceQuotaWait(f"{self._tag()} voiced {self.granted // self.unit} lines in this sitting ({self.made} "
                               f"requests) and waits for the rest: it {self.why}")
 
-    def more(self, n: int) -> bool:
-        """Reserves `n` more requests on top of what the job holds (all or nothing). False: they do not fit today,
-        nothing was written, and `why` says so; the caller must not make those requests."""
+    def more(self, n: int, step: int | None = None) -> int:
+        """Reserves `n` more requests on top of what the job holds and returns how many it got: `n`, or with `step`
+        (one line's takes) `n` less whole steps when only that fits, or 0. For what it did not get, nothing was
+        written and `why` says why; the caller must not make those requests."""
         if n <= 0:
-            return True
+            return 0
         if self.ledger is None:                # uncounted machine: nothing to ask
             self.granted += n
-            return True
+            return n
         if not self.books:                     # a production Short that already goes on without the ledger
-            return self.who.short
+            return n if self.who.short else 0
         try:
-            got, why, numbers = self.ledger.top_up(self.who, n, self.clock())
+            got, why, numbers = self.ledger.top_up(self.who, n, self.clock(), step=step)
         except LedgerError as e:
             self._fault(e, "reserving more")   # raises for anything but a production Short
-            return True
-        if not got:
+            return n
+        if got < n:
             self.why = why
-            log.warning("voice requests: %s gets no %d more: %s. %s", self._tag(), n, why, _text(numbers))
-            return False
-        self.granted += n
-        log.info("voice requests: %s reserved %d more (%d in all). %s", self._tag(), n, self.granted, _text(numbers))
-        return True
+            log.warning("voice requests: %s gets %d of %d more: %s. %s", self._tag(), got, n, why, _text(numbers))
+        if got:
+            self.granted += got
+            log.info("voice requests: %s reserved %d more (%d in all). %s", self._tag(), got, self.granted,
+                     _text(numbers))
+        return got
 
     def spend(self) -> None:
         """Call just before each real request."""

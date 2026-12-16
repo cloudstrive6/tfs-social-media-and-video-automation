@@ -209,7 +209,7 @@ def used_before(studio, n):
 
 
 def voiced(studio):
-    return sorted(p.name for p in studio.out.glob("*.json"))
+    return sorted(p.name for p in studio.out.glob("[0-9]*.json"))
 
 
 # ---------------------------------------------------------------- the switch and the config
@@ -452,7 +452,24 @@ EXPECT = {
 }
 
 
-def cut_case(studio, texts, seq, shift=None, drop=(), extra=None, drift=0.05):
+def respell(words, rules):
+    """The heard words with some runs of them replaced: {(heard, ...): (written as, ...)} sharing the run's time."""
+    out, k = [], 0
+    while k < len(words):
+        for src, dst in rules.items():
+            if tuple(w for w, _, _ in words[k:k + len(src)]) == src:
+                s, e = words[k][1], words[k + len(src) - 1][2]
+                step = (e - s) / len(dst)
+                out += [(d, s + q * step, s + (q + 1) * step) for q, d in enumerate(dst)]
+                k += len(src)
+                break
+        else:
+            out.append(words[k])
+            k += 1
+    return out
+
+
+def cut_case(studio, texts, seq, shift=None, drop=(), extra=None, drift=0.05, rules=None):
     """Cuts one made-up take. Returns ("R", why) or ("C", [the words each piece really holds], pieces)."""
     y, true, _ = studio.voice.say(seq)
     path = studio.tmp / "take.wav"
@@ -461,6 +478,9 @@ def cut_case(studio, texts, seq, shift=None, drop=(), extra=None, drift=0.05):
              if i not in drop]
     if extra:
         heard = sorted(heard + [extra], key=lambda w: w[1])
+    if rules:                                                # the listener spells the same way in every file
+        heard = respell(heard, rules)
+        studio.voice.mishear = lambda path, words: respell(words, rules)
     pieces, why = vu.split_take(texts, {"path": path, "words": heard}, 0.85, 0.15, drift, studio.tmp)
     if pieces is None:
         return "R", why, None
@@ -540,6 +560,55 @@ def test_an_edge_word_the_listener_spells_a_little_differently_still_passes(spel
         assert (got, holds) == ("R", expect)
 
 
+KASI = "Kasi ang tanong ay sino ang dapat managot"
+MGA = "Mga tanong ito para sa lahat ng tao"
+DPWH = "D-P-W-H ang may hawak ng pondo para rito"
+YUN = "Ganito talaga ang nangyari sa atin yun"
+NOT_HEARD = "the {} word of line {} ({!r}) was not heard, so its time is a guess"
+
+
+@pytest.mark.parametrize("texts, rules, expect", [
+    ([L1T, L2], {("di", "ba"): ("diba",)}, "C"),                         # two words heard run together
+    ([L1, KASI], {("Kasi",): ("ka", "si")}, "C"),                        # one word heard split
+    ([L1, MGA], {("Mga",): ("manga",)}, "C"),                            # another spelling, alike enough
+    ([L1, DPWH], {("D-P-W-H",): ("DPWH",)}, "C"),                        # letters heard as one word
+    ([L1, L2], {("dito",): ("rito",)}, "C"),
+    ([L1, L2], {("malinaw",): ("malinao",), ("tanong",): ("ta", "nong")}, "C"),      # inside a line: no edge at all
+    ([YUN, L2], {("yun",): ("iyon",)}, NOT_HEARD.format("last", 1, "yun")),          # 0.57 alike: under EDGE_MATCH
+    ([L1, L2], {("dito",): ("kita",)}, NOT_HEARD.format("last", 1, "dito")),
+    ([L1, L2], {("So",): ("Sa",)}, NOT_HEARD.format("first", 2, "So")),
+    ([L1, L2], {("dito",): ("ditto",), ("So",): ("Soo",)}, NOT_HEARD.format("last", 1, "dito")),   # both sides: no anchor
+    ([L1, L2], {("dito",): ("di", "to", "po")}, NOT_HEARD.format("last", 1, "dito")),             # a word too many
+])
+def test_an_edge_word_heard_in_another_spelling_is_placed_by_what_was_heard_there(texts, rules, expect, studio):
+    seq = said(texts[0].split()) + [(None, 0.5)] + said(texts[1].split())
+    _, true, silences = studio.voice.say(seq)
+    got, holds, pieces = cut_case(studio, texts, seq, rules=rules)
+    if expect != "C":
+        assert (got, holds) == ("R", expect)
+        return
+    assert got == "C" and holds == texts and [p["ok"] for p in pieces] == [True, True]
+    boundary = next(s for s in silences if round(s[1] - s[0], 2) == 0.5)
+    assert abs(pieces[0]["dur"] - sum(boundary) / 2) <= 0.01             # the middle of the silence between the lines
+    n = len(texts[0].split())
+    for piece, text, own, t0 in ((pieces[0], texts[0], true[:n], 0.0), (pieces[1], texts[1], true[n:], pieces[0]["dur"])):
+        assert [w for w, _, _ in piece["words"]] == text.split()         # the script's spelling, whatever was heard
+        for (w, s, e), (_, s0, e0) in zip(piece["words"], own):
+            assert 0 <= s < e <= piece["dur"] and s0 - t0 - 0.13 <= s and e <= e0 - t0 + 0.13    # on its own burst
+
+
+def test_a_respelled_edge_word_never_readmits_a_cut_inside_a_line(studio):
+    wrong = []
+    for case, (texts, seq) in CASES.items():
+        for rules in ({("dito",): ("rito",)}, {("So",): ("Soo",)}, {("di", "ba"): ("diba",)}, {("ba",): ("pa",)},
+                      {("So", "ang"): ("Sang",)}, {("mamamayan",): ("mama", "mayan")}):
+            for drift in DRIFTS.values():
+                got, holds, pieces = cut_case(studio, texts, seq, shift=drift, rules=rules)
+                if got == "C" and holds != texts and all(p["ok"] for p in pieces):
+                    wrong.append((case, rules, drift, holds))
+    assert wrong == []                                       # 6 cases x 6 spellings x 11 drifts = 396 takes
+
+
 def test_an_edge_number_is_compared_as_it_is_spoken(studio):
     texts = ["1987 ang taon ng batas", "Umabot ito sa 25"]
     seq = said("nineteen eighty seven ang taon ng batas".split()) + [(None, 0.5)] + said("Umabot ito sa twenty five".split())
@@ -602,6 +671,51 @@ def test_a_unit_whose_line_opens_with_a_short_word_is_voiced_whole(studio):
     assert [w for w, _, _ in clips[1].words][:2] == ["So", "ang"] and [w for w, _, _ in clips[0].words][-1] == "dito"
     assert studio.voice.listen(read(clips[0].path)[0])[-1][0] == "dito."
     assert studio.voice.listen(read(clips[1].path)[0])[0][0] == "So"
+
+
+# ---------------------------------------------------------------- alike edge words never share a unit
+R1, R2 = "Ito ang simula ng bagong batas", "batas batas ito para sa lahat ng batas"
+T1, T2 = "Mahirap ang buhay ngayon talaga, talaga", "Talaga namang walang pera ang mga tao"
+
+
+@pytest.mark.parametrize("before, after, split", [
+    (R1, R2, True),                                                      # X | X, X ...
+    (T1, T2, True),                                                      # ... X, X | X
+    (R1, "Batas ito para sa lahat ng tao", True),                        # a plain repeat, no doubling
+    ("Ang sagot ng korte dito ay hindi", "Hindi, hindi ito biro para sa ating lahat", True),
+    ("Ganyan talaga ang nangyari sa kanila na", "Nga, na ang totoo sa lahat ng ito", True),      # the second word
+    ("Mahirap ang buhay, talaga naman", "Talaga bang walang pera", True),                        # the word before last
+    ("Noong taong iyon ay 1987", "1987 din natapos ang lahat", True),    # numbers as they are spoken
+    ("Marami ang pumunta sa bayan rito", "Dito sa bayan lang sila", True),                       # alike, not the same
+    ("Malaki ang kita ng bayan", "Ang tanong ay saan napunta", True),    # "ng" and "Ang" are alike at 0.8
+    ("Sabi niya ay oo ...", "... Oo raw talaga", True),                  # marks with nothing to say are skipped
+    (L1, L2, False), (LINES[0], LINES[1], False), (LINES[4], LINES[5], False),
+    ("Tapos na ang lahat.", "Bukas ulit tayo.", False), ("Tapos na ...", "... Bukas ulit.", False),
+])
+def test_lines_with_alike_words_where_they_meet_are_never_joined(before, after, split):
+    assert vu.clash(before, after) is split
+    assert vu.plan([0, 1], [before, after], ["A", "A"], 5, 700) == ([[0], [1]] if split else [[0, 1]])
+    assert vu.plan([0, 1, 2, 3], [LINES[0], before, after, LINES[3]], ["A"] * 4, 5, 700) == (
+        [[0, 1], [2, 3]] if split else [[0, 1, 2, 3]])       # a new unit starts there; the others still join
+
+
+def test_a_doubled_word_across_two_lines_is_voiced_in_two_requests(studio):
+    for n, (a, b) in enumerate(((R1, R2), (T1, T2))):
+        studio.voice.calls.clear()
+        clips = tts.synthesize(scenes([LINES[0], a, b, LINES[3]]), studio.tmp / f"audio{n}", item=f"long-{n}",
+                               kind="long_form")
+        assert studio.voice.calls == [vu.sent_text([LINES[0], a]), vu.sent_text([b, LINES[3]])]
+        assert [[w for w, _, _ in c.words] for c in clips] == [t.split() for t in (LINES[0], a, b, LINES[3])]
+        assert [studio.voice.listen(read(c.path)[0])[0][0] for c in clips[1:3]] == [a.split()[0], b.split()[0]]
+
+
+def test_only_planning_keeps_the_doubled_word_safe_the_cutter_alone_cannot_tell(studio):
+    """Why the rule is in the planning: with "batas" | "batas, batas ..." and the listener timing the middle one
+    0.4 s late, a cut one word late leaves two pieces that both begin and end with the right word."""
+    seq = said(R1.split()) + [(None, 0.2), ("batas", 0.10), (None, 0.5)] + said(R2.split()[1:])
+    got, holds, pieces = cut_case(studio, [R1, R2], seq, shift={len(R1.split()): 0.4})
+    assert got == "C" and holds == [R1 + " batas", R2.split(" ", 1)[1]] and [p["ok"] for p in pieces] == [True, True]
+    assert vu.plan([0, 1], [R1, R2], ["A", "A"], 5, 700) == [[0], [1]]   # so such a unit is never made
 
 
 # ---------------------------------------------------------------- the bar and the redo
@@ -779,6 +893,61 @@ def test_a_fallback_that_does_not_fit_waits_with_everything_else_cached(studio):
     assert len(long(studio, scenes(LINES[:3]))) == 3
     assert studio.voice.calls[2:] == [vx.spoken(LINES[1])]   # the line alone: a single-line request
     assert spent(studio) == [("long-a", "long_form", False, 1)]
+
+
+def test_a_fallback_that_fits_in_part_voices_whole_lines_and_the_others_wait(studio):
+    used_before(studio, 76)                                  # 6 are left: the unit's 2 takes and two lines' single takes
+    studio.voice.slur = {0: [0, 1, 2], 1: [0, 1, 2]}         # all three lines fail both unit takes
+    with pytest.raises(tts.VoiceQuotaWait) as e:
+        long(studio, scenes(LINES[:3]))
+    assert str(e.value) == (
+        "long-a (long_form) voiced 2 lines in this sitting (4 requests) and waits for 1 more: it needs 6 more voice "
+        "requests in the worst case; 4 are left for it today (used 78 of 100, reserved 0, set aside for the Short 18); "
+        "the day ends 2026-12-18T08:00:00+00:00")
+    assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2 + [vx.spoken(LINES[0]), vx.spoken(LINES[1])]
+    assert voiced(studio) == ["001.json", "002.json"]
+    assert spent(studio)[-1] == ("long-a", "long_form", False, 4) and studio.days.doc()["holds"] == []
+    n = studio.led.summary(NOW)
+    assert (n["used"], n["reserved"], n["left"]) == (80, 0, 2)           # the two it could not use are free again
+
+
+def test_a_unit_whose_every_take_was_refused_is_remembered_and_never_tried_as_a_unit_again(studio):
+    used_before(studio, 80)                                  # 2 are left: the unit's takes and nothing for a fallback
+    studio.voice.gaps = {0: 0.10, 1: 0.10}                   # neither take has a silence to cut at
+    sc = scenes(LINES[:5], ["A", "A", "A", "B", "B"])
+    with pytest.raises(tts.VoiceQuotaWait, match="voiced 0 lines in this sitting .2 requests. and waits for 5 more"):
+        long(studio, sc)
+    assert studio.voice.calls == [vu.sent_text(LINES[:3])] * 2 and voiced(studio) == []
+    memo = json.loads((studio.out / vu.MEMO).read_text(encoding="utf-8"))
+    assert memo == {vu._key(LINES[:3]): {"takes": 2, "lines": [vu._key([t]) for t in LINES[:3]]}}
+    assert (studio.out / vu.MEMO).read_bytes().count(b"\r") == 0
+    assert vu.requests_needed(sc, studio.out) == 8           # three lines singly and the other chapter's unit
+    studio.days.objects.clear()                              # the next quota day
+    studio.voice.gaps = {}
+    assert len(long(studio, sc)) == 5
+    assert studio.voice.calls[2:] == [vu.sent_text(LINES[3:5])] + [vx.spoken(t) for t in LINES[:3]]
+    assert spent(studio) == [("long-a", "long_form", False, 4)]
+    assert json.loads((studio.out / vu.MEMO).read_text(encoding="utf-8")) == memo
+
+
+def test_a_remembered_unit_also_keeps_its_lines_apart_when_some_are_already_voiced(studio):
+    studio.voice.gaps = {0: 0.10, 1: 0.10}
+    assert len(long(studio, scenes(LINES[:3]))) == 3         # refused twice, then voiced singly
+    (studio.out / "002.json").unlink()
+    (studio.out / "003.json").unlink()                       # the review sends two neighbours back
+    studio.voice.calls.clear()
+    long(studio, scenes(LINES[:3]))
+    assert studio.voice.calls == [vx.spoken(LINES[1]), vx.spoken(LINES[2])]          # not a unit of two
+
+
+def test_a_unit_that_cut_but_failed_its_lines_is_not_remembered_and_a_bad_memo_is_ignored(studio):
+    studio.voice.slur = {0: [1], 1: [1]}
+    long(studio, scenes(LINES[:3]))
+    assert not (studio.out / vu.MEMO).exists()
+    for bad in ("not json", "[1, 2]", '{"x": 5}', '{"x": {"lines": null}}'):
+        (studio.out / vu.MEMO).write_text(bad, encoding="utf-8")
+        later = [SimpleNamespace(id=i, text=t, chapter="B") for i, t in zip((4, 5, 6), LINES[3:6])]
+        assert vu.requests_needed(later, studio.out) == 2    # still one unit
 
 
 def test_a_refused_fallback_never_takes_the_takes_of_a_line_that_is_alone(studio):

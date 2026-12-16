@@ -5,14 +5,19 @@ voiced like this:
 
 1. Unit: consecutive lines of one chapter that still need a voice, at most `max_lines` lines and `max_chars`
    characters of sent text. A unit never crosses a chapter, a cached line or a silent line. A line alone is voiced
-   by the single-line path as before.
+   by the single-line path as before. Two lines are never joined when the words at their meeting edges are alike
+   (`clash`): if one line ends with the word the next begins with, a cut one word off leaves both pieces looking
+   right, so no check on the audio could tell. And a unit whose every take was refused is remembered beside the
+   clips (MEMO): later sittings send its lines singly and spend no unit take on it again.
 2. Text: every per-line text rule (cleaning, respellings, numbers to words) is applied to each line on its own, then
    the lines are joined with a blank line between them, so the voice pauses there. A line that ends in a letter or
    a digit gets a full stop for the join; nothing else is added. The style prompt is sent as for a single line.
 3. Take: the whole unit is transcribed and scored once (`score_take`) and the script's words get their times
    (`map_words`). A take is cut into its lines only when all of this holds, and is refused whole otherwise:
    a. the word on either side of every line boundary was really heard (a word the listener missed gets a guessed
-      time, and a guess is no place to cut by), and there is a silence of at least `min_gap_s` BETWEEN the end of the last word of one
+      time, and a guess is no place to cut by; a word heard in another spelling, split or run together, counts
+      when what was heard between its heard neighbours matches it, and takes its time from that), and there is a
+      silence of at least `min_gap_s` BETWEEN the end of the last word of one
       line and the start of the first word of the next (`drift_s` of slack on either side for word times that are
       a little off). A pause anywhere else, however long, is never a place to cut. The cut is the middle of it.
    b. every script word of a line has its time wholly inside that line's own piece, and no word has zero length.
@@ -20,7 +25,8 @@ voiced like this:
    word with something to say.
    c. each cut piece, listened to again on its own, begins with its line's first word and ends with its line's
       last word (compared as spoken, by letter match on that word with EDGE_MATCH, so a number read out or a
-      slightly different spelling still counts). A cut inside a line leaves the wrong word at an edge.
+      slightly different spelling still counts; so does a word heard split in two or two words heard as one, when
+      the letters are exactly the same). A cut inside a line leaves the wrong word at an edge.
    The pieces are an exact partition of the take: nothing is dropped and nothing is doubled.
 4. Bar: each line is then judged twice with the letter-match threshold and heard rule a single line must pass: on
    its share of the unit's transcript, and on a transcript of its own cut piece, listened to again on its own.
@@ -32,10 +38,12 @@ voiced like this:
 
 Every request is counted in the day's ledger and none is made without a reserve: `takes` for every unit up front
 (a sitting is granted whole units), and before the single-line fallback as many more as its lines can cost. When
-those do not fit in the day, the lines wait like the rest of a sitting, with everything that passed cached.
+those do not all fit in the day, as many whole lines as fit are voiced and the others wait like the rest of a
+sitting, with everything that passed cached.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import tempfile
@@ -52,6 +60,7 @@ JOIN = "\n\n"                 # a blank line between lines: the voice reads it a
 GAP_DB = 35.0                 # a frame this far under the take's loudest frame counts as silence
 FRAME_S, HOP_S = 0.02, 0.005  # the level is read in 20 ms frames, 5 ms apart
 EDGE_MATCH = 0.7              # letter match a piece's first and last heard word must reach against the line's own
+MEMO = "units_refused.json"   # beside the clips: the units whose every take was refused
 # what may follow the last real character of a line: closing quotes (straight and curly), asterisks, brackets
 _CLOSERS = "\"')]}*\u2019\u201d\u00bb "
 
@@ -99,15 +108,54 @@ def sent_text(texts: list[str]) -> str:
     return JOIN.join(sent_line(t) for t in texts)
 
 
-def plan(todo: list[int], texts: list[str], chapters: list[str], max_lines: int, max_chars: int) -> list[list[int]]:
-    """Positions still to voice, grouped into units: neighbours in the script, one chapter, within both limits."""
+def _sayable(text: str) -> list[str]:
+    return [w for w in text.split() if vx.norm(w)]
+
+
+def _alike(a: str, b: str) -> bool:
+    return vx.letter_match(a, b) >= EDGE_MATCH
+
+
+def clash(before: str, after: str) -> bool:
+    """True when two neighbouring lines must not share a unit: the last word of the first is like either of the
+    first two words of the second, or the first word of the second is like either of the last two of the first.
+    Any alike edge words split the unit, doubled or not: it is the simplest rule that is safe."""
+    a, b = _sayable(before), _sayable(after)
+    return bool(a and b) and (any(_alike(a[-1], w) for w in b[:2]) or any(_alike(b[0], w) for w in a[-2:]))
+
+
+def _key(lines: list[str]) -> str:
+    return hashlib.sha256(JOIN.join(lines).encode("utf-8")).hexdigest()[:16]
+
+
+def refused_before(out_dir: Path) -> dict:
+    """{unit key: {"takes": refused takes, "lines": [line keys]}} of the units that did not cut in this folder."""
+    try:
+        memo = json.loads((out_dir / MEMO).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return memo if isinstance(memo, dict) else {}
+
+
+def _remember(out_dir: Path, lines: list[str], takes: int) -> None:
+    memo = refused_before(out_dir)
+    memo[_key(lines)] = {"takes": takes, "lines": [_key([t]) for t in lines]}
+    with open(out_dir / MEMO, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(memo, sort_keys=True) + "\n")
+
+
+def plan(todo: list[int], texts: list[str], chapters: list[str], max_lines: int, max_chars: int,
+         alone: tuple | set = ()) -> list[list[int]]:
+    """Positions still to voice, grouped into units: neighbours in the script, one chapter, within both limits,
+    with no alike words at the edges where two lines meet. A position in `alone` is never joined to another."""
     units: list[list[int]] = []
     size = 0
     for i in todo:
         n = len(sent_line(texts[i]))
         cur = units[-1] if units else None
         if (cur and i == cur[-1] + 1 and chapters[i] == chapters[cur[-1]] and len(cur) < max_lines
-                and size + len(JOIN) + n <= max_chars):
+                and size + len(JOIN) + n <= max_chars and i not in alone and cur[-1] not in alone
+                and not clash(texts[cur[-1]], texts[i])):
             cur.append(i)
             size += len(JOIN) + n
         else:
@@ -122,7 +170,10 @@ def _job(scenes: list, out_dir: Path) -> tuple[list[str], list[int], list[list[i
     texts, ids = [clean(s.text, False) for s in scenes], [s.id for s in scenes]
     chapters = [getattr(s, "chapter", "") or "" for s in scenes]
     takes = max(1, int(tts_gemini._cfg().get("takes", tts_gemini.TAKES)))
-    units = plan(tts_gemini._unvoiced(texts, out_dir, ids), texts, chapters, cfg["max_lines"], cfg["max_chars"])
+    known = {k for unit in refused_before(out_dir).values() if isinstance(unit, dict) for k in unit.get("lines") or []}
+    todo = tts_gemini._unvoiced(texts, out_dir, ids)
+    units = plan(todo, texts, chapters, cfg["max_lines"], cfg["max_chars"],
+                 alone={i for i in todo if _key([texts[i]]) in known})
     return texts, ids, units, takes, cfg
 
 
@@ -172,14 +223,66 @@ def _heard_at(word: tuple, heard: list) -> bool:
     return any(s - 0.002 <= hs and he <= e + 0.002 and mine & set(vx.norm(hw)) for hw, hs, he in heard)
 
 
-def _edge(word: str, heard: list[str], end: bool) -> bool:
-    """True when the piece's transcript begins (or, with `end`, ends) with this script word. The word is compared
-    as it is spoken, against the first (last) one to n heard words, n being its spoken tokens: a number is heard
-    as one word or as several, and a word may be spelled a little differently. Never more than n: one word too
-    many is the very thing a cut inside a line leaves behind."""
-    n = len(vx.norm(word))
-    return any(vx.letter_match(word, " ".join(heard[-m:] if end else heard[:m])) >= EDGE_MATCH
-               for m in range(1, min(n, len(heard)) + 1))
+def _flat(words: list[str]) -> str:
+    return "".join(vx.norm(" ".join(words)))
+
+
+def _respelled(script: list[str], heard: list[str]) -> bool:
+    """True when these heard words are these script words in another spelling: alike by letter match with no more
+    heard words than the script has spoken tokens, or letter for letter the same once run together ("di ba"
+    heard as "diba", "Kasi" as "ka si")."""
+    if not script or not heard:
+        return False
+    tokens = sum(len(vx.norm(w)) for w in script)
+    return _flat(script) == _flat(heard) or (len(heard) <= tokens and _alike(" ".join(script), " ".join(heard)))
+
+
+def _edge(mine: list[str], heard: list[str], end: bool) -> bool:
+    """True when the piece's transcript begins (or, with `end`, ends) with the line's first (last) word; `mine`
+    is the line's words that have something to say. The word is compared as it is spoken, against the first
+    (last) one to n heard words, n being its spoken tokens: a number is heard as one word or as several, and a
+    word may be spelled a little differently. Never more than n: one word too many is the very thing a cut inside
+    a line leaves behind. Beyond that only letter-for-letter sameness counts: the word heard split in two or
+    three, or the line's two or three edge words heard as one."""
+    def side(words, m):
+        return words[-m:] if end else words[:m]
+    if not heard:
+        return False
+    word = side(mine, 1)[0]
+    if any(_alike(word, " ".join(side(heard, m))) for m in range(1, min(len(vx.norm(word)), len(heard)) + 1)):
+        return True
+    return (any(_flat([word]) == _flat(side(heard, m)) for m in range(2, min(3, len(heard)) + 1))
+            or any(_flat(side(mine, k)) == _flat(side(heard, 1)) for k in range(2, min(3, len(mine)) + 1)))
+
+
+def _edges(n: int, words: list, said: list, known: list, ends: list, heard: list):
+    """The words on either side of the boundary after line n: (last word of line n, first word of line n + 1) as
+    positions, or (None, why). A side whose edge word was not heard as written is taken from what WAS heard
+    between the nearest heard words of the two lines, if that is the missing words in another spelling; those
+    words then get their time from it. Both sides missing, or nothing like them heard: no boundary."""
+    lo, mid, hi = (ends[n - 1] if n else 0), ends[n], ends[n + 1]
+    last = max(k for k in range(lo, mid) if said[k])
+    first = min(k for k in range(mid, hi) if said[k])
+    a = max((k for k in range(lo, mid) if known[k]), default=None)
+    b = min((k for k in range(mid, hi) if known[k]), default=None)
+    tail = [k for k in range(lo if a is None else a + 1, mid) if said[k]]
+    head = [k for k in range(mid, hi if b is None else b) if said[k]]
+    if a is None or tail:
+        why = f"the last word of line {n + 1} ({words[last][0]!r}) was not heard, so its time is a guess"
+    else:
+        why = f"the first word of line {n + 2} ({words[first][0]!r}) was not heard, so its time is a guess"
+    if a is None or b is None or (tail and head):
+        return None, why
+    side = tail or head
+    if side:
+        between = [h for h in heard if words[a][2] - 0.002 <= h[1] and h[2] <= words[b][1] + 0.002]
+        if not _respelled([words[k][0] for k in side], [h[0] for h in between]):
+            return None, why
+        s, e = between[0][1], between[-1][2]
+        step = (e - s) / len(side)
+        for q, k in enumerate(side):
+            words[k] = (words[k][0], round(s + q * step, 3), round(s + (q + 1) * step, 3))
+    return (last, first), ""
 
 
 def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, drift: float, tmp: Path,
@@ -194,14 +297,14 @@ def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, d
     ends = [int(n) for n in np.cumsum([len(t.split()) for t in texts])]
     quiet, frame, hop = _quiet(y, sr)
     said = [bool(vx.norm(w)) for w, _, _ in words]           # a lone mark has nothing to say and no time of its own
+    heard = [h for h in pick["words"] if vx.norm(h[0])]
+    known = [said[k] and _heard_at(words[k], heard) for k in range(len(words))]
     cuts = [0]
     for n in range(len(texts) - 1):
-        last = max(i for i in range(ends[n - 1] if n else 0, ends[n]) if said[i])
-        first = min(i for i in range(ends[n], ends[n + 1]) if said[i])
-        for word, which, line in ((words[last], "last", n + 1), (words[first], "first", n + 2)):
-            if not _heard_at(word, pick["words"]):
-                return None, f"the {which} word of line {line} ({word[0]!r}) was not heard, so its time is a guess"
-        t0, t1 = words[last][2], words[first][1]               # the end of this line, the start of the next
+        edge, why = _edges(n, words, said, known, ends, heard)
+        if edge is None:
+            return None, why
+        t0, t1 = words[edge[0]][2], words[edge[1]][1]          # the end of this line, the start of the next
         c = _cut(quiet, frame, hop, sr, t0 - drift, t1 + drift, min_gap)
         if c is None or c <= cuts[-1]:
             return None, f"no silence of {min_gap} s between the last word of line {n + 1} and the first of line {n + 2}"
@@ -234,10 +337,10 @@ def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, d
             vx.write_wav(wav, piece["audio"], sr)
             piece["heard"] = vx._transcribe(wav)[0]            # the cut piece, listened to on its own
             mine = [w for k, (w, _, _) in enumerate(words[start:ends[i]], start) if said[k]]
-            heard = [w for w in piece["heard"].split() if vx.norm(w)]
+            own_heard = [w for w in piece["heard"].split() if vx.norm(w)]
             for word, end, verb in ((mine[0], False, "begins"), (mine[-1], True, "ends")):
-                if not _edge(word, heard, end):
-                    got = repr(heard[-1 if end else 0]) if heard else "nothing"
+                if not _edge(mine, own_heard, end):
+                    got = repr(own_heard[-1 if end else 0]) if own_heard else "nothing"
                     return None, f"the piece cut for line {i + 1} {verb} with {got} where the line {verb} with {word!r}"
             piece["match"] = vx.letter_match(text, piece["heard"])
             piece["rule"] = vx.heard_problem(text, piece["unit_heard"]) or vx.heard_problem(text, piece["heard"])
@@ -263,14 +366,16 @@ def _write(piece: dict, take: int, sid: int, out_dir: Path, tmp: Path) -> None:
 
 
 def voice_unit(unit: list[int], texts: list[str], ids: list[int], out_dir: Path, tmp: Path, takes: int, cfg: dict,
-               before_call=None) -> list[int]:
-    """Voices one unit of two or more lines. Returns the positions that passed in no take; the caller voices those
-    singly. A line is written the first time it passes, so a later fault never loses it."""
+               before_call=None) -> tuple[list[int], bool]:
+    """Voices one unit of two or more lines. Returns (the positions that passed in no take, True when every take
+    was refused whole); the caller voices those positions singly. A line is written the first time it passes, so
+    a later fault never loses it."""
     from . import tts_gemini
     mine = [texts[i] for i in unit]
     threshold = float(tts_gemini._cfg().get("threshold", tts_gemini.THRESHOLD))
     name = f"{ids[unit[0]]:03d}-{ids[unit[-1]]:03d}"
     done: set[int] = set()
+    cut = False
     for k in range(takes):
         if before_call:
             before_call()
@@ -281,6 +386,7 @@ def voice_unit(unit: list[int], texts: list[str], ids: list[int], out_dir: Path,
         if pieces is None:
             log.warning("unit %s: take %s refused, %s (whole unit letter match %.3f)", name, k, why, pick["match"])
             continue
+        cut = True
         for j, piece in enumerate(pieces):
             if piece["ok"] and j not in done:
                 _write(piece, k, ids[unit[j]], out_dir, tmp)
@@ -295,7 +401,7 @@ def voice_unit(unit: list[int], texts: list[str], ids: list[int], out_dir: Path,
     if failed:
         log.warning("unit %s: lines %s passed in no unit take; they are voiced singly", name,
                     ", ".join(str(ids[i]) for i in failed))
-    return failed
+    return failed, not cut
 
 
 def synthesize(scenes: list, out_dir: Path, item: str | None = None, kind: str | None = None,
@@ -314,11 +420,14 @@ def synthesize(scenes: list, out_dir: Path, item: str | None = None, kind: str |
         with tempfile.TemporaryDirectory() as td:
             for u in units[:fit]:
                 if len(u) > 1:
-                    failed += voice_unit(u, texts, ids, out_dir, Path(td), takes, cfg, before_call=lease.spend)
+                    bad, uncut = voice_unit(u, texts, ids, out_dir, Path(td), takes, cfg, before_call=lease.spend)
+                    failed += bad
+                    if uncut:                          # known not to cut: no later sitting tries it as a unit again
+                        _remember(out_dir, [texts[i] for i in u], takes)
         if failed:
             # what the unit takes left of the reserve, less what the lines that are alone still need
             spare = lease.granted - lease.made - takes * sum(1 for u in units[:fit] if len(u) == 1)
-            ok = len(failed) if lease.more(len(failed) * takes - spare) else max(0, spare) // takes
+            ok = (max(0, spare) + lease.more(len(failed) * takes - spare, step=takes)) // takes     # whole lines
             if ok < len(failed):
                 log.warning("%s: lines %s failed their unit and wait: no room today for their single takes",
                             who.item, ", ".join(str(ids[i]) for i in failed[ok:]))
