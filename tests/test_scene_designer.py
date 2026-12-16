@@ -261,7 +261,7 @@ def test_design_sends_the_reasons_back_once_then_gives_up(tmp_path):
     with pytest.raises(sd.DesignError) as e:
         sd.design({"id": "sample-vertical-1"}, script(), DOSSIER, words, starts, total, "2 IDs?", call=bad,
                   check=passes, saved=tmp_path / "d.json")
-    assert len(asked) == sd.ATTEMPTS == 3
+    assert len(asked) == sd.ATTEMPTS == 5
     assert "problems_with_your_last_plan" not in asked[0]
     assert any("PENALTIES" in p.upper() for p in asked[1]["problems_with_your_last_plan"])
     assert e.value.problems and not (tmp_path / "d.json").exists()
@@ -316,6 +316,7 @@ def test_the_plan_checker_reads_every_line_and_its_refusal_goes_back_to_the_desi
                            saved=tmp_path / "d.json", call=call, check=check)
     assert made.parts[5].head != "KULANG ANG NATIONAL ID" and len(asked) == 2 and len(seen) == 2
     assert any("plan checker refused" in p for p in asked[1]["problems_with_your_last_plan"])
+    assert "your_last_plan" not in asked[0] and asked[1]["your_last_plan"] == turned.model_dump()   # mend, not restart
     kinds = {ln["kind"] for ln in seen[0]["lines"]}
     assert kinds == {"free line", "rule", "quote"} and seen[0]["dossier"] == DOSSIER
     texts = [ln["text"] for ln in seen[0]["lines"]]
@@ -428,20 +429,63 @@ def test_a_locked_item_is_built_with_scenes(tmp_path, monkeypatch):
     assert called == ["scenes"]
 
 
-def test_a_refused_plan_falls_back_to_the_live_look_in_production(tmp_path, monkeypatch):
+def test_a_refused_plan_fails_the_short_and_no_other_look_stands_in(tmp_path, monkeypatch):
     def refuse(called):
         def build(*a):
             called.append("scenes")
             raise sd.DesignError("no plan", ["quote not exact"])
         return build
 
-    called, done = routes(monkeypatch, refuse)
+    called, _ = routes(monkeypatch, refuse)
     d, it = locked(tmp_path), item()
-    assert pipeline._build_video(it, d, script=None, hook=None) == done
-    assert called == ["scenes", "atlas"]
-    lock = json.loads((d / "format.json").read_text(encoding="utf-8"))
-    assert lock["format"] == "atlas" and lock["was"] == "scenes" and it["data"]["look"] == "atlas"
-    assert pipeline._use_scenes(it, d) is False                    # the next run does not try scenes again
+    with pytest.raises(sd.DesignError):
+        pipeline._build_video(it, d, script=None, hook=None)
+    assert called == ["scenes"]
+    assert json.loads((d / "format.json").read_text(encoding="utf-8")) == {"format": "scenes"}
+
+
+@pytest.mark.parametrize("lock", [{"format": "atlas", "was": "scenes"}, {"format": "mixed"}, None])
+def test_a_short_begun_in_another_look_is_not_built_while_scenes_is_the_only_look(tmp_path, monkeypatch, lock):
+    called, _ = routes(monkeypatch, lambda c: lambda *a: c.append("scenes"))
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": True}})
+    d = tmp_path / "item"
+    d.mkdir()
+    (d / "atlas.json").write_text("{}", encoding="utf-8")
+    if lock:
+        (d / "format.json").write_text(json.dumps(lock), encoding="utf-8")
+    with pytest.raises(pipeline.LookError):
+        pipeline._build_video(item(), d, script=None, hook=None)
+    assert called == []
+
+
+def test_a_long_form_keeps_its_own_look(tmp_path, monkeypatch):
+    called, done = routes(monkeypatch, lambda c: lambda *a: c.append("scenes"))
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": True}})
+    assert pipeline._build_video(item("lf-1", "long_form"), tmp_path / "lf", script=None, hook=None) == done
+    assert called == ["atlas"]
+
+
+@pytest.mark.parametrize("lock,posted", [({"format": "scenes"}, True), ({"format": "atlas", "was": "scenes"}, False),
+                                         (None, False)])
+def test_only_a_short_in_the_scene_look_is_posted(tmp_path, monkeypatch, lock, posted):
+    it = item()
+    d = tmp_path / it["id"]
+    d.mkdir()
+    if lock:
+        (d / "format.json").write_text(json.dumps(lock), encoding="utf-8")
+    post = {"id": 7, "item_id": it["id"], "platform": "youtube_shorts", "slot_at": pipeline.now().isoformat()}
+    done = []
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": True}})
+    monkeypatch.setattr(pipeline, "item_dir", lambda i: tmp_path / i)
+    monkeypatch.setattr(pipeline.db, "queued_posts", lambda: [post])
+    monkeypatch.setattr(pipeline.db, "get_item", lambda i: it)
+    monkeypatch.setattr(pipeline.db, "finish_post", lambda i, status, *a, **k: done.append(status))
+    monkeypatch.setattr(pipeline, "_due", lambda p: True)
+    monkeypatch.setattr(pipeline, "_publish_one", lambda p: ("published", "x"))
+    monkeypatch.setattr(pipeline, "_notify_live", lambda *a: None)
+    monkeypatch.setattr(pipeline, "reconcile", lambda: None)
+    pipeline._publish_due()
+    assert done == (["published"] if posted else ["skipped"])
 
 
 def test_a_refused_plan_fails_a_sample_loudly(tmp_path, monkeypatch):
@@ -549,17 +593,17 @@ def test_words_out_of_order_are_read_in_time_order():
         sd.design(*args, words, starts[::-1], total, "2 IDs?", "@handle", **kw)
 
 
-def test_any_fault_of_the_new_look_falls_back_in_production(tmp_path, monkeypatch):
+def test_any_fault_of_the_new_look_fails_the_short_in_production(tmp_path, monkeypatch):
     def crash(called):
         def build(*a):
             raise RuntimeError("render died")
         return build
 
-    called, done = routes(monkeypatch, crash)
-    monkeypatch.setattr(pipeline.notify, "send", lambda *a, **k: None)
+    called, _ = routes(monkeypatch, crash)
     d = locked(tmp_path)
-    assert pipeline._build_video(item(), d, script=None, hook=None) == done
-    assert called == ["atlas"] and json.loads((d / "format.json").read_text(encoding="utf-8"))["format"] == "atlas"
+    with pytest.raises(RuntimeError):
+        pipeline._build_video(item(), d, script=None, hook=None)
+    assert called == [] and json.loads((d / "format.json").read_text(encoding="utf-8"))["format"] == "scenes"
 
 
 def test_a_usage_limit_is_not_a_fault_of_the_look(tmp_path, monkeypatch):

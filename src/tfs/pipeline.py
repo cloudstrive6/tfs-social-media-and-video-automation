@@ -232,28 +232,33 @@ def _use_scenes(item: dict, d: Path) -> bool:
     return True
 
 
+class LookError(RuntimeError):
+    """A Short that is not in the scene look while that is the only look Shorts are made and posted in."""
+
+
+def _scenes_only(item: dict) -> bool:
+    """True for a real Short while video.scenes_vertical is on: the scene look or nothing (owner, 2026-12-16).
+    Samples keep every look, so another look can still be tried without being posted."""
+    return (item.get("kind") == "vertical" and not item["id"].startswith("sample-")
+            and channel().get("video", {}).get("scenes_vertical") is True)
+
+
+def _look(item_id: str) -> str:
+    """The look an item is locked to, or "" when nothing says."""
+    try:
+        return str(json.loads((item_dir(item_id) / "format.json").read_text(encoding="utf-8")).get("format") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def _build_video(item: dict, d: Path, script: Script, hook: HookReview) -> tuple[Path, list[float], Path | None, str]:
     """Voice, picture and mix, and (long form) thumbnail; every step cached, so a fix only redoes what it touched.
-    Mixed and scenes run only when format.json (or an off-by-default channel switch / sample override) says so."""
+    Mixed and scenes run only when format.json (or a channel switch / sample override) says so. No look stands in
+    for the scene look: a Short whose scene plan is refused or faulty fails, and nothing is posted for it."""
     if _use_scenes(item, d):
-        from .agents.scene_designer import DesignError
-        from .media.scenes.page import PlanError
-        try:
-            return _build_scenes(item, d, script, hook)
-        except (UsageLimitError, VoiceDeferred, RoundDeferred):
-            raise                                      # not a fault of this look: the job resumes later as usual
-        except Exception as e:                         # noqa: BLE001 - any fault of the new look
-            if item["id"].startswith("sample-"):       # a sample shows the fault; it never hides it behind the old look
-                raise
-            if not isinstance(e, (DesignError, PlanError)):
-                notify.send(f"\u26a0\ufe0f {item['id']}: the scenes look failed ({type(e).__name__}); building the usual look")
-            for name in ("video.mp4", "starts.json", "shots.json", "scenes.json"):
-                (d / name).unlink(missing_ok=True)     # nothing half-built is left for the usual look to pick up
-            log.exception("scenes %s: no usable plan, building the atlas look instead", item["id"])
-            (d / "format.json").write_text(json.dumps({"format": "atlas", "was": "scenes", "why": str(e)[:300]},
-                                                      indent=1) + "\n", encoding="utf-8")
-            item.setdefault("data", {})["look"] = "atlas"
-            return _build_atlas(item, d, script, hook)
+        return _build_scenes(item, d, script, hook)
+    if _scenes_only(item):
+        raise LookError(f"{item['id']}: begun in another look; Shorts are made in the scene look only")
     if _use_mixed(item, d):
         return _build_mixed(item, d, script, hook)
     return _build_atlas(item, d, script, hook)
@@ -1230,6 +1235,11 @@ def _publish_due() -> int:
     done = 0
     for post in db.queued_posts():
         if not _due(post):
+            continue
+        held = db.get_item(post["item_id"])
+        if held and _scenes_only(held) and _look(held["id"]) != "scenes":
+            db.finish_post(post["id"], "skipped", error="not in the scene look; Shorts post in that look only")
+            log.warning("%s: %s not posted, it is not in the scene look", post["item_id"], post["platform"])
             continue
         if now() - datetime.fromisoformat(post["slot_at"]) > timedelta(hours=6):
             db.finish_post(post["id"], "skipped", error="missed slot by >6h")

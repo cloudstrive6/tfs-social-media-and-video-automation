@@ -28,7 +28,7 @@ from ..models import Script, Shot, ShotList
 
 log = logging.getLogger(__name__)
 AGENT, CHECKER = "scene_designer", "scene_plan_checker"
-ATTEMPTS = 3                 # designer calls for one video, at most (and as many checker calls)
+ATTEMPTS = 5                 # designer calls for one video, at most (and as many checker calls)
 TAIL = 1.8                   # seconds of film added after the last word, for the ending
 END = 1.9                    # length of the ending scene
 EARLY = 0.12                 # a scene changes this long before its first word
@@ -680,7 +680,7 @@ def shotlist(plan: dict, script: Script, starts: list[float]) -> ShotList:
 
 # ---------------------------------------------------------------- the model calls
 def ask(script: Script, dossier: str, words: list[dict], starts: list[float], total: float, hook_text: str,
-        problems: list[str], notes: str = "") -> str:
+        problems: list[str], notes: str = "", last: Design | None = None) -> str:
     ends = [*starts[1:], total - TAIL]
     body = {
         "script": [{"id": sc.id, "text": sc.text, "starts": round(st, 2), "seconds": round(en - st, 2)}
@@ -693,6 +693,8 @@ def ask(script: Script, dossier: str, words: list[dict], starts: list[float], to
         body["review_notes"] = notes
     if problems:
         body["problems_with_your_last_plan"] = problems
+    if isinstance(last, Design):                             # a later try mends that plan: it does not start again
+        body["your_last_plan"] = last.model_dump()
     return json.dumps(body, ensure_ascii=False, indent=1)
 
 
@@ -750,8 +752,9 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
     problems: list[str] = []
     told: list[str] = []                                     # every refusal so far, so a fixed fault does not return
     tries: list[dict] = []
+    made = None
     for n in range(ATTEMPTS):
-        made = call(ask(script, dossier, words, starts, total, hook_text, told, notes))
+        made = call(ask(script, dossier, words, starts, total, hook_text, told, notes, made))
         plan, problems = _judge(made, script, dossier, words, starts, total, hook_text, item["id"], handle)
         if not problems:
             problems = check_problems(made, check(check_ask(made, script, dossier, hook_text)))
