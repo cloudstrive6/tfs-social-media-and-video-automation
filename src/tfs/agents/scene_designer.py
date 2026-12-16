@@ -1051,36 +1051,73 @@ def _graph_problems(where: str, p: Part, tagged: list[str], sid: str) -> list[st
 
 HOOK_BIG, HOOK_SMALL = 14, 40                              # what media.scenes.spec lets the two lines of a hook hold
 DENIALS = frozenset("no not never without".split())       # a denial on the ending is copied, never composed
+# The words of a hook as they are compared: a number with its signs, or a word with every letter it has, accented
+# ones too. The card's two faces hold `%`, the peso sign and the accented Latin letters (checked in the font
+# files, see the tests), so those may stand on a hook card when the approved hook has them. Nothing else new may.
+HOOK_WORD = re.compile(SIGNED + r"|[^\W\d_]+(?:'[^\W\d_]+)?")
+HOOK_SIGNS = "%" + chr(0x20B1) + "".join(chr(c) for c in range(0xC0, 0x100) if chr(c).isalpha())
+PIECE = re.compile(r"[,:;()\"/]|\.\.\.|[.?!](?=\s|$)|\s-+\s")       # what parts an ending into its pieces
+
+
+def hook_words(text: str) -> list[tuple[str, int, int]]:
+    """(word in small letters, start, end) for every word and number of a hook line, with places in plain(text)."""
+    return [(m.group().lower(), m.start(), m.end()) for m in HOOK_WORD.finditer(plain(text))]
+
+
+def hook_shown(hook_text: str) -> list[str]:
+    """The approved hook as the words a card would show: each word as it is written, with no punctuation around it
+    but a `?` or `!` that closes it. Marks that stand alone (a dash, an ellipsis) are not words."""
+    out = []
+    for word in plain(hook_text).split():
+        found = hook_words(word)
+        if found:
+            core, rest = word[found[0][1]:found[-1][2]], word[found[-1][2]:]
+            out.append(core + (rest[0] if rest[:1] in ("?", "!") else ""))
+    return out
 
 
 def hook_split(hook_text: str) -> tuple[str, str] | None:
     """The approved hook as the two lines of a hook card, with as much of it on the big line as fits, or None when
-    no break between its words leaves both lines within their budgets."""
-    said = hook_text.split()
-    fits = [k for k in range(1, len(said) + 1)
-            if len(" ".join(said[:k])) <= HOOK_BIG and len(" ".join(said[k:])) <= HOOK_SMALL]
-    return (" ".join(said[:fits[-1]]), " ".join(said[fits[-1]:])) if fits else None
+    no break between its words leaves both lines within their budgets. Only the words count: punctuation around
+    them is not shown, so it cannot make a hook too long, and a `?` or `!` is left off when only that makes it fit."""
+    said = hook_shown(hook_text)
+    bare = [w.rstrip("?!") for w in said]
+    for words in (said, bare[:-1] + said[-1:], bare):      # a closing mark is given up before the hook
+        fits = [k for k in range(1, len(words) + 1)         # is called too long
+                if len(" ".join(words[:k])) <= HOOK_BIG and len(" ".join(words[k:])) <= HOOK_SMALL]
+        if fits:
+            return " ".join(words[:fits[-1]]), " ".join(words[fits[-1]:])
+    return None
+
+
+def _hook_whole(p: Part, hook_text: str) -> int:
+    """How far the approved hook reaches on a hook card that shows it whole: the place in plain(`big small`) where
+    its last word ends. 0 when there is no approved hook or the card does not start with all of it, in order."""
+    want = [t for t, _, _ in hook_words(hook_text)]
+    got = hook_words(f"{p.big} {p.small}")
+    return got[len(want) - 1][2] if want and [t for t, _, _ in got[:len(want)]] == want else 0
 
 
 def _hook_problems(design: Design, hook_text: str) -> list[str]:
     """The hook card shows the whole approved hook: its words in their order, first on `big` and then on `small`,
     with nothing before or between them. Leaving a word out can turn it into another claim (`NO JAIL` for `NO JAIL
     IN IMPEACHMENT`). Nothing is asked when there is no approved hook."""
-    want = [t for t, _, _ in cut(hook_text)]
     out = []
     for n, p in enumerate(design.parts):
-        if not want or p.kind != "hook":
+        if p.kind != "hook" or not hook_words(hook_text) or _hook_whole(p, hook_text):
             continue
-        got = [t for t, _, _ in cut(p.big)] + [t for t, _, _ in cut(p.small)]
-        if got[:len(want)] == want:
-            continue
-        split = hook_split(hook_text)
-        if split is None:
-            first = hook_text.split()[0]
-            out.append(f"part {n + 1} (hook): the approved hook {hook_text!r} is {len(' '.join(hook_text.split()))} "
-                       f"characters and cannot be shown whole: `big` holds {HOOK_BIG} characters and `small` "
-                       f"{HOOK_SMALL}, the break falls between two words, and its first word is {len(first)} characters "
-                       "long. No design can pass with this hook: it must not be shortened here")
+        shown, split = " ".join(hook_shown(hook_text)), hook_split(hook_text)
+        odd = sorted({ch for ch in shown if not FREE_TEXT.fullmatch(ch) and ch not in HOOK_SIGNS})
+        if odd:
+            out.append(f"part {n + 1} (hook): the approved hook {hook_text!r} cannot be shown: its words hold "
+                       f"{' '.join(odd)}, which the card's lettering is not known to have. No design can pass with "
+                       "this hook: it must not be rewritten here")
+        elif split is None:
+            first = hook_shown(hook_text)[0].rstrip("?!")
+            out.append(f"part {n + 1} (hook): the approved hook {hook_text!r} is {len(shown)} characters as its words "
+                       f"are shown ({shown!r}) and cannot be shown whole: `big` holds {HOOK_BIG} characters and "
+                       f"`small` {HOOK_SMALL}, the break falls between two words, and its first word is {len(first)} "
+                       "characters long. No design can pass with this hook: it must not be shortened here")
         else:
             out.append(f"part {n + 1} (hook): `big` then `small` must show the whole approved hook {hook_text!r}, "
                        "every word in the same order, with nothing left out, moved or put before or between its "
@@ -1089,21 +1126,47 @@ def _hook_problems(design: Design, hook_text: str) -> list[str]:
     return out
 
 
+def _own_clause(sources: list[str]) -> list[str]:
+    """The sentences of the sources, and the clauses of each that `, and` or `;` joins. A run that starts with its
+    own denial is looked for in its own clause, so that the denial of the clause before it (`no fine for a late
+    card, and no fee for the first card`) is not taken for one that denies it. A denial with no such break before
+    the run (`it is not true that no fee is charged`) still stands before it, and still refuses it."""
+    return [c for s in _copyable(sources) for c in [s, *re.split(r",\s+and\s+|;\s+", s)] if c.strip()]
+
+
 def _ending_problems(design: Design, hook_text: str, dossier: str) -> list[str]:
-    """A denial on the ending (`NO`, `NOT`, `NEVER`, `WITHOUT`) stands in a run of two words or more that is copied
-    from the approved hook or from inside one sentence of the dossier, under the rules a card's rule is copied by.
-    A denial put together from words that only sit next to each other somewhere states a claim nobody checked."""
-    sources = [hook_text, *(b for b in blocks(dossier) if b and not b.startswith("#"))]
+    """A denial on the ending (`NO`, `NOT`, `NEVER`, `WITHOUT`) is copied, never composed. The bubble, its lines
+    joined, and the bar are each judged whole. One that holds a denial passes in two ways only: all of its words,
+    read without their punctuation, are one run copied from the approved hook or from inside one sentence of the
+    dossier, under the rules a card's rule is copied by; or every piece between its punctuation marks holds a
+    denial of its own and is such a run, of two words or more. So a copied denial cannot be joined to words from
+    somewhere else by a comma, a colon or a line break."""
+    sources = [hook_text, *(b for b in blocks(dossier or "") if b and not b.startswith("#"))]
     out = []
+
+    def run(text: str) -> str:
+        """"" when these words are one copied run."""
+        said = [plain(text)[a:b] for _, a, b in cut(text)]
+        own = bool(said) and said[0].lower() in DENIALS
+        return _copied(" ".join(said), _own_clause(sources) if own else sources) if len(said) > 1 else "a denial alone"
+
     for where, text in (("ending", " ".join(design.end_bubble).strip()), ("ending bar", design.end_bar)):
-        for run in _runs(text):
-            if not DENIALS & set(seq(run)):
-                continue
-            miss = "a denial alone" if len(seq(run)) < 2 else _copied(run.strip(" ?!."), sources)
-            if miss:
-                out.append(f"{where} ({text!r}): {run.strip()!r} denies something, so it must be a run of words "
-                           f"copied from the approved hook or from inside one sentence of the dossier ({miss}). "
-                           "Copy the denial with the words it stands with there, or ask a question instead")
+        if not DENIALS & set(seq(text)) or not run(text):
+            continue
+        kept = re.sub(WHOLE, lambda m: m.group().replace(",", "\0"), plain(text))
+        pieces = [x.replace("\0", ",") for x in PIECE.split(kept) if seq(x)]
+        bare = next((x.strip() for x in pieces if not DENIALS & set(seq(x))), "")
+        miss = next((x.strip() for x in pieces if run(x)), "")
+        if not bare and not miss and pieces:
+            continue
+        if bare and len(pieces) > 1:
+            why = (f"{bare!r} is joined to a denial it was not copied with. Each piece between punctuation marks "
+                   "must hold its own denial and be copied whole")
+        else:
+            why = f"{miss or text!r} is not a run of two words or more copied from there ({run(miss or text)})"
+        out.append(f"{where} ({text!r}) denies something, so it must be copied from the approved hook or from inside "
+                   f"one sentence of the dossier: {why}. Copy the denial with the words it stands with there, or "
+                   "leave the denial out")
     return out
 
 
@@ -1189,21 +1252,36 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
         elif why := _mark_problem(text, mark):
             problems.append(f"{where} ({text!r}): {why}")
 
-    problems += _hook_problems(design, hook_text) + _ending_problems(design, hook_text, dossier)
-    for where, text in free_lines(design):
-        if not FREE_TEXT.fullmatch(text):
+    problems += _hook_problems(design, hook_text or "") + _ending_problems(design, hook_text or "", dossier)
+    # A hook card that shows the approved hook whole is read as one line, `big` then `small`. The approved words
+    # were fact-checked as they stand, so they are not judged again, and a second line that is the end of the hook
+    # is not taken for words lifted out of it. Words that follow the hook are judged as on any free line, with the
+    # hook before them: they cannot lean on its denial or its numbers.
+    free: list[tuple[str, str, int]] = []
+    for n, p in enumerate(design.parts):
+        where, reach = f"part {n + 1} ({p.kind})", _hook_whole(p, hook_text or "") if p.kind == "hook" else 0
+        mine = [(w, t) for w, t in free_lines(design) if w.startswith(where + " ")]
+        if reach:
+            mine = [(w, t) for w, t in mine if w not in (f"{where} big", f"{where} small")]
+            free.append((f"{where} big and small", plain(f"{p.big} {p.small}").strip(), reach))
+        free += [(w, t, 0) for w, t in mine]
+    free += [(w, t, 0) for w, t in free_lines(design) if w.startswith("ending")]
+    for where, text, reach in free:
+        own = text[reach:]                                 # all of the line, or what follows the approved hook
+        if not FREE_TEXT.fullmatch(own) or any(not FREE_TEXT.fullmatch(ch) and ch not in HOOK_SIGNS
+                                               for ch in text[:reach]):
             odd = sorted({ch for ch in text if not FREE_TEXT.fullmatch(ch)})
             problems.append(f"{where} ({text!r}) uses characters that are not allowed: {' '.join(odd)}")
             continue
-        toks = seq(text)
+        toks, first = seq(text), len(seq(text[:reach]))
         ks = [key(t) for t in toks]
-        strange = sorted({t for t in toks if not t[0].isdigit() and t not in HELPERS and not forms(t) & words})
+        strange = sorted({t for t in toks[first:] if not t[0].isdigit() and t not in HELPERS and not forms(t) & words})
         if strange:
             problems.append(f"{where} ({text!r}) uses words that are not in the script, the dossier or the hook: "
                             + ", ".join(strange))
         for i, t in enumerate(toks):
             number = t[0].isdigit() or t in COUNT
-            if not (number or t in TURNERS):
+            if i < first or not (number or t in TURNERS):
                 continue
             before = [(ks[i - 1], ks[i])] if i else []
             after = [(ks[i], ks[i + 1])] if i + 1 < len(ks) else []
@@ -1211,9 +1289,10 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
             if (near and not any(pr in joined for pr in near)) or (not near and ks[i] not in singles):
                 problems.append(f"{where} ({text!r}): the {'number' if number else 'word'} {t!r} does not sit next "
                                 "to the same word anywhere in the script, the dossier or the hook")
-        for i in range(len(toks) - 3):                     # four words lifted from a sentence that denies them
+        for i in range(max(0, first - 3), len(toks) - 3):  # four words lifted from a sentence that denies them
             window = toks[i:i + 4]
-            lost = {s[j] for s in told for k in at(s, window) for j in range(k) if denies(s, j)} - set(toks)
+            mine = set(toks[first:] if i >= first else toks)      # words after the hook do not borrow its denial
+            lost = {s[j] for s in told for k in at(s, window) for j in range(k) if denies(s, j)} - mine
             if lost:
                 problems.append(f"{where} ({text!r}): {' '.join(window)!r} is copied from a sentence that starts "
                                 f"with {sorted(lost)[0]!r}, and the line leaves that word out")

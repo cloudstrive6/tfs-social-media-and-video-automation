@@ -772,6 +772,7 @@ def test_the_last_resort_is_off_a_removable_row_still_ends_the_run(tmp_path, mon
 # ---- the hook card shows the whole approved hook, and a denial on the ending is copied
 APPROVED = "NO FEE FOR THE FIRST CARD"
 FEES = DOSSIER + "- The memo sets no fine for a late card, and no fee for the first card. [S2]\n"
+PESO, E_ACUTE, DASH, CURLY, DOTS = chr(0x20B1), chr(0xC9), chr(0x2014), chr(0x2019), chr(0x2026)
 
 
 def hooked(big: str, small: str = "", **more) -> sd.Design:
@@ -780,17 +781,26 @@ def hooked(big: str, small: str = "", **more) -> sd.Design:
     return sd.Design.model_validate(d | more)
 
 
-def about_hook(design: sd.Design, hook_text: str = APPROVED) -> list[str]:
-    return [p for p in sd.fact_problems(design, script(), FEES, hook_text) if p.startswith("part 1 (hook): ")]
+def every(design: sd.Design, hook_text: str = APPROVED, dossier: str = FEES) -> list[str]:
+    """Every problem code finds, with nothing filtered away, and what the plan check says of the hook's two lines."""
+    found: list[str] = []
+    hook = design.parts[0]
+    spec._hook(found, "scene 1", {"kind": "hook", "t0": 0.0, "t1": 3.0, "big": hook.big, "small": hook.small or None})
+    return sd.fact_problems(design, script(), dossier, hook_text) + found
+
+
+def test_the_backed_design_is_clean_under_the_hook_these_tests_use():
+    assert every(hooked("NO FEE FOR THE", "FIRST CARD")) == []
 
 
 @pytest.mark.parametrize("big, small", [
-    ("NO FEE", "FOR THE FIRST CARD"), ("NO FEE FOR THE", "FIRST CARD"), ("NO", "FEE FOR THE FIRST CARD"),
-    ("No fee,  for the", "first card!"),                       # capitals, punctuation and spaces do not count
+    ("NO FEE", "FOR THE FIRST CARD"),                          # the brief's own example
+    ("NO FEE FOR THE", "FIRST CARD"), ("NO", "FEE FOR THE FIRST CARD"), ("NO FEE FOR", "THE FIRST CARD"),
+    ("No fee, for", "the first card!"),                        # capitals and punctuation do not count
     ("NO FEE FOR THE", "FIRST CARD? ASK FIRST"),               # words of its own, after the approved ones
 ])
-def test_a_hook_card_that_shows_the_whole_approved_hook_passes(big, small):
-    assert about_hook(hooked(big, small)) == []
+def test_a_hook_card_that_shows_the_whole_approved_hook_passes_every_check(big, small):
+    assert every(hooked(big, small)) == []
 
 
 @pytest.mark.parametrize("big, small", [
@@ -802,7 +812,7 @@ def test_a_hook_card_that_shows_the_whole_approved_hook_passes(big, small):
     ("NO FEE NOW", "FOR THE FIRST CARD"),                      # or between its words
 ])
 def test_a_hook_card_that_drops_moves_or_parts_the_approved_words_is_refused(big, small):
-    problem, = about_hook(hooked(big, small))
+    problem, = [p for p in every(hooked(big, small)) if "approved hook" in p]
     assert repr(APPROVED) in problem and "`big`: 'NO FEE FOR THE' (at most 14 characters)" in problem
     assert "`small`: 'FIRST CARD' (at most 40 characters)" in problem
     assert (sd.HOOK_BIG, sd.HOOK_SMALL) == (14, 40)
@@ -813,28 +823,136 @@ def test_a_hook_card_that_drops_moves_or_parts_the_approved_words_is_refused(big
         assert found == [f"scene 1.{line} is {most + 1} characters, and at most {most} fit"]
 
 
+HOOKS = [
+    "NO JAIL IN IMPEACHMENT", "NO FEE FOR THE FIRST CARD", "NO JAIL TIME IN AN IMPEACHMENT TRIAL",
+    "NEVER PAY FOR A NATIONAL ID REPLACEMENT CARD", "NOT ALL BANKS MUST ACCEPT THE NATIONAL ID",
+    "NO UNCONSTITUTIONAL ARRESTS", "ABSOLUTELY NO JAIL TIME", "IMPEACHMENT HAS NO JAIL", "UNQUESTIONABLY, NO FEE",
+    '"NO JAIL" IN IMPEACHMENT?', "IMPEACHMENT: NO JAIL", "CONSTITUTIONAL: NO JAIL EVER", "CONSTITUTIONAL? NOT ALWAYS",
+    "5% TAX ON ALL", PESO + "500 FINE?", "-5% OF 2.5 MILLION", f"NO JAIL {DASH} IN IMPEACHMENT", f"ISN{CURLY}T A CRIME",
+    "2 IDs?", "NATIONAL ID?", "NO", "NOT REQUIRED", "ONLY 1 ID NEEDED", "KAILANGAN BA NG 2 ID?", "HINDI KAILANGAN NG 2 ID",
+    "WALANG KULONG SA IMPEACHMENT", "NO JAIL\tIN IMPEACHMENT", " NO JAIL IN IMPEACHMENT ", "NO JAIL IN IMPEACHMENT!!!",
+    f"JOS{E_ACUTE} NOT JAILED", "REPUBLIC ACT 11055: FREE?", "FREE NATIONAL ID. ALWAYS?", "IS IT TRUE: NO ID, NO ENTRY?",
+    "NO ID, NO ENTRY", "1,000 FINE PER DAY", "YOUR ID - 2 NEEDED?", "NO   FEE", "MUST ALL BANKS ACCEPT THE NATIONAL ID?",
+    "100% FREE", "50/50 SPLIT?", "#1 RULE: NO FEE", "NO FEE (FIRST CARD)", f"NO FEE{DOTS} REALLY?", "ID: 2 NEEDED", "TOP 5.",
+    "BANKS CANNOT ASK FOR A SECOND ID", "YOU DO NOT NEED 2 IDS AT THE BANK", "IMPEACHMENT DOES NOT MEAN JAIL TIME FOR ANYONE",
+    "ABCDEFGHIJKLMN " + "X" * 40,
+]
+
+
+@pytest.mark.parametrize("hook", HOOKS)
+def test_the_split_a_refusal_asks_for_is_itself_a_card_that_passes_every_check(hook):
+    assert len(HOOKS) >= 40
+    big, small = sd.hook_split(hook)
+    assert len(big) <= 14 and len(small) <= 40 and big
+    assert not {DASH, CURLY, DOTS} & set(big + small) and not set("\"():;") & set(big + small)
+    assert ", " not in big + " " + small + " "                 # a comma only inside a number
+    assert every(hooked(big, small), hook) == []               # the whole list of problems, and the plan check's
+    told, = [p for p in every(hooked("ASK FIRST", ""), hook) if "approved hook" in p]
+    assert f"`big`: {big!r} (at most 14 characters) and `small`: {small!r} (at most 40 characters)" in told
+    words = sd.hook_shown(hook)                                # and so is every other split of it that fits
+    for k in range(1, len(words) + 1):
+        b, s = " ".join(words[:k]), " ".join(words[k:])
+        if len(b) <= 14 and len(s) <= 40:
+            assert every(hooked(b, s), hook) == [], (b, s)
+
+
 def test_a_number_in_the_approved_hook_keeps_its_sign_and_its_scale_word():
     hook = "-5% OF 2.5 MILLION"
-    assert about_hook(hooked("-5% OF 2.5", "MILLION"), hook) == []
+    assert every(hooked("-5% OF 2.5", "MILLION"), hook) == []
     for big, small in (("5% OF 2.5", "MILLION"), ("-5 OF 2.5", "MILLION"), ("-5% OF 2.5", ""), ("-5% OF 25", "MILLION"),
-                       ("-5% OF 2.5", "BILLION")):
-        assert len(about_hook(hooked(big, small), hook)) == 1
+                       ("-5% OF 2.5", "BILLION"), ("-5 % OF 2.5", "MILLION")):
+        assert any("approved hook" in p for p in every(hooked(big, small), hook)), (big, small)
+    assert every(hooked(PESO + "500 FINE"), PESO + "500 FINE") == []
+    for big in ("500 FINE", "P500 FINE", "PHP 500 FINE"):
+        assert any("approved hook" in p for p in every(hooked(big), PESO + "500 FINE"))
+    # a sign the approved hook does not have stays refused on the card, and so does one after the approved words
+    assert any("characters that are not allowed" in p for p in every(hooked("5% TAX"), "5 TAX"))
+    assert any("characters that are not allowed" in p for p in every(hooked("5% TAX", "ON 5%"), "5% TAX"))
+    assert any("characters that are not allowed" in p for p in every(hooked("TAX ON ALL", "5%"), ""))
+
+
+def _letters(path: Path) -> set[int]:
+    """The characters a font file has a shape for, read from its own table (format 4, which these files use)."""
+    import struct
+    b = path.read_bytes()
+    tables = {b[12 + 16 * i:16 + 16 * i]: struct.unpack(">I", b[20 + 16 * i:24 + 16 * i])[0]
+              for i in range(struct.unpack(">H", b[4:6])[0])}
+    off, out = tables[b"cmap"], set()
+    for i in range(struct.unpack(">H", b[off + 2:off + 4])[0]):
+        t = off + struct.unpack(">I", b[off + 8 + 8 * i:off + 12 + 8 * i])[0]
+        if struct.unpack(">H", b[t:t + 2])[0] != 4:
+            continue
+        n2 = struct.unpack(">H", b[t + 6:t + 8])[0]
+        ends = struct.unpack(f">{n2 // 2}H", b[t + 14:t + 14 + n2])
+        starts = struct.unpack(f">{n2 // 2}H", b[t + 16 + n2:t + 16 + 2 * n2])
+        deltas = struct.unpack(f">{n2 // 2}h", b[t + 16 + 2 * n2:t + 16 + 3 * n2])
+        ro = t + 16 + 3 * n2
+        ranges = struct.unpack(f">{n2 // 2}H", b[ro:ro + n2])
+        for k, (lo, hi) in enumerate(zip(starts, ends)):
+            for c in range(lo, min(hi, 0xFFFE) + 1):
+                at = ro + 2 * k + ranges[k] + 2 * (c - lo)
+                glyph = (c + deltas[k]) & 0xFFFF if not ranges[k] else struct.unpack(">H", b[at:at + 2])[0]
+                if glyph:
+                    out.add(c)
+    return out
+
+
+def test_the_faces_of_the_hook_card_have_every_sign_a_hook_may_bring():
+    css = (ROOT / "engine" / "runtime" / "scenes.css").read_text(encoding="utf-8")
+    js = (ROOT / "engine" / "runtime" / "scenes.js").read_text(encoding="utf-8")
+    assert '"abs anton"' in js and "s.big" in js and '"abs cour"' in js            # big is Anton, small the typewriter
+    assert ".cour{font-family:Cour,Peso" in css and "unicode-range:U+20B1" in css  # with its peso sign from Montserrat
+    fonts = ROOT / "assets"
+    anton, mont = _letters(fonts / "fonts" / "Anton-Regular.ttf"), _letters(fonts / "fonts" / "Montserrat-ExtraBold.ttf")
+    cour = _letters(fonts / "mixed" / "fonts" / "CourierPrime-Bold.ttf")
+    signs = {ord(c) for c in sd.HOOK_SIGNS}
+    assert ord("%") in signs and 0x20B1 in signs and ord(E_ACUTE) in signs and len(signs) > 60
+    assert signs <= anton and signs - {0x20B1} <= cour and 0x20B1 in mont and 0x20B1 not in cour
+    assert all(ord(c) in anton and ord(c) in cour for c in "ABCXYZabc0123456789 .,:;?!'\"()/&-")
+    # a letter those faces were not checked for cannot be shown, and the refusal says so
+    cyr = "N" + chr(0x41E) + " FEE"
+    problem, = [p for p in every(hooked("NO FEE"), cyr) if "approved hook" in p]
+    assert "cannot be shown" in problem and "lettering is not known to have" in problem and chr(0x41E) in problem
+
+
+def test_an_accented_letter_is_part_of_its_word():
+    hook = f"JOS{E_ACUTE} NOT JAILED"
+    assert every(hooked(f"JOS{E_ACUTE} NOT", "JAILED"), hook) == []
+    for big in ("JOSE NOT", "JOS NOT", "JOS E NOT", f"JO{E_ACUTE} NOT"):
+        assert any("approved hook" in p for p in every(hooked(big, "JAILED"), hook)), big
+    assert any("approved hook" in p for p in every(hooked(f"JOS{E_ACUTE} NOT", "JAILED"), "JOSE NOT JAILED"))
+
+
+@pytest.mark.parametrize("small, why", [
+    ("FIRST CARD ONLY", "'only' does not sit next to"), ("FIRST CARD? NO", "'no' does not sit next to"),
+    ("FIRST CARD, NOT TRUE", "not"), ("FIRST CARD IS A MYTH", "myth"), ("FIRST CARD? WRONG", "wrong"),
+    ("FIRST CARDS", "approved hook"), ("FIRST CARD-HOLDERS", "holders"),
+])
+def test_words_after_the_approved_hook_are_judged_as_on_any_free_line_with_the_hook_before_them(small, why):
+    found = every(hooked("NO FEE FOR THE", small))
+    assert found and any(why in p for p in found), found
+    # a second line that is the end of the hook is not taken for words lifted out of a sentence that denies them
+    assert every(hooked("NO FEE", "FOR THE FIRST CARD")) == []
+    assert any("leaves that word out" in p for p in every(hooked("ASK FIRST", "FOR THE FIRST CARD"), ""))
+    assert any("leaves that word out" in p for p in every(hooked("NO FEE FOR THE", "FIRST CARD? FINE FOR A LATE CARD")))
 
 
 def test_an_approved_hook_that_cannot_fit_the_card_is_said_so_and_never_shortened(tmp_path):
     assert sd.hook_split("ABCDEFGHIJKLMN " + "X" * 40) == ("ABCDEFGHIJKLMN", "X" * 40)       # 55 characters at most
     assert sd.hook_split("NO FEE FOR THE FIRST CARD") == ("NO FEE FOR THE", "FIRST CARD")
+    assert sd.hook_split("UNQUESTIONABLY, NO FEE") == ("UNQUESTIONABLY", "NO FEE")           # the comma is not shown
+    assert sd.hook_split("CONSTITUTIONAL? NOT ALWAYS") == ("CONSTITUTIONAL", "NOT ALWAYS")
+    assert sd.hook_split(f"NO JAIL {DASH} IN IMPEACHMENT{DOTS}") == ("NO JAIL IN", "IMPEACHMENT")
+    assert sd.hook_split("2 IDs?") == ("2 IDs?", "") and sd.hook_split("") is None
     assert sd.hook_split("ABCDEFGHIJKLMNO FEE") is None        # a first word of 15 characters
     assert sd.hook_split("NO " + "X" * 41) is None and sd.hook_split("NO FEE AT ALL " + "X " * 21) is None
-    long = "UNQUESTIONABLY NO FEE"
     for big, small in (("NO FEE", ""), ("INTERNATIONALLY", "NO FEE"), ("NO FEE", "INTERNATIONALLY")):
-        problem, = about_hook(hooked(big, small), "INTERNATIONALLY NO FEE")[:1] or [""]
+        told = [p for p in every(hooked(big, small), "INTERNATIONALLY NO FEE") if "approved hook" in p]
         shown_whole = (big, small) == ("INTERNATIONALLY", "NO FEE")      # then only the plan check's budget refuses it
-        assert shown_whole == (problem == "")
-        if not shown_whole:
+        assert shown_whole == (told == []) and every(hooked(big, small), "INTERNATIONALLY NO FEE")
+        for problem in told:
             assert "cannot be shown whole" in problem and "is 22 characters" in problem and "15 characters" in problem
             assert "`big` holds 14 characters and `small` 40" in problem and "must not be shortened" in problem
-    assert about_hook(hooked("UNQUESTIONABLY", "NO FEE"), long) == []      # 14 characters: it fits, and is shown whole
     words, starts, total = timing()
     asked = []
     with pytest.raises(sd.DesignError) as e:
@@ -843,35 +961,52 @@ def test_an_approved_hook_that_cannot_fit_the_card_is_said_so_and_never_shortene
                   check=never)
     assert len(asked) == sd.ATTEMPTS and any("`small`: 'FIRST CARD'" in p for p in e.value.problems)
     assert any("`big`: 'NO FEE FOR THE'" in p for p in asked[1]["problems_with_your_last_plan"])
+    made = sd.design({"id": "sample-vertical-1"}, script(), FEES, words, starts, total, APPROVED, "@handle",
+                     call=lambda u: hooked("NO FEE FOR THE", "FIRST CARD"), check=passes)[1]      # and what it asks for passes
+    assert (made.parts[0].big, made.parts[0].small) == ("NO FEE FOR THE", "FIRST CARD")
 
 
 def test_with_no_approved_hook_the_hook_card_is_checked_as_before():
     for empty in ("", "   ", "?!"):
         assert sd._hook_problems(hooked("NO FEE", "WHAT IS THE COST?"), empty) == []
-        assert sd._hook_problems(good(), empty) == []
+        assert sd._hook_problems(good(), empty) == [] and sd._hook_whole(good().parts[0], empty) == 0
     assert sd.fact_problems(good(), script(), DOSSIER, "2 IDs?") == []     # and the backed design still passes
-    was = [p for p in sd.fact_problems(good(), script(), DOSSIER, "") if "approved hook" in p]
-    assert was == []
+    assert [p for p in sd.fact_problems(good(), script(), DOSSIER, "") if "approved hook" in p] == []
     brief = (Path(sd.__file__).parents[3] / "prompts" / "v2" / "scene_designer.md").read_text(encoding="utf-8")
     assert "show all of it, every word in the same order" in brief and "Do not compose a denial" in brief
 
 
-@pytest.mark.parametrize("bubble, bar, refused", [
-    (["NO FEE, NO FINE"], "ASK FIRST", ""),                    # each denial is a run of the hook or of one sentence
-    (["NO FEE FOR THE", "FIRST CARD"], "NO FINE FOR A LATE CARD", ""),
-    (["WHAT IS THE", "OTHER ID FOR?"], "ASK FIRST", ""),       # no denial: nothing new is asked
-    (["NO FEE FOR A", "LATE CARD"], "ASK FIRST", "NO FEE FOR A LATE CARD"),      # joined from two claims
-    (["NO FINE FOR THE", "FIRST CARD"], "ASK FIRST", "NO FINE FOR THE FIRST CARD"),
-    (["ASK FIRST"], "NO FIRST FEE", "NO FIRST FEE"),
-    (["ASK FIRST"], "NO", "NO"),                               # a denial with nothing it denies
-    (["FEE? NO, ASK FIRST"], "ASK FIRST", "NO"),
-    (["NOT A FEE"], "ASK FIRST", "NOT A FEE"), (["NEVER A FEE"], "ASK FIRST", "NEVER A FEE"),
-    (["A CARD WITHOUT", "A FEE"], "ASK FIRST", "A CARD WITHOUT A FEE"),
+GOVERNED = FEES + "- It is not true that no charge is made for a lost card. A late card has no fee unless it is lost. [S2]\n"
+
+
+@pytest.mark.parametrize("hook, bubble, bar, refused", [
+    (APPROVED, ["NO FEE, NO FINE"], "ASK FIRST", False),       # each piece holds a denial and is a copied run
+    (APPROVED, ["NO FEE FOR THE", "FIRST CARD"], "NO FINE FOR A LATE CARD", False),
+    (APPROVED, ["NO FINE FOR A LATE CARD,", "AND NO FEE"], "ASK FIRST", False),     # one run, read without its comma
+    (APPROVED, ["WHAT IS THE", "OTHER ID FOR?"], "ASK FIRST", False),               # no denial: nothing new is asked
+    ("", ["NO FEE FOR THE", "FIRST CARD"], "ASK FIRST", False),    # a run that starts with its own denial, in a clause
+    ("", ["NO FINE FOR A LATE CARD"], "ASK FIRST", False),         # after another: it passed before this check too
+    # a copied denial joined to words from somewhere else, by any mark or by a line break
+    (APPROVED, ["NO FEE,", "FOR A LATE CARD"], "ASK FIRST", True), (APPROVED, ["NO FEE: LATE CARD"], "ASK FIRST", True),
+    (APPROVED, ["NO FEE; A LATE CARD"], "ASK FIRST", True), (APPROVED, ["NO FEE... FOR A LATE CARD"], "ASK FIRST", True),
+    (APPROVED, ["NO FINE, FIRST CARD"], "ASK FIRST", True), (APPROVED, ["NO FINE,", "FOR THE FIRST CARD"], "ASK FIRST", True),
+    (APPROVED, ["NO FEE. A LATE CARD"], "ASK FIRST", True), (APPROVED, ["NO FEE - A LATE CARD"], "ASK FIRST", True),
+    (APPROVED, ["NO FEE (LATE CARD)"], "ASK FIRST", True), (APPROVED, ["NO FEE? LATE CARD"], "ASK FIRST", True),
+    (APPROVED, ["LATE CARD: NO FEE"], "ASK FIRST", True), (APPROVED, ["FINE FOR A LATE CARD, NO FEE"], "ASK FIRST", True),
+    (APPROVED, ["NO FEE FOR A", "LATE CARD"], "ASK FIRST", True), (APPROVED, ["NO FINE FOR THE", "FIRST CARD"], "ASK FIRST", True),
+    (APPROVED, ["ASK FIRST"], "NO FIRST FEE", True), (APPROVED, ["ASK FIRST"], "NO", True),
+    (APPROVED, ["FEE? NO, ASK FIRST"], "ASK FIRST", True), (APPROVED, ["NOT A FEE"], "ASK FIRST", True),
+    (APPROVED, ["NEVER A FEE"], "ASK FIRST", True), (APPROVED, ["A CARD WITHOUT", "A FEE"], "ASK FIRST", True),
+    # a denial that an earlier one in its sentence governs, or that a condition follows, is still not a free run
+    ("", ["NO CHARGE IS MADE"], "ASK FIRST", True), ("", ["A LATE CARD HAS NO FEE"], "ASK FIRST", True),
+    ("", ["NO FEE"], "ASK FIRST", False),
 ])
-def test_a_denial_on_the_ending_is_a_copied_run_not_words_that_only_sit_together_somewhere(bubble, bar, refused):
+def test_a_denial_on_the_ending_is_copied_whole_and_never_joined_to_other_words(hook, bubble, bar, refused):
     found = [p for p in sd.fact_problems(hooked("NO FEE FOR THE", "FIRST CARD", end_bubble=bubble, end_bar=bar),
-                                         script(), FEES, APPROVED) if "denies something" in p]
-    assert ([refused in p for p in found] == [True]) if refused else found == []
+                                         script(), GOVERNED, hook) if "denies something" in p]
+    assert bool(found) == refused, found
+    for p in found:                                            # and the refusal says only what is true
+        assert "leave the denial out" in p and "question" not in p
 
 
 def revoiced() -> tuple[Script, list[dict], list[float], float]:
