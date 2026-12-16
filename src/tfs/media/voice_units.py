@@ -7,8 +7,10 @@ voiced like this:
    characters of sent text. A unit never crosses a chapter, a cached line or a silent line. A line alone is voiced
    by the single-line path as before. Two lines are never joined when the words at their meeting edges are alike
    (`clash`): if one line ends with the word the next begins with, a cut one word off leaves both pieces looking
-   right, so no check on the audio could tell. And a unit whose every take was refused is remembered beside the
-   clips (MEMO): later sittings send its lines singly and spend no unit take on it again.
+   right. Nor when a phrase of two or more words near the end of one line comes again near the start of the
+   next: a repeated phrase beside a boundary is where a cut is easiest to get wrong. And a unit whose every take
+   was refused is remembered beside the clips (MEMO): later sittings send its lines singly and spend no unit take
+   on it again.
 2. Text: every per-line text rule (cleaning, respellings, numbers to words) is applied to each line on its own, then
    the lines are joined with a blank line between them, so the voice pauses there. A line that ends in a letter or
    a digit gets a full stop for the join; nothing else is added. The style prompt is sent as for a single line.
@@ -27,6 +29,10 @@ voiced like this:
       last word (compared as spoken, by letter match on that word with EDGE_MATCH, so a number read out or a
       slightly different spelling still counts; so does a word heard split in two or two words heard as one, when
       the letters are exactly the same). A cut inside a line leaves the wrong word at an edge.
+   d. each cut piece, listened to on its own, reads more like its own line than like any SHIFTED reading of it:
+      the line with up to SHIFT_MOST words of a neighbour added at either end, or with up to that many of its own
+      missing there. A piece cut some words off reads exactly like one of those, whatever its edges look like, so
+      this needs no rule about which words meet. A tie is refused as well.
    The pieces are an exact partition of the take: nothing is dropped and nothing is doubled.
 4. Bar: each line is then judged twice with the letter-match threshold and heard rule a single line must pass: on
    its share of the unit's transcript, and on a transcript of its own cut piece, listened to again on its own.
@@ -43,6 +49,7 @@ sitting, with everything that passed cached.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import logging
@@ -60,6 +67,9 @@ JOIN = "\n\n"                 # a blank line between lines: the voice reads it a
 GAP_DB = 35.0                 # a frame this far under the take's loudest frame counts as silence
 FRAME_S, HOP_S = 0.02, 0.005  # the level is read in 20 ms frames, 5 ms apart
 EDGE_MATCH = 0.7              # letter match a piece's first and last heard word must reach against the line's own
+SHIFT_MOST = 6                # a piece is read against every cut up to this many spoken tokens off, at either end
+SHIFT_MARGIN = 0.0            # by how much its own line must beat each of those readings; an equal score is refused
+PHRASE_SPAN = 8               # the tokens at the end of one line and the start of the next searched for a phrase
 MEMO = "units_refused.json"   # beside the clips: the units whose every take was refused
 # what may follow the last real character of a line: closing quotes (straight and curly), asterisks, brackets
 _CLOSERS = "\"')]}*\u2019\u201d\u00bb "
@@ -123,14 +133,23 @@ def clash(before: str, after: str) -> bool:
     same letters count too) the first one, two or three of the second, run together. So "araw-araw" | "Araw araw",
     "diba" | "Di ba" and "22" | "Two two" are all the same word meeting itself. The token next to the edge is
     compared as well: the last against the second of the next line, the first against the one before last.
-    Any alike edge splits the unit, doubled or not: it is the simplest rule that is safe."""
+    Any alike edge splits the unit, doubled or not: it is the simplest rule that is safe.
+    A repeated phrase splits it too: two or more neighbouring tokens among the last PHRASE_SPAN of the first
+    line that come again, each alike its own counterpart, among the first PHRASE_SPAN of the second ("para sa
+    bayan" | "Sa bayan na ito"). Token by token, not run together: run together, the place where one word ends
+    is lost and unlike phrases look alike. The cutter's own check on shifted readings is what refuses a wrong
+    cut; this only keeps the takes most likely to be refused from being asked for."""
     a, b = vx.norm(before), vx.norm(after)
     if not a or not b:
         return False
     ends = ["".join(a[-n:]) for n in range(1, min(3, len(a)) + 1)]
     starts = ["".join(b[:n]) for n in range(1, min(3, len(b)) + 1)]
-    return (any(_alike(x, y) for x in ends for y in starts) or (len(b) > 1 and _alike(a[-1], b[1]))
-            or (len(a) > 1 and _alike(b[0], a[-2])))
+    if (any(_alike(x, y) for x in ends for y in starts) or (len(b) > 1 and _alike(a[-1], b[1]))
+            or (len(a) > 1 and _alike(b[0], a[-2]))):
+        return True
+    tail, head = a[-PHRASE_SPAN:], b[:PHRASE_SPAN]
+    return any(_alike(tail[i], head[j]) and _alike(tail[i + 1], head[j + 1])
+               for i in range(len(tail) - 1) for j in range(len(head) - 1))
 
 
 def _key(lines: list[str]) -> str:
@@ -301,6 +320,45 @@ def _edges(n: int, words: list, said: list, known: list, ends: list, heard: list
     return (last, first), ""
 
 
+def _shifted(before: list[str], line: list[str], after: list[str]):
+    """Every other way a piece could read if its cuts were up to SHIFT_MOST tokens off: (tokens, what moved). At
+    its start the piece may hold the last k tokens of the line before or lack its own first k; at its end it may
+    hold the first k of the line after or lack its own last k; both ends in every pairing. A reading that comes
+    out as the line itself is not another reading and is left out."""
+    starts, stops = [(0, [], "")], [(0, [], "")]
+    for k in range(1, SHIFT_MOST + 1):
+        if k <= len(before):
+            starts.append((0, before[-k:], f"{k} more at its start"))
+        if k <= len(after):
+            stops.append((0, after[:k], f"{k} more at its end"))
+        if k < len(line):
+            starts.append((k, [], f"its first {k} gone"))
+            stops.append((k, [], f"its last {k} gone"))
+    for a, pre, at_start in starts:
+        for b, post, at_end in stops:
+            tokens = pre + line[a:len(line) - b] + post
+            if a + b < len(line) and tokens != line:
+                yield tokens, " and ".join(x for x in (at_start, at_end) if x)
+
+
+def nearest_shift(before: str, line: str, after: str, heard: str) -> tuple[float, float, str]:
+    """(letter match of a piece's transcript against its own line, the best match against a shifted reading, what
+    that reading moved). The lines are read as spoken tokens (`norm`), as everywhere here. With no shifted reading
+    at all (a line alone, of one token) the second is -1. The measure is `letter_match`'s own, on the same
+    tokens; a reading is only measured in full when it can still be the best."""
+    mine = vx.norm(line)
+    sm = difflib.SequenceMatcher(None, "", " ".join(vx.norm(heard)), autojunk=False)
+    sm.set_seq1(" ".join(mine))
+    own, best, what = sm.ratio(), -1.0, ""
+    for tokens, moved in _shifted(vx.norm(before), mine, vx.norm(after)):
+        sm.set_seq1(" ".join(tokens))
+        if sm.real_quick_ratio() > best and sm.quick_ratio() > best:
+            m = sm.ratio()
+            if m > best:
+                best, what = m, moved
+    return own, best, what
+
+
 def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, drift: float, tmp: Path,
                tag: str = "unit", skip: tuple | set = ()):
     """Cuts one scored unit take into its lines and judges each. Returns (pieces, "") or (None, why the take is
@@ -358,6 +416,11 @@ def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, d
                 if not _edge(mine, own_heard, end):
                     got = repr(own_heard[-1 if end else 0]) if own_heard else "nothing"
                     return None, f"the piece cut for line {i + 1} {verb} with {got} where the line {verb} with {word!r}"
+            own_match, shifted, moved = nearest_shift(texts[i - 1] if i else "", text,
+                                                      texts[i + 1] if i + 1 < len(texts) else "", piece["heard"])
+            if own_match - shifted <= SHIFT_MARGIN:
+                return None, (f"the piece cut for line {i + 1} reads no more like its line ({own_match:.3f}) than "
+                              f"like the line with {moved} ({shifted:.3f})")
             piece["match"] = vx.letter_match(text, piece["heard"])
             piece["rule"] = vx.heard_problem(text, piece["unit_heard"]) or vx.heard_problem(text, piece["heard"])
             piece["ok"] = min(piece["unit_match"], piece["match"]) >= threshold and not piece["rule"]

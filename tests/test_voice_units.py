@@ -7,6 +7,7 @@ wrong words, as a real listener would hear it."""
 import io
 import json
 import logging
+import random
 import re
 import wave
 from collections import Counter
@@ -28,7 +29,7 @@ QUOTA = {"daily_requests": 100, "reset_hour_utc": 8, "short_reserve": 18, "reser
 UNITS = {"long_form": True, "max_lines": 5, "max_chars": 700, "min_gap_s": 0.15, "drift_s": 0.05}
 NOW = datetime(2026, 12, 17, 9, tzinfo=timezone.utc)
 LINES = ["Una ang lumang tulay sa ilog.", "Pangalawa ang bagong daan sa bundok.",
-         "Pangatlo ang malaking palengke sa bayan.", "Sumunod ang maliit na paaralan sa nayon.",
+         "Ikatlo ang malaking palengke sa bayan.", "Sumunod ang maliit na paaralan sa nayon.",
          "Panghuli ang tahimik na plasa sa gitna.", "Dito nagtatapos ang unang bahagi ng kuwento.",
          "Mahaba pa ang lakad papunta sa dulo.", "Marami pang tanong ang walang sagot ngayon."]
 KEYS = {"words", "duration", "provider", "model", "voice", "take", "letter_match", "heard"}
@@ -274,7 +275,7 @@ def test_with_the_switch_off_or_for_a_short_nothing_changes(kind, units, studio,
 
 # ---------------------------------------------------------------- units and their text
 def test_units_are_neighbours_of_one_chapter_within_both_limits():
-    texts = [f"{a} ang nasa gitna ng {b}." for a, b in zip(
+    texts = [f"{a} {b}." for a, b in zip(                    # no word or phrase in common: nothing here clashes
         "Bata Puno Ilog Daan Lupa Isda Ulan Bato Yelo Kape Mesa Susi".split(),
         "gubat bahay dagat bukid kalye tulay parke nayon burol hardin silid kahon".replace("hardin", "pader").split())]
     assert len({len(t) for t in texts}) == 1 and not any(vu.clash(a, b) for a, b in zip(texts, texts[1:]))
@@ -680,6 +681,7 @@ def test_a_unit_whose_line_opens_with_a_short_word_is_voiced_whole(studio):
 
 # ---------------------------------------------------------------- alike edge words never share a unit
 R1, R2 = "Ito ang simula ng bagong batas", "batas batas ito para sa lahat ng batas"
+OUTER = ("Mahaba pa ang lakad papunta roon.", "Sumunod ang maliit na paaralan sa nayon.")
 T1, T2 = "Mahirap ang buhay ngayon talaga, talaga", "Talaga namang walang pera ang mga tao"
 
 
@@ -696,12 +698,33 @@ T1, T2 = "Mahirap ang buhay ngayon talaga, talaga", "Talaga namang walang pera a
     ("Sabi niya ay oo ...", "... Oo raw talaga", True),                  # marks with nothing to say are skipped
     (L1, L2, False), (LINES[0], LINES[1], False), (LINES[4], LINES[5], False),
     ("Tapos na ang lahat.", "Bukas ulit tayo.", False), ("Tapos na ...", "... Bukas ulit.", False),
+    # a phrase of two or more words near the end of one line that comes again near the start of the next
+    ("Hiniling nila ang tulong para sa bayan ngayong taon", "Dumating ito para sa bayan lamang kahapon", True),
+    ("Marami ang pumila sa loob ng plasa kaninang umaga", "Kahit sa loob ng plasa ay mainit pa rin", True),
+    ("Hiniling nila ang tulong para sa bayang ito ngayon", "Dumating ito para sa bayan lamang kahapon", True),   # alike
+    ("Hiniling nila ang tulong para sa bayan ngayong taon", "Dumating ito kahapon sa bayan namin", True),
+    ("Hiniling nila ang tulong mula sa bayan ngayong taon", "Dumating ito kahapon para lamang sa lahat", False),  # one word
+    ("Para sa bayan ang tulong na ito na hiniling nila noong isang taon pa lamang", "Dumating ito para sa bayan",
+     False),                                                             # further back than the last eight words
+    ("Dumating ito kahapon", "Hiniling nila ang tulong na ito noong isang taon pa lamang dito para sa kahapon ito",
+     False),                                                             # further on than the first eight words
 ])
 def test_lines_with_alike_words_where_they_meet_are_never_joined(before, after, split):
     assert vu.clash(before, after) is split
     assert vu.plan([0, 1], [before, after], ["A", "A"], 5, 700) == ([[0], [1]] if split else [[0, 1]])
-    assert vu.plan([0, 1, 2, 3], [LINES[0], before, after, LINES[3]], ["A"] * 4, 5, 700) == (
+    assert vu.plan([0, 1, 2, 3], [OUTER[0], before, after, OUTER[1]], ["A"] * 4, 5, 700) == (
         [[0, 1], [2, 3]] if split else [[0, 1, 2, 3]])       # a new unit starts there; the others still join
+
+
+def test_the_phrase_rule_is_on_top_of_the_edge_rule_and_reads_whole_tokens():
+    a, b = "Hiniling nila ang tulong para sa bayan ngayong taon", "Dumating ito para sa bayan lamang kahapon"
+    ends, starts = vx.norm(a), vx.norm(b)
+    assert not any(vx.letter_match("".join(ends[-i:]), "".join(starts[:j])) >= vu.EDGE_MATCH
+                   for i in (1, 2, 3) for j in (1, 2, 3))                # the words that meet are not alike at all
+    assert vu.clash(a, b) and vu.PHRASE_SPAN == 8
+    # run together, these would look alike ("angtanong" and "langang" share most letters); token by token they do not
+    assert vx.letter_match("angtanong", "langang") >= vu.EDGE_MATCH
+    assert vu.clash("Iyan ang tanong ng lahat", "Simple lang ang sagot dito") is False
 
 
 REVIEW_PAIRS = [
@@ -738,9 +761,11 @@ STORY = [
     "Itanong sa barangay kung may tulong para sa iyo.", "At ibahagi ang video na ito sa mga kapitbahay mo.",
     "Iyan ang kuwento sa likod ng bagong patakaran.",
 ]
-STORY_SPLITS = [17]                                        # one of the thirty: "...sa ibang bayan." | "Ang tanong, ..."
-STORY_UNITS = [5, 5, 5, 3, 5, 5, 3]
-MATRIX = {"apart": 96, "refused": 186}                 # 16 pairs are never joined; no other take is cut at all
+# three of the thirty: "...sa ibang bayan." | "Ang tanong, ...", "Gusto nila ng ..." | "At gusto nila ...",
+# "... magsalita ang kahit sino." | "... magdala ng valid ID."
+STORY_SPLITS = [17, 20, 23]
+STORY_UNITS = [5, 5, 5, 3, 3, 3, 5, 2]
+MATRIX = {"apart": 108, "refused": 174}        # 18 pairs are never joined; no other take is cut at all
 
 
 @pytest.mark.parametrize("before, after", REVIEW_PAIRS)
@@ -771,28 +796,31 @@ def said_tokens(text):
     return [t for w in text.split() for t in re.split(r"-+", re.sub(r"[^\w\s-]", "", w)) if t]
 
 
-def attack(studio, a_text, b_text, way, pause=0.2, comma=0.45):
-    """Moves one word across the boundary the way a wrong cut does: the lines are read with a long pause next to
-    the boundary word, and the listener gives that word no time of its own (it shares its neighbour's burst)."""
-    if len(vu.plan([0, 1], [a_text, b_text], ["A", "A"], 5, 700)) == 2:
+def attack(studio, a_text, b_text, way, pause=0.2, comma=0.45, k=1, planned=True):
+    """Moves k words across the boundary the way a wrong cut does: the lines are read with a long pause k words
+    from the boundary, and the listener gives those k words no time of their own (they and the k words beyond
+    the pause share those words' bursts, two a burst). `planned` False cuts the pair even when planning would
+    keep it apart."""
+    if planned and len(vu.plan([0, 1], [a_text, b_text], ["A", "A"], 5, 700)) == 2:
         return "apart"
     a, b, seq = said_tokens(a_text), said_tokens(b_text), []
     for i, w in enumerate(a):
-        seq += [(w, 0.22), (None, comma if way == "back" and i == len(a) - 2 else 0.03)]
+        seq += [(w, 0.22), (None, comma if way == "back" and i == len(a) - k - 1 else 0.03)]
     seq[-1] = (None, pause)
     for i, w in enumerate(b):
-        seq += [(w, 0.22), (None, comma if way == "fwd" and i == 0 else 0.03)]
+        seq += [(w, 0.22), (None, comma if way == "fwd" and i == k - 1 else 0.03)]
     y, true, _ = studio.voice.say(seq[:-1])
-    words, k = list(true), len(a) if way == "fwd" else len(a) - 2
-    (w0, _, _), (w1, s, e) = words[k], words[k + 1]
-    if way == "back":
-        (w0, s, e), (w1, _, _) = words[k], words[k + 1]
-    words[k:k + 2] = [(w0, s, (s + e) / 2), (w1, (s + e) / 2, e)]
+    words, lo = list(true), len(a) if way == "fwd" else len(a) - 2 * k
+    hosts = words[lo + k:lo + 2 * k] if way == "fwd" else words[lo:lo + k]
+    names, shared = [w for w, _, _ in words[lo:lo + 2 * k]], []
+    for q, (_, s, e) in enumerate(hosts):
+        shared += [(names[2 * q], s, (s + e) / 2), (names[2 * q + 1], (s + e) / 2, e)]
+    words[lo:lo + 2 * k] = shared
     path = studio.tmp / "attack.wav"
     vx.write_wav(path, y, SR)
-    pieces, _ = vu.split_take([a_text, b_text], {"path": path, "words": words}, 0.85, 0.15, 0.05, studio.tmp)
+    pieces, why = vu.split_take([a_text, b_text], {"path": path, "words": words}, 0.85, 0.15, 0.05, studio.tmp)
     if pieces is None:
-        return "refused"
+        return "shifted" if "reads no more like its line" in why else "refused"
     right = sum((s + e) / 2 < pieces[0]["dur"] for _, s, e in true) == len(a)
     if not all(p["ok"] for p in pieces):
         return "lines failed"
@@ -819,13 +847,231 @@ def test_a_doubled_word_across_two_lines_is_voiced_in_two_requests(studio):
         assert [studio.voice.listen(read(c.path)[0])[0][0] for c in clips[1:3]] == [a.split()[0], b.split()[0]]
 
 
-def test_only_planning_keeps_the_doubled_word_safe_the_cutter_alone_cannot_tell(studio):
-    """Why the rule is in the planning: with "batas" | "batas, batas ..." and the listener timing the middle one
-    0.4 s late, a cut one word late leaves two pieces that both begin and end with the right word."""
+def test_a_doubled_word_cut_one_word_late_is_refused_by_the_cutter_itself(studio, monkeypatch):
+    """With "batas" | "batas, batas ..." and the listener timing the middle one 0.4 s late, a cut one word late
+    leaves two pieces that both begin and end with the right word, and both pass the bar. Only the shifted
+    readings tell: the first piece reads exactly like its line with one word more."""
     seq = said(R1.split()) + [(None, 0.2), ("batas", 0.10), (None, 0.5)] + said(R2.split()[1:])
+    got, why, _ = cut_case(studio, [R1, R2], seq, shift={len(R1.split()): 0.4})
+    own = vx.letter_match(R1, R1 + " batas")
+    assert 0.85 < own < 1 and (got, why) == ("R", f"the piece cut for line 1 reads no more like its line ({own:.3f}) "
+                                             "than like the line with 1 more at its end (1.000)")
+    assert vu.plan([0, 1], [R1, R2], ["A", "A"], 5, 700) == [[0], [1]]   # and planning never makes such a unit
+    monkeypatch.setattr(vu, "SHIFT_MARGIN", -1.0)                        # without the check the wrong cut passes
     got, holds, pieces = cut_case(studio, [R1, R2], seq, shift={len(R1.split()): 0.4})
     assert got == "C" and holds == [R1 + " batas", R2.split(" ", 1)[1]] and [p["ok"] for p in pieces] == [True, True]
-    assert vu.plan([0, 1], [R1, R2], ["A", "A"], 5, 700) == [[0], [1]]   # so such a unit is never made
+
+
+# ---------------------------------------------------------------- shifted readings: the general check on a cut
+def test_the_shifted_readings_are_every_cut_up_to_six_tokens_off_at_either_end():
+    before, line, after = "a b c d e f g h".split(), "k l m".split(), "s t".split()
+    got = {" ".join(t): what for t, what in vu._shifted(before, line, after)}
+    assert vu.SHIFT_MOST == 6 and vu.SHIFT_MARGIN == 0.0
+    assert got["k l m s"] == "1 more at its end" and got["k l m s t"] == "2 more at its end"       # no third: bounded
+    assert got["h k l m"] == "1 more at its start" and got["c d e f g h k l m"] == "6 more at its start"
+    assert got["l m"] == "its first 1 gone" and got["m"] == "its first 2 gone"
+    assert got["k l"] == "its last 1 gone" and got["k"] == "its last 2 gone"
+    assert got["h k l"] == "1 more at its start and its last 1 gone" and got["l m s t"] == "its first 1 gone and 2 more at its end"
+    assert got["l"] == "its first 1 gone and its last 1 gone"
+    assert "k l m" not in got and "" not in got and "b c d e f g h k l m" not in got
+    assert len(got) == (1 + 6 + 2) * (1 + 2 + 2) - 1 - 3                 # every pairing, less the line itself and
+    assert list(vu._shifted([], ["oo"], [])) == []                       # the three that would leave nothing
+    # a reading that comes out as the line itself is not another reading
+    assert ["x", "x"] not in [t for t, _ in vu._shifted(["x"], ["x", "x"], ["y"])]
+
+
+def test_a_piece_reads_most_like_its_own_line_only_when_it_is_cut_at_its_own_edges():
+    """Every line of the story, read right, beats each shifted reading; with k words of a neighbour added or k of
+    its own missing, at either end, a shifted reading is the perfect one."""
+    gaps = []
+    for before, line, after in zip(STORY, STORY[1:], STORY[2:]):
+        b, t, a = vx.norm(before), vx.norm(line), vx.norm(after)
+        own, best, _ = vu.nearest_shift(before, line, after, line)
+        assert own == vx.letter_match(line, line) == 1.0 and 0 < best < 1
+        gaps.append(own - best)
+        for k in range(1, vu.SHIFT_MOST + 1):
+            for what, heard in ((f"{k} more at its end", t + a[:k]), (f"its last {k} gone", t[:len(t) - k]),
+                                (f"{k} more at its start", b[-k:] + t), (f"its first {k} gone", t[k:])):
+                if k >= len(t) or k > min(len(a), len(b)):
+                    continue
+                own, best, moved = vu.nearest_shift(before, line, after, " ".join(heard))
+                assert own == vx.letter_match(line, " ".join(heard)) < 1.0 == best and moved == what
+    assert round(min(gaps), 3) == 0.03 and round(max(gaps), 3) == 0.097
+
+
+@pytest.mark.parametrize("own, shifted, cut", [(0.9, 0.9, False), (0.9, 0.91, False), (0.9, 0.8999, True),
+                                               (1.0, -1.0, True)])
+def test_a_tie_with_a_shifted_reading_refuses_the_take(own, shifted, cut, studio, monkeypatch):
+    monkeypatch.setattr(vu, "nearest_shift", lambda before, line, after, heard: (
+        (own, shifted, "2 more at its end") if line == L2 else (1.0, 0.5, "")))
+    texts, seq = CASES["normal"]
+    got, why, _ = cut_case(studio, texts, seq)
+    assert got == ("C" if cut else "R")
+    if not cut:
+        assert why == (f"the piece cut for line 2 reads no more like its line ({own:.3f}) than like the line with "
+                       f"2 more at its end ({shifted:.3f})")
+
+
+def test_each_piece_is_read_against_its_own_neighbours(studio, monkeypatch):
+    seen, real = [], vu.nearest_shift
+    monkeypatch.setattr(vu, "nearest_shift", lambda *a: seen.append(a) or real(*a))
+    pieces, why = vu.split_take(LINES[:3], unit_take(studio, LINES[:3]), 0.85, 0.15, 0.05, studio.tmp, skip={1})
+    assert why == "" and seen == [("", LINES[0], LINES[1], LINES[0]), (LINES[1], LINES[2], "", LINES[2])]
+
+
+# a phrase said twice beside the boundary: k words move across and both pieces still begin and end with the right word
+PHRASES = [
+    ("Ito ang sabi ng lahat ng guro tungkol sa mga aklat",
+     "Ang bagong aklat ang bagong aklat na ito ay para sa lahat ng bata sa ating bayan", "fwd", 3),
+    ("Ito ang sabi ng lahat ng guro tungkol sa mga aklat",
+     "Bagong aklat bagong aklat na ito ay para sa lahat ng bata sa ating bayan", "fwd", 2),
+    ("Malinaw ang sabi ng guro tungkol sa aralin para sa ating bayan para sa ating bayan",
+     "Para ito sa matagal nang naghihintay ng bagong paaralan sa gitna ng nayon", "back", 4),
+    ("Ganito ang nangyari sa lahat ng mga tao sa loob ng plasa kahapon ng umaga pera",
+     "Walang sapat na pera walang sapat na tulong ang ibinigay sa kanila ng konseho noong nakaraang taon", "fwd", 4),
+    (R1, R2, "fwd", 1), (T1, T2, "back", 1),
+]
+
+
+@pytest.mark.parametrize("a, b, way, k", PHRASES)
+def test_a_repeated_phrase_cut_k_words_off_is_refused_by_the_cutter_alone(a, b, way, k, studio, monkeypatch):
+    assert attack(studio, a, b, way, k=k, planned=False) == "shifted"
+    monkeypatch.setattr(vu, "SHIFT_MARGIN", -1.0)                        # without the check: cut wrong, and passed
+    assert attack(studio, a, b, way, k=k, planned=False) == "WRONG"
+
+
+def test_a_line_heard_as_nothing_like_itself_refuses_the_take_and_is_voiced_all_the_same(studio, caplog):
+    """The price of the check: a piece that reads like no reading at all can score a little higher on a shorter
+    one. The take is refused whole, never cut on a doubt, and the lines are still voiced."""
+    heard = "Sumunod blah blah blah blah blah nayon"
+    own, best, moved = vu.nearest_shift(LINES[2], LINES[3], LINES[4], heard)
+    assert own < best < 0.85 and moved == "its last 3 gone"
+    studio.voice.slur = {0: [3]}
+    clips = long(studio, scenes(LINES[:5]))
+    assert len(clips) == 5 and studio.voice.calls == [vu.sent_text(LINES[:5])] * 2
+    assert [meta(studio, i)["take"] for i in (1, 2, 3, 4, 5)] == [1] * 5
+    assert [r.getMessage().split(" (whole")[0] for r in caplog.records if "refused" in r.getMessage()] == [
+        f"unit 001-005: take 0 refused, the piece cut for line 4 reads no more like its line ({own:.3f}) than like "
+        f"the line with its last 3 gone ({best:.3f})"]
+
+
+WORDS = "ang batas bago na sa tao lahat pera ito para walang tulong".split()
+HEARD_AS = {"batas": "battas", "pera": "perra", "walang": "wala", "tulong": "tolong", "lahat": "lahad"}
+
+
+def random_take(rng):
+    """(lines as tokens, their reading): two to four lines out of five words, half of them opening with what the
+    line before ended with, said once or twice, so that words and phrases meet themselves at the boundaries on
+    purpose. Pauses of 0.15 to 0.6 s between the lines and, one place in three, inside them."""
+    words, lines, seq = rng.sample(WORDS, 5), [], []
+    for _ in range(rng.randint(2, 4)):
+        line = [rng.choice(words) for _ in range(rng.randint(2, 7))]
+        if lines and rng.random() < 0.5:
+            line = lines[-1][-rng.randint(1, 3):] * rng.randint(1, 2) + line
+        lines.append(line)
+    for n, line in enumerate(lines):
+        for k, w in enumerate(line):
+            if n or k:
+                pause = k == 0 or rng.random() < 1 / 3
+                seq.append((None, round(rng.uniform(0.15, 0.6), 3) if pause else 0.03))
+            seq.append((w, round(rng.uniform(0.12, 0.25), 3)))
+    return lines, seq
+
+
+def mistime(rng, words, bounds):
+    """One to three neighbouring words timed on the bursts after them (or before them): each of those bursts is
+    then shared by two words. Seven times in ten it is done beside a line boundary."""
+    words, m = list(words), rng.randint(1, 3)
+    at = rng.choice(bounds) if rng.random() < 0.7 else rng.randrange(len(words))
+    lo = at - rng.randint(0, 2 * m)
+    later = rng.random() < 0.5
+    if lo < 0 or lo + 2 * m > len(words):
+        return words
+    names, shared = [w for w, _, _ in words[lo:lo + 2 * m]], []
+    for q, (_, s, e) in enumerate(words[lo + m:lo + 2 * m] if later else words[lo:lo + m]):
+        shared += [(names[2 * q], s, (s + e) / 2), (names[2 * q + 1], (s + e) / 2, e)]
+    words[lo:lo + 2 * m] = shared
+    return words
+
+
+def one_take(studio, rng, planned, noisy):
+    """One random take through plan-then-cut: (lines, true words, heard words, texts), or None when planning
+    keeps any two of its lines apart. With `noisy`, the listener of the unit and of the pieces spells some words
+    its own way and, one take in three, misses the middle word of every piece."""
+    lines, seq = random_take(rng)
+    texts = [" ".join(line) for line in lines]
+    if planned and len(vu.plan(list(range(len(texts))), texts, ["A"] * len(texts), 5, 700)) > 1:
+        return None
+    y, true, _ = studio.voice.say(seq)
+    vx.write_wav(studio.tmp / "search.wav", y, SR)
+    heard = studio.voice.listen(y)                           # the listener hears what is in the audio
+    assert [w for w, _, _ in heard] == [w for w, _, _ in true]
+    for _ in range(rng.choice((0, 1, 1, 2))):
+        heard = mistime(rng, heard, [int(n) for n in np.cumsum([len(line) for line in lines])[:-1]])
+    studio.voice.mishear = None
+    if noisy:
+        rules = {(w,): (HEARD_AS[w],) for w in sorted(set(sum(lines, [])) & set(HEARD_AS)) if rng.random() < 0.5}
+        miss = rng.random() < 1 / 3
+        heard = respell(heard, rules)
+        studio.voice.mishear = lambda path, words: respell(
+            [w for i, w in enumerate(words) if not (miss and len(words) > 2 and i == len(words) // 2)], rules)
+    return lines, true, heard, texts
+
+
+def judge(lines, true, pieces):
+    """"right" when every piece holds exactly its own line's words; else "WRONG" when a piece that does not would
+    be written (it passed the bar), else "wrong, failed"."""
+    t, out = 0.0, "right"
+    for line, p in zip(lines, pieces):
+        holds = [w for w, s, e in true if t <= (s + e) / 2 < t + p["dur"]]
+        t += p["dur"]
+        if holds != line:
+            out = "WRONG" if p["ok"] or out == "WRONG" else "wrong, failed"
+    return out
+
+
+def search(studio, seed, takes, planned=True, noisy=False):
+    rng, got = random.Random(seed), Counter()
+    while got["takes"] < takes:
+        take = one_take(studio, rng, planned, noisy)
+        if take is None:
+            got["apart"] += 1
+            continue
+        lines, true, heard, texts = take
+        got["takes"] += 1
+        pieces, why = vu.split_take(texts, {"path": studio.tmp / "search.wav", "words": heard}, 0.85, 0.15, 0.05,
+                                    studio.tmp, "search")
+        if pieces is None:
+            got["shifted" if "reads no more like its line" in why else "refused"] += 1
+        else:
+            got[judge(lines, true, pieces)] += 1
+    studio.voice.mishear = None
+    return dict(got)
+
+
+SEARCH = {
+    # planned, noisy: what 2,000 seeded takes give. "shifted" is a take only the shifted readings refused.
+    (True, False): {"apart": 7972, "takes": 500, "right": 328, "refused": 170, "shifted": 2},
+    (False, False): {"takes": 500, "right": 292, "refused": 198, "shifted": 10},
+    (True, True): {"apart": 7309, "takes": 500, "right": 254, "refused": 189, "shifted": 57},
+    (False, True): {"takes": 500, "right": 181, "refused": 254, "shifted": 65},
+}
+
+
+@pytest.mark.parametrize("planned, noisy", list(SEARCH))
+def test_no_random_take_of_repeated_words_is_ever_cut_wrong_and_passed(planned, noisy, studio):
+    """2,000 seeded takes in all, 500 each way, of lines made to be ambiguous: few words, phrases said again
+    across the boundaries, pauses anywhere, word times moved onto neighbouring bursts. Whatever the cutter
+    returns, no piece holds a word of another line or lacks one of its own, written or not."""
+    got = search(studio, 20261217, 500, planned, noisy)
+    assert got.get("WRONG", 0) == 0 and got.get("wrong, failed", 0) == 0
+    assert got == SEARCH[(planned, noisy)] and sum(len(v) > 0 for v in SEARCH.values()) * 500 == 2000
+
+
+def test_the_search_does_find_wrong_cuts_without_the_shifted_readings(studio, monkeypatch):
+    monkeypatch.setattr(vu, "SHIFT_MARGIN", -1.0)
+    got = search(studio, 20261217, 300, planned=False)
+    assert got["WRONG"] == 5                                    # the search is sharp enough to find them
 
 
 # ---------------------------------------------------------------- the bar and the redo
@@ -923,11 +1169,11 @@ def test_a_line_said_wrong_from_its_first_word_refuses_the_take_for_its_neighbou
 def test_a_line_that_fails_every_unit_take_is_voiced_singly_with_the_same_voice(studio, monkeypatch, caplog):
     other = []
     monkeypatch.setattr(vx, "synthesize", lambda *a, **k: other.append("voxcpm") or [])
-    studio.voice.slur = {0: [1, 3], 1: [1]}                  # line 4 passes on the retake, line 2 never does
+    studio.voice.slur = {0: [1, 4], 1: [1]}                  # line 5 passes on the retake, line 2 never does
     clips = long(studio, scenes(LINES[:5]))
     assert studio.voice.calls == [vu.sent_text(LINES[:5])] * 2 + [vx.spoken(LINES[1])]
     assert len(clips) == 5 and other == []
-    assert [meta(studio, i)["take"] for i in (1, 2, 3, 4, 5)] == [0, 0, 0, 1, 0]
+    assert [meta(studio, i)["take"] for i in (1, 2, 3, 4, 5)] == [0, 0, 0, 0, 1]
     assert round(clips[1].duration, 3) == round(len(Voice().say(reading([vx.spoken(LINES[1]).split()]))[0]) / SR, 3)
     assert spent(studio) == [("long-a", "long_form", False, 3)]
     assert "unit 001-005: lines 2 passed in no unit take; they are voiced singly" in [
