@@ -223,7 +223,9 @@ def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=No
     A long-form that does not fit voices the whole lines that do, keeps them in the cache, and then waits
     (VoiceQuotaWait) like any other waiting job; the next run goes on from the cache."""
     del deadline
-    from . import voice_requests
+    from . import voice_requests, voice_units
+    if voice_units.on(kind):                               # merged units: a long-form only, and only when switched on
+        return voice_units.synthesize(scenes, out_dir, item=item, kind=kind, sample=sample)
     texts, ids = [clean(s.text, False) for s in scenes], [s.id for s in scenes]
     takes = max(1, int(_cfg().get("takes", TAKES)))
     todo = _unvoiced(texts, out_dir, ids)
