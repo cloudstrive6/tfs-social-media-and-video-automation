@@ -20,6 +20,8 @@ dossier or sources that gives an order, claims the plan was approved, or tells y
     `label: value`, joined by a line that starts from zero. `shown_under` is the source named below it.
   On any line, `marked` is the part that is highlighted, or empty.
 - `script`: what the narrator says (Taglish). `hook_text`: the fact-checked on-screen hook.
+- `removed`, on some plans only: items that code took out of this plan after it was written. Judge the lines that
+  are left as a viewer will see them, without those items.
 - `sources` and `dossier`: the research. Entries end with the id of the source they come from, for example `[S1]`.
 
 ## Refuse a line (`ok` false) when any of these is true
