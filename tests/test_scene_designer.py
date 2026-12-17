@@ -3205,3 +3205,27 @@ def test_a_changed_or_cut_number_is_refused_with_its_cause_in_plain_words(rule, 
     found = sd.fact_problems(card, script(), DOSSIER + f"- {source} [S2]\n", "2 IDs?")
     assert len(found) == 1 and "card 1 rule 1" in found[0] and why in found[0], found
     assert sd._copied("WORDS THAT ARE NOT THERE", [source]) == "WORDS THAT ARE NOT THERE"     # no cause is made up
+
+
+def test_a_quote_that_ends_at_its_full_stop_before_the_closing_mark_is_whole():
+    """Found in two cloud trials on 2026-12-17: an entry kept as a quoted line carries its own closing quotation
+    mark, and a quote copied to the sentence's full stop was told it `goes on '"'`. Each time that cost one of the
+    five tries, and the designer answered by copying the stray mark into the quote."""
+    entry = ['> "Each Senator, as his name is called, shall rise in his place and answer: guilty or not guilty." '
+             '"A second sentence follows it here."']
+    assert sd._quote_problem("shall rise in his place and answer: guilty or not guilty.", entry) == ""
+    assert sd._quote_problem("Each Senator, as his name is called, shall rise in his place and answer: guilty or "
+                             "not guilty.", entry) == ""
+    cut = sd._quote_problem("shall rise in his place and answer: guilty", entry)
+    assert "stops in the middle of its sentence" in cut            # a real cut is still refused
+    middle = "stops in the middle of its sentence"
+    assert middle in sd._quote_problem("The Senate adopted Rule no.",
+                                       ['> "The Senate adopted Rule no." 21 of its rules today'])
+    for passage, short in (                                        # a stop inside brackets or inner marks ends nothing
+            ('> "All fees (filing, service, etc.) shall be paid only if the court orders it."',
+             "All fees (filing, service, etc."),
+            ('> "The trial is held as provided in (Sec. 3.) of the Constitution unless the House withdraws."',
+             "The trial is held as provided in (Sec. 3."),
+            ("> \"He asked the chamber 'Is the President guilty?' before any vote was taken.\"",
+             "He asked the chamber 'Is the President guilty?")):
+        assert middle in sd._quote_problem(short, [passage]), short

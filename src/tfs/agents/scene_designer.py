@@ -512,7 +512,9 @@ def _quote_problem(quote: str, tagged: list[str]) -> str:
                     continue
                 rest = quoted[end:]
                 closed = (not rest.strip() or ENDS.match(rest) is not None
-                          or (text[-1:] in ".!?" and rest[:1].isspace() and not re.search(r"\bno\.$", text)))
+                          or (text[-1:] in ".!?" and re.match(r'"*(?:\s|$)', rest) is not None
+                              and not re.search(r"\bno\.$", text)))   # its own full stop, then at most the closing
+                # quotation mark of the passage. A bracket or an inner mark after the stop closes less than a sentence
                 if closed or said.endswith(DOTS):
                     return ""
                 more = re.match(r".*?[.!?](?=[\"')\]]*(?:\s|$))|.*", rest, re.S).group()
