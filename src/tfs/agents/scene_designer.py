@@ -1698,18 +1698,28 @@ def _beats(s: dict) -> dict:
 
 
 def make_plan(design: Design, script: Script, words: list[dict], starts: list[float], total: float, item_id: str,
-              handle: str = "", voiced: float | None = None) -> tuple[dict, list[str]]:
+              handle: str = "", voiced: float | None = None, piece: str = "",
+              form: str = "") -> tuple[dict, list[str]]:
     """(plan, problems). `total` is the whole film, tail() included: the longest it may be. With `voiced`, the length
     of the voice track, the film ends as soon after the voice as this design's own last part and the ending allow.
-    The plan is only usable when problems is empty."""
+    The plan is only usable when problems is empty.
+
+    `piece` is set when the plan is one piece of a long video (see spec.PIECES), with every time counted from the
+    piece's own start and `total` the piece's whole length. Only a first piece may open on a hook, and only a last
+    piece has the ending: in the others the last part runs to the piece's end, where the next piece takes over.
+    `form` is the format the plan is drawn in (spec.FORMATS), written into the plan before it is checked; "" leaves
+    it out, as a Short's plan has always done."""
     ids = [sc.id for sc in script.scenes]
     covered = [sid for p in design.parts for sid in p.script_scenes]
     if covered != ids:
         return {}, [f"the parts must cover every script scene once, in order ({ids}), but cover {covered}"]
     if any(not p.script_scenes for p in design.parts):
         return {}, ["every part needs at least one script scene"]
+    later = piece in ("middle", "last")                    # a piece that the film has already opened before
     problems = [f"part {n + 1} is a second hook: only the first part may be a hook"
                 for n, p in enumerate(design.parts) if n and p.kind == "hook"]
+    problems += [f"part 1 is a hook, and this is the {piece} piece of a long video: only the first piece opens on a "
+                 "hook. Show this part with another template" for p in design.parts[:1] if later and p.kind == "hook"]
     problems += [f"part {n + 1} has {len(p.cards)} cards, and at most two fit"
                  for n, p in enumerate(design.parts) if len(p.cards) > 2]
     if problems:
@@ -1720,8 +1730,9 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
     if voiced is not None and len(cuts) > 1:               # no more film after the voice than this last part needs
         total = min(total, voiced + tail([cuts[-1] + EARLY], voiced, design.parts[-1].kind))
     total = round(total, 3)                                # every scene boundary is a whole millisecond
+    ending = piece in ("", "last")
     need = spec.SHORTEST.get(design.parts[-1].kind, spec.SHORT)            # what the last part must keep
-    end_t0 = round(total - min(END, max(spec.SHORTEST["end"], total - cuts[-1] - need)), 3)
+    end_t0 = round(total - min(END, max(spec.SHORTEST["end"], total - cuts[-1] - need)), 3) if ending else total
     cuts.append(end_t0)
     scenes: list[dict] = []
     for n, p in enumerate(design.parts):
@@ -1821,14 +1832,19 @@ def make_plan(design: Design, script: Script, words: list[dict], starts: list[fl
             times = _landings([pt.cue for pt in p.points], words, t0, t1, first=0.6, gap=0.15)
             s["points"] = [{"x": pt.label, "value": pt.value, "in_t": t} for pt, t in zip(p.points, times)]
         scenes.append(s)
-    end: dict = {"kind": "end", "t0": end_t0, "t1": round(total, 3), "bubble": "\n".join(design.end_bubble)}
-    if design.end_bar:
-        end["bar"] = design.end_bar
-    scenes.append(end)
+    if ending:
+        end: dict = {"kind": "end", "t0": end_t0, "t1": round(total, 3), "bubble": "\n".join(design.end_bubble)}
+        if design.end_bar:
+            end["bar"] = design.end_bar
+        scenes.append(end)
     plan = {"id": re.sub(r"[^A-Za-z0-9_-]", "-", item_id)[:64], "duration": round(total, 3),
             "captions": captions(words, total), "scenes": scenes}
     if handle:
         plan["handle"] = handle
+    if piece:
+        plan["piece"] = piece
+    if form:
+        plan["format"] = form
     plan["scenes"] = [_dated(_beats(s)) for s in scenes]
     return plan, spec.check(plan)
 
@@ -2084,8 +2100,10 @@ def without(design: Design, problems: list[str]) -> tuple[Design | None, list[st
 
 # ---------------------------------------------------------------- the model calls
 def ask(script: Script, dossier: str, words: list[dict], starts: list[float], total: float, hook_text: str,
-        problems: list[str], notes: str = "", last: Design | None = None, kinds_off: tuple[str, ...] = ()) -> str:
-    ends = [*starts[1:], total - END]                       # the ending comes in over the last part
+        problems: list[str], notes: str = "", last: Design | None = None, kinds_off: tuple[str, ...] = (),
+        piece: str = "") -> str:
+    ending = piece in ("", "last")
+    ends = [*starts[1:], total - END if ending else total]  # the ending comes in over the last part
     body = {
         "script": [{"id": sc.id, "text": sc.text, "starts": round(st, 2), "seconds": round(en - st, 2)}
                    for sc, st, en in zip(script.scenes, starts, ends)],
@@ -2095,6 +2113,9 @@ def ask(script: Script, dossier: str, words: list[dict], starts: list[float], to
         "shortest_seconds": {k: v for k, v in spec.SHORTEST.items() if k != "end" and k not in kinds_off},
         "kinds_off": sorted(kinds_off),
     }
+    if piece:                                                # one piece of a long video: say which, as data
+        body["piece"] = {"which": piece, "opens_on_hook": piece == "first", "has_ending": ending,
+                         "seconds": round(total, 2)}
     if notes:
         body["review_notes"] = notes
     if problems:
@@ -2106,11 +2127,12 @@ def ask(script: Script, dossier: str, words: list[dict], starts: list[float], to
 
 def _judge(made: Design, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
            hook_text: str, item_id: str, handle: str, kinds_off: tuple[str, ...] = (),
-           voiced: float | None = None, days: bool = True) -> tuple[dict, list[str]]:
+           voiced: float | None = None, days: bool = True, piece: str = "",
+           form: str = "") -> tuple[dict, list[str]]:
     """(plan, problems) from the coded checks. Any fault in an odd answer is a problem, never a crash."""
     try:
         problems = fact_problems(made, script, dossier, hook_text, kinds_off, days)
-        plan, more = make_plan(made, script, words, starts, total, item_id, handle, voiced)
+        plan, more = make_plan(made, script, words, starts, total, item_id, handle, voiced, piece, form)
         return plan, problems + more
     except Exception as e:                                   # noqa: BLE001 - a model answer may be any shape
         log.exception("scenes %s: the plan could not be built", item_id)
@@ -2119,6 +2141,35 @@ def _judge(made: Design, script: Script, dossier: str, words: list[dict], starts
 
 def _sha(*parts) -> str:
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:20]
+
+
+def _fit(made, piece: str):
+    """The designer's answer as it will be shown: a piece of a long video that has no ending loses any ending lines
+    it was given, so no unshown line is judged, sent to the plan checker or saved."""
+    if piece in ("first", "middle") and isinstance(made, Design) and (made.end_bubble or made.end_bar):
+        return made.model_copy(update={"end_bubble": [], "end_bar": ""})
+    return made
+
+
+def _tries(saved: Path) -> Path:
+    """Where the refused tries are kept beside a saved design: one file per piece of a long video, so one piece's
+    record never overwrites another's."""
+    m = re.fullmatch(r"scenes_design_(\d+)\.json", saved.name)
+    return saved.with_name(f"scenes_tries_{m.group(1)}.json" if m else "scenes_tries.json")
+
+
+def _design_key(script: Script, dossier: str, starts: list[float], total: float, hook_text: str, notes: str,
+                kinds_off: tuple[str, ...], voiced: float | None, piece: str = "", form: str = "") -> str:
+    """What a saved design was made for: the same key means the same script, timings, notes, briefs and rules. A
+    piece and a format are added only when given, so a Short's key is what it always was."""
+    return _sha([[sc.id, sc.text] for sc in script.scenes], starts, total, hook_text, notes, script.sources,
+                dossier, _briefs(), list(kinds_off), voiced, *([piece] if piece else []), *([form] if form else []))
+
+
+def _save_design(saved: Path, key: str, one: Design, notes: str, **extra) -> None:
+    """A design that passed, kept with what it was made for (see design)."""
+    saved.write_text(json.dumps({"key": key, "passed": _sha(one.model_dump()), "notes": _sha(notes), **extra,
+                                 "design": one.model_dump()}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _briefs() -> str:
@@ -2130,7 +2181,7 @@ def _briefs() -> str:
 def design(item: dict, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
            hook_text: str = "", handle: str = "", saved: Path | None = None, notes: str = "",
            call=None, check=None, kinds_off=(), voiced: float | None = None,
-           days: bool = True) -> tuple[dict, Design]:
+           days: bool = True, piece: str = "", form: str = "") -> tuple[dict, Design]:
     """(plan, design) for this script, or DesignError. `total` includes tail(): it is the longest the film may be,
     and with `voiced` (the length of the voice track) the plan ends as soon after the voice as its own last part
     allows, so read the film's length from the plan. `kinds_off` names templates this Short may not use (the ones
@@ -2152,7 +2203,19 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
     When the last try is refused too, and every refusal is of a small item its template can do without (see
     without), those items are taken out whole and the smaller design goes through every check once more: code, the
     plan checker, code again. Only a design that passes all of them is used. That is at most one more checker call
-    and no designer call, and it happens after the last try only, never between tries."""
+    and no designer call, and it happens after the last try only, never between tries.
+
+    `piece` names which piece of a long video this is (see make_plan and design_long), with every time counted from
+    the piece's own start; "" for a whole film. A piece that has no ending drops any ending the designer writes, so
+    what is judged, checked and saved is what will be shown. `form` is the plan's format (see make_plan); a piece is
+    always wide.
+
+    A saved design marked `fallback` was made by code for a piece (see design_long); for the same key it is used
+    as it stands, with no call; for any other key it is not used, and the piece is designed again."""
+    if piece not in ("", *spec.PIECES):
+        raise ValueError(f"piece must be one of {spec.PIECES} or empty, not {piece!r}")
+    if piece and form != "wide":
+        raise ValueError(f"a piece of a long video is laid out wide, not {form or 'vertical'!r}")
     kinds_off = tuple(sorted({str(k) for k in kinds_off or ()}))
     try:
         wrong = timing_problems(script, words, starts, total)
@@ -2166,14 +2229,12 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         from .. import llm
         call = call or (lambda user: llm.structured(AGENT, user, Design))
         check = check or (lambda user: llm.structured(CHECKER, user, PlanCheck))
-    made_key = _sha([[sc.id, sc.text] for sc in script.scenes], starts, total, hook_text, notes, script.sources,
-                    dossier, _briefs(), list(kinds_off), voiced)
+    made_key = _design_key(script, dossier, starts, total, hook_text, notes, kinds_off, voiced, piece, form)
     judge = lambda one: _judge(one, script, dossier, words, starts, total, hook_text, item["id"], handle,  # noqa: E731
-                               kinds_off, voiced, days)
+                               kinds_off, voiced, days, piece, form)
     def keep(one: Design) -> None:
         if saved:
-            saved.write_text(json.dumps({"key": made_key, "passed": _sha(one.model_dump()), "notes": _sha(notes),
-                                         "design": one.model_dump()}, ensure_ascii=False, indent=1), encoding="utf-8")
+            _save_design(saved, made_key, one, notes)
 
     kept, same, noted = None, False, False
     if saved and saved.exists():
@@ -2181,7 +2242,11 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
             old = json.loads(saved.read_text(encoding="utf-8"))
             one = Design.model_validate(old["design"])
             if old["passed"] == _sha(one.model_dump()):      # the very design that passed, and no other
-                kept, same, noted = one, old["key"] == made_key, old.get("notes") == _sha(notes)
+                kept, same, noted = _fit(one, piece), old["key"] == made_key, old.get("notes") == _sha(notes)
+            if old.get("fallback") and not same:             # code's stand-in counts only for what it was made for
+                kept = None
+                log.info("scenes %s: the saved fallback was made for another script or timing, designing again",
+                         item["id"])
         except Exception:                                    # noqa: BLE001 - any unreadable file means design again
             pass
         if kept is None:
@@ -2211,8 +2276,8 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
             count(kept, problems)
             log.info("scenes %s: mending the saved design (%d problems)", item["id"], len(problems))
     for n in range(ATTEMPTS):
-        made = call(ask(script, dossier, words, starts, total, hook_text, told, notes, made if mend else None,
-                        kinds_off))
+        made = _fit(call(ask(script, dossier, words, starts, total, hook_text, told, notes, made if mend else None,
+                             kinds_off, piece)), piece)
         plan, problems = judge(made)
         if not problems:
             problems = check_problems(made, check(check_ask(made, script, dossier, hook_text)))
@@ -2233,7 +2298,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         tries.append({"design": made.model_dump() if isinstance(made, Design) else None, "problems": problems,
                       **({"steer": notes_now} if notes_now else {})})
         if saved:                                            # kept beside the item, so a refusal can be studied
-            saved.with_name("scenes_tries.json").write_text(json.dumps(tries, ensure_ascii=False, indent=1),
+            _tries(saved).write_text(json.dumps(tries, ensure_ascii=False, indent=1),
                                                             encoding="utf-8")
     smaller, dropped = (without(made, problems) if DROP_LAST_RESORT and isinstance(made, Design) and plan
                         else (None, []))
@@ -2244,7 +2309,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
             left = left or judge(smaller)[1]
         tries.append({"design": smaller.model_dump(), "problems": left, "dropped": dropped})
         if saved:
-            saved.with_name("scenes_tries.json").write_text(json.dumps(tries, ensure_ascii=False, indent=1),
+            _tries(saved).write_text(json.dumps(tries, ensure_ascii=False, indent=1),
                                                             encoding="utf-8")
         if not left:
             log.warning("scenes %s: no try passed whole, so %d refused item(s) were left out and the rest passed "
@@ -2255,3 +2320,277 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
                     "; ".join(left[:6]))
     raise DesignError(f"{item['id']}: no scene plan passed the checks after {ATTEMPTS} tries",
                       [brief(p) for p in problems])
+
+
+# ---------------------------------------------------------------- long videos, in pieces
+# A long video (8 to 15 minutes) is too long for one plan: one refused line would sink the whole film, and a line
+# voiced again would have every part of it designed again. So its script is cut into pieces of a few scenes, and each
+# piece is designed, checked and drawn exactly as a Short is, with its times counted from its own start. The
+# pictures are joined end to end. Only the first piece opens on a hook, and only the last has the ending.
+PIECE_MOST = 8                # script scenes in one piece, at most
+GRID = 0.05                   # piece boundaries fall on this grid of seconds: whole frames at 60 fps that are also
+                              # whole milliseconds, so a piece's length written to the millisecond is its frame count
+FALLBACK_SHARE = 0.25         # when more pieces than this share get the coded fallback, the film fails
+CITED = re.compile(r"\[(S\d+[a-z]?(?:\s*[,;]\s*S\d+[a-z]?)*)\]")      # a script line's source tags: [S3], [S1, S2b]
+NOT_SAID = re.compile(r"\[[^\]]*\]|\*")       # source tags, [pause] and *emphasis* are in a script line, never shown
+
+
+def on_grid(t: float) -> float:
+    """A second rounded to the nearest piece boundary GRID allows."""
+    return round(round(t / GRID) * GRID, 3)
+
+
+def chapter_runs(script: Script) -> list[tuple[int, int]]:
+    """(first, end) scene indices of each chapter: consecutive scenes with the same chapter name."""
+    out: list[tuple[int, int]] = []
+    for i, sc in enumerate(script.scenes):
+        if out and script.scenes[out[-1][0]].chapter == sc.chapter:
+            out[-1] = (out[-1][0], i + 1)
+        else:
+            out.append((i, i + 1))
+    return out
+
+
+def balanced(first: int, end: int, most: int = PIECE_MOST) -> list[tuple[int, int]]:
+    """Scene indices first..end cut into the fewest runs of at most `most`, as even as they can be (the longer runs
+    first), so a chapter of nine is five and four, never eight and one."""
+    k = max(1, math.ceil((end - first) / most))
+    size, extra = divmod(end - first, k)
+    out, at = [], first
+    for n in range(k):
+        out.append((at, at + size + (n < extra)))
+        at = out[-1][1]
+    return out
+
+
+def pauses(script: Script, cards: list[dict]) -> dict[int, float]:
+    """For each script scene that a chapter pause stands before, the second that pause starts. The pauses are the
+    ones media.atlas_plan.assemble leaves in a long video's voice track, with one chapter card each (`cards`, in
+    order): before a scene whose chapter is named and is not the chapter named last."""
+    at, prev = [], None
+    for i, sc in enumerate(script.scenes):
+        chapter = sc.chapter or ""
+        if i and chapter and chapter != prev:
+            at.append(i)
+        prev = chapter or prev
+    return {i: float(c["t0"]) for i, c in zip(at, cards) if isinstance(c, dict) and spec.number(c.get("t0"))}
+
+
+def slices(script: Script, words: list[dict], starts: list[float], total: float,
+           paused: dict[int, float] | None = None) -> list[dict]:
+    """The pieces of a long video, in order: {"n" (from 1), "scenes" (indices into script.scenes), "t0", "t1",
+    "piece" (see spec.PIECES, or "" when the film is one piece)}. Each chapter is cut into balanced runs of at most
+    PIECE_MOST scenes. A piece starts EARLY before the first word of its first scene, as a part of a Short does; the
+    first piece starts at 0, and the first piece of a chapter where the chapter pause starts (`paused`, see
+    pauses()), so the pause is drawn by the piece after it and is never a black gap. A piece ends where the next one
+    starts, and the last at `total`. Every boundary is on GRID, so the pieces join with no gap and no overlap."""
+    paused = paused or {}
+    runs = [r for a, b in chapter_runs(script) for r in balanced(a, b)]
+    ends = [*starts[1:], total]
+    t0s = []
+    for a, _ in runs:
+        if a == 0:
+            t = 0.0
+        elif a in paused:
+            t = paused[a]
+        else:
+            said = [float(w["t0"]) for w in words if starts[a] - 0.05 <= w["t0"] < ends[a]]
+            t = (min(said) if said else starts[a]) - EARLY
+        t0s.append(on_grid(t))
+    end = round(total, 3)
+    if any(b <= a for a, b in zip(t0s, [*t0s[1:], end])):
+        raise DesignError("the long video cannot be cut into pieces", [f"piece starts {t0s} do not rise to the film's "
+                                                                       f"end at {end}"])
+    many = len(runs) > 1
+    return [{"n": k + 1, "scenes": list(range(a, b)), "t0": t0s[k], "t1": t0s[k + 1] if k + 1 < len(runs) else end,
+             "piece": "" if not many else "first" if k == 0 else "last" if k == len(runs) - 1 else "middle"}
+            for k, (a, b) in enumerate(runs)]
+
+
+def piece_inputs(sl: dict, script: Script, words: list[dict], starts: list[float], total: float,
+                 voiced: float | None = None) -> tuple[Script, list[dict], list[float], float, float | None]:
+    """(script, words, starts, total, voiced) of one piece, as design() takes them for a Short: the piece's own
+    scenes, with the same source list, and every time counted from the piece's start. Only the piece that ends the
+    film keeps the voice's length, so only it ends soon after the voice. The same piece shifted later in the film by
+    a whole number of GRID steps gives the same inputs, so its saved design still stands with no call when a line
+    before it is voiced again. Any other shift moves the piece's own times by up to half a GRID step (its start is
+    rounded to the grid), so its design key changes: design() then judges the saved design against the new times
+    and the plan checker reads it once, with no designer call unless one of them refuses it."""
+    t0, t1 = sl["t0"], sl["t1"]
+    sub = script.model_copy(update={"scenes": [script.scenes[i] for i in sl["scenes"]]})
+    mine = [{**w, "t0": round(w["t0"] - t0, 3), "t1": round(w["t1"] - t0, 3)} for w in words if t0 <= w["t0"] < t1]
+    ends = sl["piece"] in ("", "last")
+    return (sub, mine, [round(starts[i] - t0, 3) for i in sl["scenes"]], round(t1 - t0, 3),
+            round(voiced - t0, 3) if ends and voiced is not None else None)
+
+
+def _cited(script: Script) -> list[str]:
+    """The source ids the script's lines cite, in the order they are first cited."""
+    out: list[str] = []
+    for sc in script.scenes:
+        for m in CITED.finditer(f"{sc.text} {sc.visual}"):
+            out += [sid for sid in re.split(r"\s*[,;]\s*", m.group(1)) if sid not in out]
+    return out
+
+
+def _label_from(line: str) -> str:
+    """A label cut by code from a source's own line: the longest opening run of words of its first piece (up to the
+    first comma, usually the title) that fits a label and that the label check accepts. "" when none does."""
+    head = _runs(plain(URL.sub(" ", line)))[:1]
+    said = head[0].split() if head else []
+    for k in range(len(said), 0, -1):
+        text = " ".join(said[:k]).strip(" .:;-")
+        if text and len(text) <= 60 and COPIED_TEXT.fullmatch(text) and not _copied(text, [line], guard=False):
+            return text
+    return ""
+
+
+QUESTION_LINES, QUESTION_LINE = 3, 14         # what media.scenes.spec lets the question template hold
+WHOLE_SENTENCE = re.compile(r"[.!?][\"')]*$")   # a sentence that ends on its own full stop
+FULL_STOP = re.compile(r"(?<!\bNo\.)(?<!\bno\.)(?<=[.!?])\s+")     # sentence ends only: `;` does not end one
+
+
+def _question_lines(script: Script) -> list[list[str]]:
+    """Ways to show a piece in the question template with the narrator's own words only: each WHOLE sentence of
+    the script (every word, in order, to its own full stop, question or exclamation mark) that fits the template's
+    lines. A sentence is never cut: its opening words alone can say the opposite of the whole (`Claims that the law
+    bans jeepneys` without `are false`), so a sentence that does not fit is not offered at all."""
+    out = []
+    for sc in script.scenes:
+        said = re.sub(r"\s+([.,!?;:])", r"\1", NOT_SAID.sub(" ", sc.text).replace(DOTS, " "))
+        for sentence in [x for x in FULL_STOP.split(said) if x.strip()]:
+            words = sentence.split()
+            if not WHOLE_SENTENCE.search(sentence) or any(len(w) > QUESTION_LINE or not FREE_TEXT.fullmatch(w)
+                                                          for w in words):
+                continue
+            lines: list[str] = []
+            for w in words:
+                if lines and len(lines[-1]) + 1 + len(w) <= QUESTION_LINE:
+                    lines[-1] += " " + w
+                else:
+                    lines.append(w)
+            if 0 < len(lines) <= QUESTION_LINES:
+                out.append([x.upper() for x in lines])
+    return out
+
+
+def fallback(item: dict, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
+             hook_text: str = "", handle: str = "", kinds_off=(), days: bool = True,
+             piece: str = "middle", form: str = "wide") -> tuple[dict, Design | None, list[str]]:
+    """(plan, design, problems) for a piece no designed plan passed for, made by code with no judgment: a `doc_list`
+    of the sources the piece's script lines cite, each label cut from that source's own line; or, when it cites
+    fewer than two that can be named, a `question` that shows one whole sentence of its script. Each try
+    goes through the same coded checks as a designed plan (_judge), and the first that passes is used. A fallback has
+    no hook and no ending, so it is only for a piece in the middle of a film; problems is empty when it passed."""
+    lines = source_lines(script, dossier)
+    ids = [sc.id for sc in script.scenes]
+    labels: list[Label] = []
+    for sid in _cited(script):
+        if sid in lines and len(labels) < 3 and (label := _label_from(lines[sid])):
+            labels.append(Label(source=sid, label=label))
+    tries = [Design(labels=labels, parts=[Part(kind="doc_list", script_scenes=ids, sources=[x.source for x in labels])],
+                    end_bubble=[])] if len(labels) >= 2 else []
+    tries += [Design(labels=[], parts=[Part(kind="question", script_scenes=ids, lines=said)], end_bubble=[])
+              for said in _question_lines(script)[:12]]
+    words = sorted(words, key=lambda w: w["t0"])
+    kinds_off = tuple(sorted({str(k) for k in kinds_off or ()}))
+    problems = [f"code cannot show this piece: its script cites fewer than two sources that can be named, and none "
+                f"of its sentences fits the question template whole ({QUESTION_LINES} lines of {QUESTION_LINE} "
+                "characters at most); a sentence is never shown cut"]
+    for made in tries:
+        plan, problems = _judge(made, script, dossier, words, starts, total, hook_text, item["id"], handle, kinds_off,
+                                None, days, piece, form)
+        if not problems:
+            return plan, made, []
+    return {}, (tries[-1] if tries else None), problems
+
+
+def _fell_back(saved: Path | None) -> bool:
+    """True when a piece's saved design is a fallback that code made, not one the plan checker passed."""
+    try:
+        return bool(saved and saved.exists() and json.loads(saved.read_text(encoding="utf-8")).get("fallback"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def design_long(item: dict, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
+                cards=(), hook_text: str = "", handle: str = "", folder: Path | None = None, notes=None,
+                call=None, check=None, kinds_off=(), voiced: float | None = None, days: bool = True,
+                form: str = "wide") -> list[dict]:
+    """The plans of a long video, one per piece (see slices): [{"n", "piece", "t0", "t1", "scenes" (script scene
+    ids), "fallback", "plan"}], every plan's times counted from its own piece's start (`t0` in the film). Arguments
+    are as for design(), for the whole film; `cards` are the chapter cards media.atlas_plan.assemble gave, and
+    `notes` is the review's notes as text, or a function that gives the notes for one piece's script.
+
+    Each piece is designed on its own (design(), saved in `folder` as scenes_design_NN.json), so a resumed run
+    redoes only what is missing. A piece after the first may not use a hook. A middle piece that no plan passed for
+    gets the coded fallback (see fallback), which is logged and recorded in scenes_pieces.json; when the first or
+    the last piece gets no plan, or more than FALLBACK_SHARE of the pieces fall back, or a fallback is refused too,
+    the film fails with DesignError. A usage limit or any other deferral is never caught here: the run resumes.
+    A fallback is saved as its piece's design, marked `fallback` and keyed as a designed one would be, so a resumed
+    run uses it with no call, and a changed script, timing or note still has that piece designed again. `form` is
+    the format every plan is drawn in."""
+    cut = slices(script, words, starts, total, pauses(script, list(cards or [])))
+    out: list[dict] = []
+    fell: list[int] = []
+
+    def record() -> None:
+        if folder:
+            folder.joinpath("scenes_pieces.json").write_text(json.dumps(
+                {"pieces": [{k: v for k, v in x.items() if k != "plan"} for x in out], "fallbacks": fell},
+                ensure_ascii=False, indent=1), encoding="utf-8")
+
+    for sl in cut:
+        n, which = sl["n"], sl["piece"]
+        if which:
+            sub, w, st, length, vo = piece_inputs(sl, script, words, starts, total, voiced)
+        else:                                                # a film of one piece is designed as it always was
+            sub, w, st, length, vo = script, words, starts, total, voiced
+        off = tuple(kinds_off or ()) + (("hook",) if which in ("middle", "last") else ())
+        own = {**item, "id": f"{item['id']}-p{n:02d}" if which else item["id"]}
+        said = notes(sub) if callable(notes) else (notes or "")
+        entry = {"n": n, "piece": which or "whole", "t0": sl["t0"], "t1": sl["t1"],
+                 "scenes": [sc.id for sc in sub.scenes], "fallback": False}
+        saved = folder / f"scenes_design_{n:02d}.json" if folder else None
+        try:
+            plan, made = design(own, sub, dossier, w, st, length, hook_text, handle, saved=saved, notes=said,
+                                call=call, check=check, kinds_off=off, voiced=vo, days=days, piece=which, form=form)
+            if _fell_back(saved):                            # the fallback saved by an earlier run, used as it stands
+                fell.append(n)
+                entry |= {"fallback": True, "kind": made.parts[0].kind, "reused": True}
+                if len(fell) > len(cut) * FALLBACK_SHARE:
+                    out.append(entry)
+                    record()
+                    raise DesignError(f"{item['id']}: {len(fell)} of {len(cut)} pieces (pieces {fell}) got only the "
+                                      f"plan made by code, and at most {FALLBACK_SHARE:.0%} of them may")
+        except DesignError as e:
+            if entry["fallback"]:
+                raise
+            why = e.problems or [str(e)]
+            if which != "middle":
+                out.append({**entry, "fallback": False, "refused": why[:12]})
+                record()
+                raise DesignError(f"{item['id']}: piece {n} of {len(cut)} ({which or 'the whole film'}) got no scene "
+                                  "plan, and only a middle piece may fall back to a plan made by code", why) from e
+            plan, made, left = fallback(own, sub, dossier, w, st, length, hook_text, handle, off, days, which, form)
+            if left:
+                out.append({**entry, "refused": why[:12], "fallback_refused": left[:12]})
+                record()
+                raise DesignError(f"{item['id']}: piece {n} of {len(cut)} got no scene plan, and the plan made by "
+                                  "code for it was refused too", left) from e
+            if saved:
+                off_key = tuple(sorted({str(k) for k in off}))
+                _save_design(saved, _design_key(sub, dossier, st, length, hook_text, said, off_key, vo, which, form),
+                             made, said, fallback=True)
+            fell.append(n)
+            entry |= {"fallback": True, "kind": made.parts[0].kind, "refused": why[:12]}
+            log.warning("scenes %s: piece %d of %d got no designed plan; it is shown with a coded %s instead: %s",
+                        item["id"], n, len(cut), made.parts[0].kind, "; ".join(why[:4]))
+            if len(fell) > len(cut) * FALLBACK_SHARE:
+                out.append(entry)
+                record()
+                raise DesignError(f"{item['id']}: {len(fell)} of {len(cut)} pieces (pieces {fell}) got only the plan "
+                                  f"made by code, and at most {FALLBACK_SHARE:.0%} of them may", why) from e
+        out.append({**entry, "plan": plan})
+        record()
+    return out

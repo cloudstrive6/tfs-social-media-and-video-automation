@@ -43,3 +43,13 @@ html,body{margin:0;padding:0;background:#1E1A16;overflow:hidden}
 #logo{position:absolute;left:44px;top:150px;width:92px;height:92px;border-radius:50%;opacity:.92}
 #fol{position:absolute;left:170px;top:163px;height:66px;line-height:68px;padding:0 22px;background:#F2C230;color:#1E1A16;font:700 38px/68px Cour;visibility:hidden}
 #wipe{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 50%;transform:scaleX(0);visibility:hidden}
+/* the wide frame (1920 x 1080): <html class="wide">. Only what its shape changes is set again here: the frame, the
+   fade under the town, the caption band and the corner marks. Everything else is the vertical frame's own style */
+.wide #stage,.wide .sc,.wide .in,.wide .dr,.wide #gl,.wide #wipe{width:1920px;height:1080px}
+.wide .bg-town:before{background:linear-gradient(rgba(31,95,91,0) 700px,#1F5F5B 890px)}
+.wide .label{max-width:1672px}
+/* one line of captions, centred on the frame in the band at y 920 to 1010, above the player's own controls */
+.wide #caps{top:924px;width:1920px}
+.wide .cap{width:1920px}
+.wide #logo{left:96px;top:54px}
+.wide #fol{left:222px;top:67px}

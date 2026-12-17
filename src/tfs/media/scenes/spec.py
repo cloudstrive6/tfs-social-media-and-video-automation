@@ -4,6 +4,10 @@ A plan is a list of scenes that follow each other with no gap. Each scene is one
 its own words and its own times, all in seconds from the start of the film. The layouts live in
 engine/runtime/scenes.js. This file only says which fields a layout takes and how long each may be, so that the text
 always fits its box. It never checks whether the words are true: that is the fact check's job.
+
+A plan may name its format (FORMATS): "vertical", the Short, or "wide", a 1920 x 1080 landscape video. One that names
+none is vertical. The limits are the same in both, so one plan can be drawn in either frame: each frame's layout in
+scenes.js is made to hold the longest texts allowed here.
 """
 from __future__ import annotations
 
@@ -11,6 +15,7 @@ import re
 
 from . import geo
 
+FORMATS = ("vertical", "wide")
 KINDS = ("hook", "doc_list", "quote", "cards", "question", "map", "graph", "sources", "end")
 SHORTEST = {"hook": 1.5, "doc_list": 1.5, "quote": 3.0, "cards": 2.5, "question": 2.0, "map": 3.0, "graph": 3.5,
             "sources": 3.0, "end": 1.5}
@@ -22,11 +27,19 @@ MOVING = ("hook", "end")                      # the town moves by itself for as 
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 HANDLE = re.compile(r"@[A-Za-z0-9._]{1,30}")
 LAST = ("end", "sources")                     # the film may only stop on a frame that still has words on it
+# A long video is drawn as pieces joined end to end (plan key `piece`). Only the first opens on a hook and only the
+# last stops on an ending: the frames either side of a join belong to one film. A plan with no `piece` is a film.
+PIECES = ("first", "middle", "last")
 CAPTION = 34                                  # characters in one caption line
 CAPTION_HOLD = 26                             # a line held together by a number: fits the safe width at 38 px or more
 # A graph value as its source writes it: digits with commas or a decimal point, a peso sign before or a percent
 # sign after. Nothing else, so the page can place it on the scale without guessing what a word means.
 AMOUNT = re.compile(r"(-?)(\u20b1?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%?)")
+
+
+def format_of(sp: dict) -> str:
+    """The format a plan is drawn in: the one it names, or vertical. A plan naming any other is refused by check()."""
+    return sp.get("format") or "vertical"
 
 
 def number(value) -> bool:
@@ -267,6 +280,12 @@ def check(sp: dict) -> list[str]:
     duration, scenes = sp.get("duration"), sp.get("scenes")
     if not isinstance(sp.get("id"), str) or not ID.fullmatch(sp["id"]):
         problems.append("the plan's id must be 1 to 64 letters, digits, hyphens or underscores")
+    if "format" in sp and sp["format"] not in FORMATS:
+        problems.append(f"the plan's format must be one of {', '.join(FORMATS)}, not {sp['format']!r}")
+    if "piece" in sp and sp["piece"] not in PIECES:
+        problems.append(f"the plan's piece must be one of {', '.join(PIECES)}, not {sp['piece']!r}")
+    if "piece" in sp and format_of(sp) != "wide":         # pieces are only ever cut from a long, landscape video
+        problems.append(f"a piece of a long video must be laid out wide, not {format_of(sp)!r}")
     if not number(duration) or duration <= 0:
         return problems + ["the plan has no length"]
     if not isinstance(scenes, list) or not scenes or not all(isinstance(s, dict) for s in scenes):
@@ -302,9 +321,9 @@ def check(sp: dict) -> list[str]:
                             "another rule, card, line, place or point, or split it into two parts")
     if abs(before - duration) > 0.011:
         problems.append(f"the last scene ends at {before}, but the film is {duration} s long")
-    if scenes[0].get("kind") != "hook":
+    if scenes[0].get("kind") != "hook" and sp.get("piece") in (None, "first"):
         problems.append("the first scene must be a hook, so the first frame has words on it")
-    if scenes[-1].get("kind") not in LAST:
+    if scenes[-1].get("kind") not in LAST and sp.get("piece") in (None, "last"):
         problems.append("the last scene must be an ending or a sources card, so the last frame is not empty")
     if "handle" in sp and (not isinstance(sp["handle"], str) or not HANDLE.fullmatch(sp["handle"])):
         problems.append("the handle must be @ and up to 30 letters, digits, dots or underscores")

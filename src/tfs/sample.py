@@ -19,6 +19,13 @@ from .slots import Unit
 log = logging.getLogger(__name__)
 
 
+def piece_files(d: Path) -> list[Path]:
+    """A long video's per-piece records in the scene look (saved designs, refused tries, the pieces report), for the
+    sample's output: their names carry the piece number, so the fixed list in _run cannot name them."""
+    found = [*sorted(d.glob("scenes_design_[0-9][0-9].json")), *sorted(d.glob("scenes_tries_[0-9][0-9].json"))]
+    return found + [p for p in (d / "scenes_pieces.json",) if p.exists()]
+
+
 def run(kind: str = "vertical") -> Path:
     state.pull_cooldown()                  # a sample starts blank: fetch the marker so _claude() sees an open cooldown
     try:
@@ -70,6 +77,8 @@ def _run(kind: str) -> Path:
         src = pipeline.item_dir(unit.id) / extra
         if src.exists():
             shutil.copy2(src, out / extra)
+    for src in piece_files(pipeline.item_dir(unit.id)):
+        shutil.copy2(src, out / src.name)
     caption = (f"🧪 SAMPLE{' — REJECTED by review' if rejected else ''} (not scheduled): "
                f"{data.get('title') or data.get('working_title')}")
     if data.get("qa"):

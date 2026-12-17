@@ -9,12 +9,49 @@ const WIPE = { town: "#D9232F", cork: "#D9232F", paper: "#1F5F5B", teal: "#F2C23
 const BG = { hook: "town", end: "town", doc_list: "cork", quote: "cork", cards: "paper", question: "teal", map: "teal", graph: "paper", sources: "teal" };
 const px = (v) => (typeof v === "number" ? v + "px" : v);
 const UNITLESS = new Set(["lineHeight", "opacity", "zIndex", "fontWeight"]);
-/* The safe width of a vertical video. The platform's buttons stand over the right-hand 15 percent of the frame, so
+/* The two frames a plan may ask for: "vertical" (1080 x 1920, the Short, and every plan that names no format) and
+   "wide" (1920 x 1080, a landscape video). The templates are the same in both. This table holds every place and size
+   that differs, so the wide frame is laid out for its own shape, never the vertical one scaled or set in a band.
+
+   The safe width of a vertical video. The platform's buttons stand over the right-hand 15 percent of the frame, so
    nothing with words on it may pass x = 918, and none comes nearer the left edge than 60. A box that swells on a
    beat (GROW at most) inside a scene that has drifted (1.03 at most, about x = 540) is X0 + WIDE: 90 to 890 at
    rest, 60 to 917 at its largest. A thing that never swells may take EDGE + REACH: 74 to 906, 60 to 917 drifted.
+
+   The safe area of a wide video is x 96 to 1824 and y 54 to 1026 (no buttons stand over a landscape player). The
+   same sums about x = 960 give X0 + WIDE 160 to 1760 (104 to 1817 at its largest) and EDGE + REACH 124 to 1796
+   (99 to 1821 drifted). Its captions sit in a band at y 920 to 1010, so every box ends above y 856 at rest: drifted
+   (1.03 about y = 475, and 18 px) and swollen, it still ends above 920. Nothing starts above y 186 either, so the
+   logo in the top left corner (y 54 to 146) never stands over words.
    tests/test_scenes.py works these sums out again from the numbers here, and measures the real page */
-const X0 = 90, WIDE = 800, EDGE = 74, REACH = 832, GROW = 1.04, MID = X0 + WIDE / 2;
+const FORMATS = {
+  vertical: { X0: 90, WIDE: 800, EDGE: 74, REACH: 832, PLATE: 832, frame: [1080, 1920],
+    town: { span: 44, lift: 22, endLift: 0 },
+    hook: { chip: [90, 300, 800, 330], card: [160, 700], away: { y: -110, scale: 0.74 } },
+    docs: { row: false, high: 270, gap: 46, mid: 850, lines: 3 },
+    quote: { top: 300, least: 430, foot: 1392, padX: 54, padY: 64 },
+    cards: { pair: { w: 800, h: 530, at: [[90, 300], [90, 850]] }, one: { w: 800, h: 900, at: [[90, 390]] },
+      alone: { y: 275 }, home: { y: 0 } },
+    question: { lead: 300, bub: [90, 480, 800, 800] },
+    map: { chip: 376, side: false, top: 410, tallest: 940, head: 286, headW: 832, floor: 420, foot: 1424 },
+    graph: { side: false, title: 286, unit: 394, card: 460, foot: 1424, headW: 832, Y0: 170, Y1: 650, tick: 676, art: 810 },
+    sources: { row: false, mid: 848, gap: 22, lines: 3 },
+    end: { bub: [90, 262, 800, 420], bar: [90, 1130, 800, 200], barMax: 150 } },
+  wide: { X0: 160, WIDE: 1600, EDGE: 124, REACH: 1672, PLATE: 1400, frame: [1920, 1080],
+    town: { span: 104, lift: 4, endLift: -16 },
+    hook: { chip: [260, 200, 1400, 330], card: [1110, 170], away: { x: -360, scale: 0.66 } },
+    docs: { row: true, high: 520, gap: 60, mid: 522, lines: 6, each: [0, 0, 640, 480] },
+    quote: { top: 196, least: 330, foot: 846, padX: 70, padY: 48 },
+    cards: { pair: { w: 780, h: 640, at: [[160, 200], [980, 200]] }, one: { w: 1400, h: 646, at: [[260, 200]] },
+      alone: { x: 410 }, home: { x: 0 } },
+    question: { lead: 196, bub: [260, 330, 1400, 500] },
+    map: { chip: 784, side: true, top: 312, tallest: 544, head: 196, headW: 832, floor: 190, foot: 856 },
+    graph: { side: true, title: 196, unit: 296, card: 352, foot: 856, headW: 832, labelW: 800, Y0: 110, Y1: 370, tick: 394, art: 500 },
+    sources: { row: true, mid: 518, gap: 30, lines: 5, high: 480 },
+    end: { bub: [360, 190, 1200, 320], bar: [460, 712, 1000, 150], barMax: 116 } },
+};
+const F = FORMATS[SPEC.format || "vertical"];
+const { X0, WIDE, EDGE, REACH, PLATE } = F, GROW = 1.04, MID = X0 + WIDE / 2;
 
 function box(parent, cls, css = {}, text) {
   const d = document.createElement("div");
@@ -98,9 +135,10 @@ function fitLine(node, max, min, width) {
 function town(canvas) {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-  renderer.setSize(1080, 1920, false); renderer.setClearColor(0x1F5F5B);
+  const [tw, th] = F.frame;
+  renderer.setSize(tw, th, false); renderer.setClearColor(0x1F5F5B);
   const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x1F5F5B, 70, 150);
-  const cam = new THREE.PerspectiveCamera(38, 1080 / 1920, 0.1, 400);
+  const cam = new THREE.PerspectiveCamera(38, tw / th, 0.1, 400);
   scene.add(new THREE.AmbientLight(0xffffff, 1.25));
   const sun = new THREE.DirectionalLight(0xfff1d6, 1.9); sun.position.set(-30, 60, 20); scene.add(sun);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0x174845 }));
@@ -110,7 +148,12 @@ function town(canvas) {
     && Math.abs(z - (p[1] + WP[i - 1][1]) / 2) < Math.abs(p[1] - WP[i - 1][1]) / 2 + 3);
   const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
   const white = mat(0x3F8A84), cream = mat(0x2F736E), green = mat(0x123B39);
-  for (let gx = -44; gx <= 44; gx += 12) for (let gz = -84; gz <= 36; gz += 12) {
+  /* a wide frame sees far more of the town to each side, so it is built wider. The blocks of the narrow town come
+     first and in the same order, so the vertical town is the same one it always was */
+  const blocks = [];
+  for (let gx = -44; gx <= 44; gx += 12) for (let gz = -84; gz <= 36; gz += 12) blocks.push([gx, gz]);
+  for (let gx = -F.town.span; gx <= F.town.span; gx += 12) for (let gz = -84; gz <= 36; gz += 12) if (Math.abs(gx) > 44) blocks.push([gx, gz]);
+  for (const [gx, gz] of blocks) {
     const park = rnd() < 0.12;
     for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
       const x = gx + 2 + i * 5, z = gz + 2 + j * 5; const r = rnd(), r2 = rnd();
@@ -162,7 +205,7 @@ const usesTown = scenes.some((s) => s.bg === "town");
 let city = null;
 if (usesTown) {
   const canvas = document.createElement("canvas");
-  canvas.id = "gl"; canvas.width = 1080; canvas.height = 1920; canvas.style.visibility = "hidden";
+  canvas.id = "gl"; canvas.width = F.frame[0]; canvas.height = F.frame[1]; canvas.style.visibility = "hidden";
   stage.insertBefore(canvas, stage.firstChild);
   city = town(canvas);
 }
@@ -194,25 +237,27 @@ const beats = (s, pick) => (s.beats_t || []).filter((t) => typeof t === "number"
 const build = {
   /* the opening: big words on the first frame, over the town. A sample card can land under them */
   hook(s) {
-    const chip = box(s.inner, "chip", { left: X0, top: 300, width: WIDE, height: 330 });
+    const K = F.hook, [cx, cy, cw, ch] = K.chip;
+    const chip = box(s.inner, "chip", { left: cx, top: cy, width: cw, height: ch });
     const big = box(chip, "abs anton", { left: 0, top: 34, whiteSpace: "nowrap", lineHeight: "220px" }, s.big);
-    fitLine(big, 210, 72, WIDE - 60); big.style.left = (WIDE - 10 - big.offsetWidth) / 2 + "px";
-    if (s.small) fitLine(inLine(box(chip, "abs cour", { left: 0, width: WIDE - 10, top: 256, textAlign: "center", color: "#5E4A33" }), s.small), 38, 32, WIDE - 36);
+    fitLine(big, 210, 72, cw - 60); big.style.left = (cw - 10 - big.offsetWidth) / 2 + "px";
+    if (s.small) fitLine(inLine(box(chip, "abs cour", { left: 0, width: cw - 10, top: 256, textAlign: "center", color: "#5E4A33" }), s.small), 38, 32, cw - 36);
     tl.fromTo(chip, { autoAlpha: 1, scale: 1.06 }, { autoAlpha: 1, scale: 1, duration: 0.3, ease: "back.out(2)" }, s.t0);
     const turn = or(s.prop_t, s.t0 + (s.t1 - s.t0) * 0.5);
     if (s.prop) {
-      const card = box(s.inner, "chip", { left: MID - 330, top: 700, width: 660, height: 390 });
+      /* the sample card lands under the words in a vertical frame, and beside them in a wide one */
+      const card = box(s.inner, "chip", { left: K.card[0], top: K.card[1], width: 660, height: 390 });
       box(card, "abs", { left: 44, top: 120, width: 170, height: 200, background: "#D8CBAA", borderRadius: 10 });
       fitLine(box(card, "abs anton", { left: 44, top: 34, whiteSpace: "nowrap" }, s.prop.title), 64, 40, 560);
       box(card, "abs", { left: 250, top: 140, width: 340, height: 22, background: "#D8CBAA" });
       box(card, "abs", { left: 250, top: 190, width: 270, height: 22, background: "#D8CBAA" });
       box(card, "abs cour", { left: 250, top: 250, fontSize: 54, color: "#D9232F", letterSpacing: ".12em" }, "SAMPLE");
       hidden(card);
-      tl.to(chip, { y: -110, scale: 0.74, duration: 0.3, ease: "power2.inOut" }, turn - 0.12);
+      tl.to(chip, { ...K.away, duration: 0.3, ease: "power2.inOut" }, turn - 0.12);
       land(card, turn, { y: 240, rotation: 6 });
     }
     /* the view is lifted, so the route runs through the middle of the frame and ends above the caption band */
-    tl.fromTo(city.state, { p: 0.02, pin: 0, pull: 0.55, lift: 22 }, { p: 0.7, duration: s.t1 - s.t0, ease: "power1.inOut" }, s.t0);
+    tl.fromTo(city.state, { p: 0.02, pin: 0, pull: 0.55, lift: F.town.lift }, { p: 0.7, duration: s.t1 - s.t0, ease: "power1.inOut" }, s.t0);
     tl.to(city.state, { pull: 0.15, duration: turn - s.t0, ease: "power2.out" }, s.t0);
     tl.to(city.state, { pull: 0.5, duration: s.t1 - turn, ease: "power1.inOut" }, turn);
   },
@@ -220,18 +265,23 @@ const build = {
   /* two or three documents, each pinned with its full label. With shells_t the sheets are pinned first, with two
      faint lines where the name will go, and each name is typed on its sheet when its own time comes */
   doc_list(s) {
-    const t = or(s.docs_t, s.t0 + 0.4), n = s.docs.length, high = 270, gap = 46, top = 850 - (n * high + (n - 1) * gap) / 2;
+    /* a vertical frame stacks the sheets; a wide one stands them side by side, each a narrower, taller sheet */
+    const D = F.docs, t = or(s.docs_t, s.t0 + 0.4), n = s.docs.length, high = D.high, gap = D.gap;
+    const cw = D.row ? D.each[n] : WIDE, left = D.row ? MID - (n * cw + (n - 1) * gap) / 2 : X0;
+    const top = D.row ? D.mid - high / 2 : D.mid - (n * high + (n - 1) * gap) / 2;
     const made = s.docs.map((label, k) => {
-      const card = box(s.inner, "card", { left: X0, top: top + k * (high + gap), width: WIDE, height: high });
-      box(card, "pin", { left: WIDE / 2 - 17, top: -14 });
+      const card = box(s.inner, "card", D.row ? { left: left + k * (cw + gap), top, width: cw, height: high }
+        : { left, top: top + k * (high + gap), width: cw, height: high });
+      box(card, "pin", { left: cw / 2 - 17, top: -14 });
       const text = box(card, "abs cour", { left: 40, top: 0, textAlign: "center", color: "#1E1A16" }, label);
-      credit(text, WIDE - 80); text.style.top = (high - text.offsetHeight) / 2 + 6 + "px";
+      credit(text, cw - 80, D.lines); text.style.top = (high - text.offsetHeight) / 2 + 6 + "px";
       const named = or((s.each_t || [])[k], t + k * 0.22), shell = (s.shells_t || [])[k];
       const at = typeof shell === "number" ? Math.min(shell, named) : named;
       hidden(card); landWide(card, at, k % 2 ? { rotation: 3 } : {});
       if (at < named) {
-        const blank = [box(card, "abs", { left: WIDE / 2 - 280, top: high / 2 - 33, width: 560, height: 22, background: "#D8CBAA" }),
-          box(card, "abs", { left: WIDE / 2 - 190, top: high / 2 + 17, width: 380, height: 22, background: "#D8CBAA" })];
+        const b1 = Math.min(560, cw - 120), b2 = Math.min(380, cw - 200);
+        const blank = [box(card, "abs", { left: cw / 2 - b1 / 2, top: high / 2 - 33, width: b1, height: 22, background: "#D8CBAA" }),
+          box(card, "abs", { left: cw / 2 - b2 / 2, top: high / 2 + 17, width: b2, height: 22, background: "#D8CBAA" })];
         hidden(text);
         tl.to(blank, { autoAlpha: 0, duration: 0.12 }, named - 0.06);
         rise(text, named, { y: 14 });
@@ -245,15 +295,15 @@ const build = {
 
   /* a source's own words on a sheet, with part of them marked as they are said */
   quote(s) {
-    const label = box(s.inner, "label", { left: EDGE, top: 300 }, s.label);
-    let under = 300 + label.offsetHeight;
+    const Q = F.quote, label = box(s.inner, "label", { left: EDGE, top: Q.top }, s.label);
+    let under = Q.top + label.offsetHeight;
     const to = s.to ? box(s.inner, "label", { left: EDGE, top: under + 12 }, s.to) : null;
     if (to) under += 12 + to.offsetHeight;
     /* the sheet starts under the labels, however many lines they took, and ends just above the captions */
-    const top = Math.max(430, under + 26), tall = 1392 - top;
+    const top = Math.max(Q.least, under + 26), tall = Q.foot - top;
     const sheet = box(s.inner, "abs", { left: X0, top, width: WIDE, height: tall, background: "#FFFDF6", boxShadow: "0 18px 34px rgba(30,18,8,.42)", transformOrigin: "50% 0" });
     const fold = box(sheet, "abs", { left: 0, top: tall / 2 - 2, width: WIDE, height: 4, background: "#E4DAC2" });
-    const words = box(sheet, "abs cour", { left: 54, top: 64, width: WIDE - 108, height: tall - 128, lineHeight: 1.3, color: "#1E1A16" });
+    const words = box(sheet, "abs cour", { left: Q.padX, top: Q.padY, width: WIDE - 2 * Q.padX, height: tall - 2 * Q.padY, lineHeight: 1.3, color: "#1E1A16" });
     const mark = marked(words, "“" + s.quote + "”", s.mark);
     fit(words, 76, 38);
     /* the times a plan leaves out are filled in, and none may come before the one it depends on */
@@ -278,13 +328,14 @@ const build = {
     beats(s, (at) => (at >= tOpen + 0.4 && Math.abs(at - tEnd - 0.05) > 0.5 ? sheet : null));
   },
 
-  /* one or two source cards, each as wide as the safe width. The first stands alone in the middle, then moves up
-     when the second lands under it. A card's words arrive with it: the label at once, the rule a few words at a
-     time. Where words are still to come, faint bars stand in their lines until they are written */
+  /* one or two source cards. In a vertical frame each is as wide as the safe width, the first stands alone in the
+     middle, then moves up when the second lands under it. In a wide frame the two stand side by side, so the first
+     moves to the left when the second lands beside it. A card's words arrive with it: the label at once, the rule a
+     few words at a time. Where words are still to come, faint bars stand in their lines until they are written */
   cards(s) {
-    const two = s.cards.length > 1, W = WIDE, H = two ? 530 : 900, TOP = two ? [300, 850] : [390];
+    const C = F.cards, two = s.cards.length > 1, P = two ? C.pair : C.one, W = P.w, H = P.h;
     const made = s.cards.map((c, n) => {
-      const card = box(s.inner, "src", { left: X0, top: TOP[n], width: W, height: H, transformOrigin: "50% 50%" });
+      const card = box(s.inner, "src", { left: P.at[n][0], top: P.at[n][1], width: W, height: H, transformOrigin: "50% 50%" });
       const lab = box(card, "abs lab", { left: 30, top: 22 }, c.label);
       credit(lab, W - 70);
       const under = 22 + lab.offsetHeight + 14;
@@ -300,10 +351,10 @@ const build = {
     });
     const [a, b] = made;
     hidden(made.map((m) => m.card));
-    tl.set(a.card, { autoAlpha: 1, y: two ? 275 : 0, scale: GROW }, s.t0 + 0.01);
+    tl.set(a.card, { autoAlpha: 1, ...(two ? C.alone : C.home), scale: GROW }, s.t0 + 0.01);
     if (b) {
       const t = b.c.in_t;
-      tl.to(a.card, { y: 0, scale: 1, duration: 0.26, ease: "power3.inOut" }, t - 0.4);
+      tl.to(a.card, { ...C.home, scale: 1, duration: 0.26, ease: "power3.inOut" }, t - 0.4);
       landWide(b.card, t, { y: -50, rotation: 2 });
     }
     /* a faint bar under every run of words that is still to be written: the words of one line that arrive at the
@@ -359,14 +410,16 @@ const build = {
 
   /* the question to ask, word by word on a card with a speech tail: the same sheet, ink line and type as the cards */
   question(s) {
-    const lead = s.lead ? box(s.inner, "abs anton", { left: X0, width: WIDE, top: 300, height: 130, lineHeight: "130px", textAlign: "center", color: "#F2C230" }) : null;
+    const [bx, by, bw, bh] = F.question.bub;
+    const lead = s.lead ? box(s.inner, "abs anton", { left: X0, width: WIDE, top: F.question.lead, height: 130, lineHeight: "130px", textAlign: "center", color: "#F2C230" }) : null;
     if (lead) fitLine(inLine(lead, s.lead), 120, 60, WIDE - 40);
-    const bub = box(s.inner, "chip", { left: X0, top: 480, width: WIDE, height: 800, borderRadius: 36, transformOrigin: "50% 100%" });
-    box(bub, "abs", { left: WIDE / 2 - 54, top: 752, width: 70, height: 70, background: "#FFFDF6", borderRight: "5px solid #1E1A16", borderBottom: "5px solid #1E1A16", transform: "rotate(45deg)" });
-    const words = box(bub, "abs anton", { left: 0, top: 0, width: WIDE - 10, height: 790, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.12, color: "#1E1A16" });
+    const bub = box(s.inner, "chip", { left: bx, top: by, width: bw, height: bh, borderRadius: 36, transformOrigin: "50% 100%" });
+    box(bub, "abs", { left: bw / 2 - 54, top: bh - 48, width: 70, height: 70, background: "#FFFDF6", borderRight: "5px solid #1E1A16", borderBottom: "5px solid #1E1A16", transform: "rotate(45deg)" });
+    const words = box(bub, "abs anton", { left: 0, top: 0, width: bw - 10, height: bh - 10, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.12, color: "#1E1A16" });
     const lines = s.lines.map((text) => box(words, "", { whiteSpace: "nowrap" }, text));
-    let size = 200;
-    lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 62, WIDE - 100)); });
+    /* the lines are fitted to the width only, so a low bubble (the wide frame) starts them at a size its height holds */
+    let size = Math.min(200, Math.floor((bh - 30) / (1.12 * lines.length)));
+    lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 62, bw - 100)); });
     lines.forEach((line) => { line.style.fontSize = size + "px"; });
     const tBub = or(s.bubble_t, s.t0 + 0.6);
     /* with shell_t the bubble comes first with three dots in it, as someone about to speak, and the words take the
@@ -377,7 +430,7 @@ const build = {
     tl.fromTo(bub, { autoAlpha: 0, scale: 0.7 }, { autoAlpha: 1, scale: 1, duration: 0.34, ease: "back.out(1.7)" }, tIn);
     let dots = null;
     if (tShell !== null) {
-      dots = box(bub, "abs", { left: WIDE / 2 - 155, top: 345, width: 300, height: 100 });
+      dots = box(bub, "abs", { left: bw / 2 - 155, top: bh / 2 - 55, width: 300, height: 100 });
       const each = [0, 1, 2].map((k) => box(dots, "abs", { left: k * 110, top: 15, width: 70, height: 70, borderRadius: "50%", background: "#1E1A16" }));
       hidden(each);
       each.forEach((dot, k) => pop(dot, tShell + 0.3 + k * 0.16, 0.2));
@@ -393,19 +446,24 @@ const build = {
   /* the country as a paper cut-out, with one to three places marked as they are named. The plan only names the
      places: every shape, pin and position is in SPEC.map, which code makes from the geo file */
   map(s) {
+    /* the name chips take the right of the safe width and the map the left of it, as tall as that leaves room for.
+       In a vertical frame the source's label runs along the bottom under both. In a wide frame the heading and the
+       map share the left half, and the label closes the column of chips, so the map keeps the full height */
+    const M = F.map, CHIP = M.chip, CX = EDGE + REACH - CHIP, L0 = M.side ? EDGE : 60;
     const label = s.label ? box(s.inner, "label", { left: EDGE, top: 0 }, s.label) : null;
-    const base = label ? 1424 - label.offsetHeight : 1424;
+    if (label && M.side) Object.assign(label.style, { left: CX + "px", maxWidth: CHIP + "px" });
+    const base = label ? M.foot - label.offsetHeight : M.foot;
     if (label) label.style.top = base + "px";
-    /* the name chips take the right of the safe width and the map the left of it, as tall as that leaves room for */
-    const CHIP = 376, CX = EDGE + REACH - CHIP, L = 60, room = base - 24 - 410;
-    const G = SPEC.map, H = Math.min(940, room, (CX - 14 - L) * G.h / G.w), k = H / G.h, W = Math.round(G.w * k), T = 410 + (room - H) / 2;
-    const head = box(s.inner, "abs anton", { left: EDGE, top: 286, whiteSpace: "nowrap", color: "#F5EFDF" }, s.heading);
-    fitLine(head, 92, 38, REACH);
+    const room = M.side ? M.foot - M.top : base - 24 - M.top;
+    const G = SPEC.map, H = Math.min(M.tallest, room, (CX - 14 - L0) * G.h / G.w), k = H / G.h, W = Math.round(G.w * k), T = M.top + (room - H) / 2;
+    const L = M.side ? Math.round((L0 + CX - 14 - W) / 2) : L0;
+    const head = box(s.inner, "abs anton", { left: EDGE, top: M.head, whiteSpace: "nowrap", color: "#F5EFDF" }, s.heading);
+    fitLine(head, 92, 38, M.headW);
     const art = draw(s.inner, "svg", { viewBox: `0 0 ${G.w} ${G.h}`, width: W, height: H });
     Object.assign(art.style, { position: "absolute", left: L + "px", top: T + "px", overflow: "visible", transformOrigin: "50% 50%" });
     draw(art, "path", { d: G.land, fill: "#0F3F3C", transform: "translate(7 9)" });          // a flat shadow
     draw(art, "path", { d: G.land, fill: "#F5EFDF", stroke: "#CDBF9C", "stroke-width": 0.8, "stroke-linejoin": "round" });
-    const lines = draw(s.inner, "svg", { viewBox: "0 0 1080 1920", width: 1080, height: 1920 });
+    const lines = draw(s.inner, "svg", { viewBox: `0 0 ${F.frame[0]} ${F.frame[1]}`, width: F.frame[0], height: F.frame[1] });
     Object.assign(lines.style, { position: "absolute", left: 0, top: 0 });
     const made = s.places.map((p, n) => {
       const g = G.places[p.name];
@@ -437,7 +495,7 @@ const build = {
     });
     /* the name chips stand in a column beside the map, each as near its place as the others allow */
     const column = made.slice().sort((a, b) => a.want - b.want);
-    let floor = 420;
+    let floor = M.floor;
     column.forEach((m) => { m.top = Math.max(m.want, floor); floor = m.top + m.tall + 18; });
     let roof = base - 28;
     column.slice().reverse().forEach((m) => { m.top = Math.min(m.top, roof - m.tall); roof = m.top - 18; });
@@ -465,14 +523,24 @@ const build = {
   /* a line graph of one source's own numbers. The scale always starts at zero, so a small change looks small.
      The line is drawn point by point, each as the narrator reaches it */
   graph(s) {
-    const title = box(s.inner, "abs anton", { left: EDGE, top: 286, whiteSpace: "nowrap", color: "#1E1A16" }, s.title);
-    fitLine(title, 92, 38, REACH);
-    const unit = s.unit ? box(s.inner, "abs cour", { left: EDGE + 2, top: 394, whiteSpace: "nowrap", color: "#5E4A33" }, s.unit) : null;
-    if (unit) fitLine(unit, 36, 24, REACH - 4);
+    /* in a vertical frame the source's label sits under the graph; in a wide one it stands at the top right, beside
+       the title, so the graph keeps the height of the frame */
+    const R = F.graph;
+    const title = box(s.inner, "abs anton", { left: EDGE, top: R.title, whiteSpace: "nowrap", color: "#1E1A16" }, s.title);
+    fitLine(title, 92, 38, R.headW);
+    const unit = s.unit ? box(s.inner, "abs cour", { left: EDGE + 2, top: R.unit, whiteSpace: "nowrap", color: "#5E4A33" }, s.unit) : null;
+    if (unit) fitLine(unit, 36, 24, R.headW - 4);
     const label = box(s.inner, "label", { left: EDGE, top: 0, background: "#1E1A16", color: "#F5EFDF" }, s.label);
-    label.style.top = 1424 - label.offsetHeight + "px";
-    const card = box(s.inner, "src", { left: EDGE, top: 460, width: REACH, height: 1424 - label.offsetHeight - 32 - 460 });
-    const n = s.points.length, IN = REACH - 10, GX0 = 120, GX1 = IN - 106, Y0 = 170, Y1 = 650;   // IN: the card inside its border
+    /* beside the title, the label takes the width the title leaves, and a label that wraps onto a third line pushes
+       the card down: the scale and the years under it move up by as much, so they stay inside the card */
+    let drop = 0;
+    if (R.side) {
+      label.style.maxWidth = Math.min(R.labelW, REACH - title.offsetWidth - 48) + "px";
+      Object.assign(label.style, { left: EDGE + REACH - label.offsetWidth + "px", top: R.title + "px" });
+      drop = Math.max(0, R.title + label.offsetHeight + 22 - R.card);
+    } else label.style.top = R.foot - label.offsetHeight + "px";
+    const card = box(s.inner, "src", { left: EDGE, top: R.card + drop, width: REACH, height: R.side ? R.foot - R.card - drop : R.foot - label.offsetHeight - 32 - R.card });
+    const n = s.points.length, IN = REACH - 10, GX0 = 120, GX1 = IN - 106, Y0 = R.Y0, Y1 = R.Y1 - drop;   // IN: the card inside its border
     const values = s.points.map((p) => parseFloat(p.value.replace(/[^0-9.-]/g, "")));
     if (values.some((v) => !Number.isFinite(v))) throw new Error("a graph value is not a number");
     const lo = Math.min(0, ...values), hi = Math.max(0, ...values) > lo ? Math.max(0, ...values) : lo + 1;
@@ -480,7 +548,7 @@ const build = {
     const zero = Y1 - (0 - lo) / (hi - lo) * (Y1 - Y0);
     box(card, "abs", { left: 86, top: zero - 2, width: IN - 86 - 40, height: 4, background: "#1E1A16" });
     box(card, "abs cour", { left: 30, top: zero - 20, width: 44, textAlign: "right", fontSize: 32, lineHeight: "40px", color: "#1E1A16" }, "0");
-    const art = draw(card, "svg", { viewBox: `0 0 ${IN} 810`, width: IN, height: 810 });
+    const art = draw(card, "svg", { viewBox: `0 0 ${IN} ${R.art - drop}`, width: IN, height: R.art - drop });
     Object.assign(art.style, { position: "absolute", left: 0, top: 0 });
     const path = draw(art, "path", { d: "M" + at.map((a) => a.x + " " + a.y).join("L"), fill: "none", stroke: "#D9232F", "stroke-width": 9, "stroke-linejoin": "round", "stroke-linecap": "round" });
     const run = [0];
@@ -490,7 +558,7 @@ const build = {
     const room = Math.min((GX1 - GX0) / (n - 1) - 10, 280);     // each point's words stay inside its own column
     const made = s.points.map((p, i) => {
       const a = at[i];
-      const tick = box(card, "abs cour", { top: 676, whiteSpace: "nowrap", color: "#1E1A16" }, p.x);
+      const tick = box(card, "abs cour", { top: R.tick - drop, whiteSpace: "nowrap", color: "#1E1A16" }, p.x);
       fitLine(tick, 30, 20, room - 14); tick.style.left = a.x - tick.offsetWidth / 2 + "px";
       const dot = box(card, "abs", { left: a.x - 15, top: a.y - 15, width: 30, height: 30, borderRadius: "50%", background: "#D9232F", border: "6px solid #1E1A16", boxSizing: "border-box" });
       const value = box(card, "abs anton", { whiteSpace: "nowrap", lineHeight: 1.16, padding: "0 8px", background: "#FFFDF6", color: "#1E1A16" }, p.value);
@@ -527,7 +595,10 @@ const build = {
      line. A plan that gives no times has its rows spread over the scene. One or two rows are taller than three, so
      the board fills the frame either way (the plan check allows their rules more words: see spec.py) */
   sources(s) {
-    const n = s.items.length, HIGH = n > 2 ? 296 : 380, GAP = 22, top = 848 - (150 + n * (HIGH + GAP) - GAP) / 2;
+    /* a vertical frame stacks the rows under the heading; a wide one stands them side by side as columns */
+    const S = F.sources, n = s.items.length, HIGH = S.row ? S.high : n > 2 ? 296 : 380, GAP = S.gap;
+    const top = S.row ? S.mid - (150 + GAP + HIGH) / 2 : S.mid - (150 + n * (HIGH + GAP) - GAP) / 2;
+    const RW = S.row ? (WIDE - (n - 1) * GAP) / n : WIDE;
     const bar = box(s.inner, "abs", { left: X0, top, width: WIDE, height: 150, background: "#1E1A16", boxShadow: "0 14px 34px rgba(20,14,8,.35)" });
     const head = box(bar, "abs anton", { top: 0, height: 150, lineHeight: "156px", whiteSpace: "nowrap", color: "#F5EFDF" });
     const mark = marked(head, s.head, s.mark);
@@ -543,11 +614,12 @@ const build = {
     }
     head.style.left = (WIDE - head.offsetWidth) / 2 + "px";
     const rows = s.items.map((item, k) => {
-      const row = box(s.inner, "src", { left: X0, top: top + 150 + GAP + k * (HIGH + GAP), width: WIDE, height: HIGH });
+      const row = box(s.inner, "src", S.row ? { left: X0 + k * (RW + GAP), top: top + 150 + GAP, width: RW, height: HIGH }
+        : { left: X0, top: top + 150 + GAP + k * (HIGH + GAP), width: WIDE, height: HIGH });
       const lab = box(row, "abs lab", { left: 28 }, item.label);
-      credit(lab, WIDE - 66);
+      credit(lab, RW - 66, S.lines);
       lab.style.top = HIGH - 10 - 16 - lab.offsetHeight + "px";
-      fit(box(row, "abs rule", { left: 28, top: 18, width: WIDE - 66, height: HIGH - 10 - 16 - lab.offsetHeight - 18 - 10, lineHeight: 1.12 }, item.rule), n > 2 ? 64 : 84, 40);
+      fit(box(row, "abs rule", { left: 28, top: 18, width: RW - 66, height: HIGH - 10 - 16 - lab.offsetHeight - 18 - 10, lineHeight: 1.12 }, item.rule), n > 2 ? 64 : 84, 40);
       return row;
     });
     const spread = (s.t1 - s.t0 - 1.2) / (n + 1);
@@ -569,22 +641,23 @@ const build = {
 
   /* the ending: the route finishes, the pin drops, and the last words stay to the final frame */
   end(s) {
-    const bub = box(s.inner, "chip", { left: X0, top: 262, width: WIDE, height: 420, borderRadius: 36 });
-    const words = box(bub, "abs anton", { left: 0, top: 0, width: WIDE - 10, height: 410, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.12 });
+    const E = F.end, [ux, uy, uw, uh] = E.bub, [rx, ry, rw, rh] = E.bar;
+    const bub = box(s.inner, "chip", { left: ux, top: uy, width: uw, height: uh, borderRadius: 36 });
+    const words = box(bub, "abs anton", { left: 0, top: 0, width: uw - 10, height: uh - 10, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1.12 });
     const lines = s.bubble.split("\n").map((text) => box(words, "", { whiteSpace: "nowrap" }, text));
     let size = 120;
-    lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 55, WIDE - 80)); });
+    lines.forEach((line) => { size = Math.min(size, fitLine(line, size, 55, uw - 80)); });
     lines.forEach((line) => { line.style.fontSize = size + "px"; });
-    box(bub, "abs", { left: WIDE / 2 - 40, top: 378, width: 60, height: 60, background: "#FFFDF6", borderRight: "5px solid #1E1A16", borderBottom: "5px solid #1E1A16", transform: "rotate(45deg)" });
+    box(bub, "abs", { left: uw / 2 - 40, top: uh - 42, width: 60, height: 60, background: "#FFFDF6", borderRight: "5px solid #1E1A16", borderBottom: "5px solid #1E1A16", transform: "rotate(45deg)" });
     hidden(bub);
-    tl.set(city.state, { p: 0.86, pull: 0.5, pin: 0, lift: 0 }, s.t0 - 0.17);
+    tl.set(city.state, { p: 0.86, pull: 0.5, pin: 0, lift: F.town.endLift }, s.t0 - 0.17);
     tl.to(city.state, { p: 1, pull: 0.72, duration: 0.6, ease: "power2.out" }, s.t0);
     tl.to(city.state, { pull: 0.8, duration: Math.max(0.1, s.t1 - s.t0 - 0.6), ease: "none" }, s.t0 + 0.6);
     tl.to(city.state, { pin: 1, duration: 0.4, ease: "bounce.out" }, s.t0 + 0.13);
     tl.fromTo(bub, { autoAlpha: 0, scale: 0.7, y: 80 }, { autoAlpha: 1, scale: 1, y: 0, duration: 0.3, ease: "back.out(1.7)" }, s.t0 + 0.23);
     if (s.bar) {
-      const bar = box(s.inner, "abs anton", { left: X0, top: 1130, width: WIDE, height: 200, background: "#F2C230", color: "#1E1A16", border: "5px solid #1E1A16", boxSizing: "border-box", textAlign: "center", lineHeight: "196px", borderRadius: 10, whiteSpace: "nowrap" });
-      fitLine(inLine(bar, s.bar), 150, 58, WIDE - 60);
+      const bar = box(s.inner, "abs anton", { left: rx, top: ry, width: rw, height: rh, background: "#F2C230", color: "#1E1A16", border: "5px solid #1E1A16", boxSizing: "border-box", textAlign: "center", lineHeight: rh - 4 + "px", borderRadius: 10, whiteSpace: "nowrap" });
+      fitLine(inLine(bar, s.bar), E.barMax, 58, rw - 60);
       hidden(bar);
       tl.fromTo(bar, { autoAlpha: 0, scaleX: 0.6 }, { autoAlpha: 1, scaleX: 1, duration: 0.26, ease: "back.out(1.5)" }, s.t0 + 0.43);
     }
@@ -596,10 +669,11 @@ const fonts = await Promise.all(["400 20px Anton", "800 20px Mont", "700 20px Co
   .concat(document.fonts.load("700 20px Peso", "\u20b1")));   // the peso sign of the typewriter lines (see scenes.css)
 if (fonts.some((got) => !got.length)) throw new Error("a font did not load");
 await document.fonts.ready; await logo.decode();
-/* a caption never swells or drifts, so its plate may take EDGE to EDGE + REACH. A long line is set smaller to fit:
+/* a caption never swells or drifts, so in a vertical frame its plate may take EDGE to EDGE + REACH (PLATE). In a wide
+   frame a line wider than PLATE is too long for the eye to take in at once, so it is set smaller. A long line is set smaller to fit:
    38 px holds any line the caption maker keeps whole, and the sizes under that are for one very long word, which is
    better small than no film at all */
-capText.forEach((text) => fitLine(text, 56, 30, REACH));
+capText.forEach((text) => fitLine(text, 56, 30, PLATE));
 scenes.forEach((s) => build[s.kind](s));
 if (misfits.length) throw new Error("text does not fit its box: " + misfits.join(" | "));
 

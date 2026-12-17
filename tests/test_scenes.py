@@ -354,11 +354,12 @@ def test_a_recap_of_three_rows_takes_shorter_rules_than_one_of_two():
     assert len(broken(rows(2, 91))) == 2
 
 
-def _safe_width() -> dict:
+def _safe_width(form: str = "vertical") -> dict:
     script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
-    line = re.search(r"^const X0 = (\d+), WIDE = (\d+), EDGE = (\d+), REACH = (\d+), GROW = ([\d.]+),", script, re.M)
-    assert line, "scenes.js no longer names its safe width in one line"
-    return dict(zip(("x0", "wide", "edge", "reach", "grow"), map(float, line.groups())))
+    line = re.search(rf"^  {form}: {{ X0: (\d+), WIDE: (\d+), EDGE: (\d+), REACH: (\d+),", script, re.M)
+    grow = re.search(r"^const .*GROW = ([\d.]+),", script, re.M)
+    assert line and grow, "scenes.js no longer names its safe width in one line"
+    return dict(zip(("x0", "wide", "edge", "reach", "grow"), map(float, line.groups() + grow.groups())))
 
 
 def test_no_box_with_words_is_laid_out_past_the_button_column():
@@ -430,6 +431,7 @@ def test_a_faulty_plan_is_refused_before_any_file_is_written(tmp_path, monkeypat
 
 @pytest.mark.parametrize("printed, error", [
     ('{"ok": true}', None),
+    ('{"ok": true}\nERROR: The process "4" not found.', None),        # what Windows may print after closing the browser
     ('noise\n{"ok": false, "error": "text does not fit its box: X"}', "text does not fit its box: X"),
     ('{"ok": "yes"}', "could not be built"),
     ("", "could not be checked"),
@@ -572,26 +574,27 @@ def test_on_the_real_page_no_box_passes_the_button_column_at_any_time(tmp_path):
         assert left <= said["left"] and said["right"] <= right, (name, said)
     made = page.build_project(charted(), tmp_path / "old")
     text = made.read_text(encoding="utf-8")
-    assert text.count("const X0 = 90, WIDE = 800,") == 1
-    made.write_text(text.replace("const X0 = 90, WIDE = 800,", "const X0 = 70, WIDE = 940,"), encoding="utf-8")
+    assert text.count("X0: 90, WIDE: 800,") == 1
+    made.write_text(text.replace("X0: 90, WIDE: 800,", "X0: 70, WIDE: 940,"), encoding="utf-8")
     said = page.confirm(tmp_path / "old", edges=True)
     assert said["right"] > right and said["widest"], said
-    caption = "capText.forEach((text) => fitLine(text, 56, 30, REACH));"    # a caption is a box with words too
+    caption = "capText.forEach((text) => fitLine(text, 56, 30, PLATE));"    # a caption is a box with words too
     assert text.count(caption) == 1 and text.count("#caps{position:absolute;left:0;top:1452px;width:980px;") == 1
     long_caption = worst()
     made = page.build_project(long_caption, tmp_path / "caption")
     said = page.confirm(tmp_path / "caption", edges=True)
     assert left <= said["left"] and said["right"] <= right, said
-    wide = made.read_text(encoding="utf-8").replace(caption, caption.replace("REACH", "1000"))
+    wide = made.read_text(encoding="utf-8").replace(caption, caption.replace("PLATE", "1000"))
     made.write_text(wide.replace("top:1452px;width:980px;", "top:1452px;width:1080px;")
                     .replace(".cap{position:absolute;left:0;width:980px;", ".cap{position:absolute;left:0;width:1080px;"),
                     encoding="utf-8")
     said = page.confirm(tmp_path / "caption", edges=True)
     assert said["right"] > right and "Constitution" in said["widest"], said
     made = page.build_project(charted(), tmp_path / "old")
-    chips = "const CHIP = 376, CX = EDGE + REACH - CHIP,"
-    assert text.count(chips) == 1
-    made.write_text(text.replace(chips, "const CHIP = 428, CX = 612,"), encoding="utf-8")
+    chips = "CHIP = M.chip, CX = EDGE + REACH - CHIP,"
+    assert text.count(chips) == 1 and text.count("map: { chip: 376,") == 1
+    made.write_text(text.replace(chips, "CHIP = M.chip, CX = 612,").replace("map: { chip: 376,", "map: { chip: 428,"),
+                    encoding="utf-8")
     said = page.confirm(tmp_path / "old", edges=True)
     assert said["right"] > right, said
 
@@ -661,3 +664,117 @@ def test_the_typewriter_lines_take_their_peso_sign_from_a_face_that_has_one():
     copied = [line for line in css.splitlines() if "Cour" in line and "@font-face" not in line and "#fol" not in line]
     assert len(copied) == 3 and all("Cour,Peso" in line for line in copied)
     assert '"700 20px Peso", "\\u20b1"' in script                # the page waits for it like any other face
+
+
+def wide(sp: dict) -> dict:
+    """The same plan laid out for a 1920 x 1080 landscape video."""
+    return {**sp, "format": "wide"}
+
+
+def test_a_plan_names_its_format_and_one_that_names_none_is_vertical():
+    for base in (plan, charted, worst, shelled, widest):
+        assert spec.check(wide(base())) == [], base.__name__
+        assert spec.check({**base(), "format": "vertical"}) == [], base.__name__
+    assert spec.format_of(plan()) == "vertical" and spec.format_of(wide(plan())) == "wide"
+    for odd in ("square", "Wide", "", None, 16, ["wide"]):
+        assert any("format must be one of vertical, wide" in p for p in spec.check({**plan(), "format": odd})), odd
+    assert set(page.FORMATS) == set(spec.FORMATS) and page.SIZE == (1080, 1920) and page.SAFE == (60, 918)
+    assert page.FORMATS["wide"]["size"] == (1920, 1080)
+
+
+def test_a_wide_page_is_marked_wide_and_a_format_the_plan_contradicts_is_refused(tmp_path, monkeypatch):
+    fake_files(tmp_path, monkeypatch)
+    text = page.build_project(wide(plan()), tmp_path / "wide").read_text(encoding="utf-8")
+    assert text.startswith('<!doctype html><html class="wide"><head>') and 'data-width="1920" data-height="1080"' in text
+    written = json.loads(text[text.index("window.SPEC = ") + 14:text.index(";</script>")])
+    assert written["format"] == "wide" and (written["width"], written["height"]) == (1920, 1080)
+    text = page.build_project(plan(), tmp_path / "asked", fmt="wide").read_text(encoding="utf-8")
+    assert '<html class="wide">' in text and '"format": "wide"' in text
+    text = page.build_project(plan(), tmp_path / "plain").read_text(encoding="utf-8")
+    assert text.startswith("<!doctype html><html><head>") and '"format"' not in text and 'data-width="1080"' in text
+    with pytest.raises(page.PlanError, match="laid out as 'wide', and 'vertical' was asked for"):
+        page.build_project(wide(plan()), tmp_path / "clash", fmt="vertical")
+    with pytest.raises(page.PlanError, match="is not a format"):
+        page.build_project(plan(), tmp_path / "odd", fmt="square")
+    with pytest.raises(page.PlanError, match="format must be one of"):
+        page.build_project({**plan(), "format": "square"}, tmp_path / "bad")
+    assert not (tmp_path / "clash").exists() and not (tmp_path / "bad").exists()
+
+
+def test_a_wide_page_is_rendered_at_its_own_size(tmp_path, monkeypatch):
+    fake_files(tmp_path, monkeypatch)
+    calls = []
+    monkeypatch.setattr(page, "confirm", lambda project, limit=180: {"ok": True})
+    monkeypatch.setattr(atlas, "_hyperframes", lambda *a, **k: None)
+    monkeypatch.setattr(atlas, "edge_bars", lambda out: [])
+    monkeypatch.setattr(page.subprocess, "run", lambda args, **k: calls.append(args))
+    page.render(wide(plan()), tmp_path / "work", tmp_path / "out.mp4")
+    text = (tmp_path / "work" / "scenes" / "index.html").read_text(encoding="utf-8")
+    assert 'data-width="1920" data-height="1088"' in text                 # 1080 is captured as 1088, then cropped
+    assert any("h264_metadata=crop_right=0:crop_bottom=8" in a for a in calls[-1])
+
+
+def test_no_box_with_words_is_laid_out_outside_the_wide_safe_area():
+    """The same sums for the wide frame: a box at its largest, in a scene drifted to 1.03 about (960, 475) and moved
+    18 px, stays inside the wide safe area, and every box the layout table places stays clear of the caption band."""
+    w, (left, right) = _safe_width("wide"), page.FORMATS["wide"]["safe"]
+    drift = lambda x: 960 + (x - 960) * 1.03                 # noqa: E731
+    mid = w["x0"] + w["wide"] / 2
+    assert mid == 960
+    assert drift(mid - w["wide"] / 2 * w["grow"]) >= left and drift(mid + w["wide"] / 2 * w["grow"]) <= right
+    assert drift(w["edge"]) >= left and drift(w["edge"] + w["reach"]) <= right
+    band = page.FORMATS["wide"]["band"]
+    low = lambda y: 475.2 + (y - 475.2) * 1.03 + 18          # noqa: E731
+    script = (page.RUNTIME / "scenes.js").read_text(encoding="utf-8")
+    row = script[script.index("  wide: {"):script.index("};", script.index("  wide: {"))]
+    for name in ("quote", "map", "graph"):                   # the feet of the layouts that reach furthest down
+        foot = float(re.search(rf"{name}: {{[^}}]*foot: (\d+)", row).group(1))
+        assert low(foot + 20) < band[0], name                # 20: a sheet that swells grows down from its top
+    css = (page.RUNTIME / "scenes.css").read_text(encoding="utf-8")
+    assert ".wide #caps{top:924px;width:1920px}" in css and "PLATE: 1400," in row
+
+
+@pytest.mark.skipif(bool(_real_browser()), reason=_real_browser() or "ready")
+def test_on_the_real_wide_page_every_box_stays_in_the_safe_area_and_clear_of_the_captions(tmp_path):
+    """Plays the real wide page through and measures every box at least half shown, twenty times a second: every
+    template, the longest texts, the widest letters, the blank sheets, and beats on every scene. Every box with words
+    stays inside x 96 to 1824 and y 54 to 1026, no box of a template reaches the caption band, and the captions stand
+    in that band, one line, centred, on a plate no wider than PLATE."""
+    (left, right), (top, bottom), (band_top, band_bottom) = (page.FORMATS["wide"][k] for k in ("safe", "rows", "band"))
+    for name, sp in (("good", _beaten(charted())), ("worst", _beaten(worst())), ("widest", widest()),
+                     ("shells", shelled())):
+        page.build_project(wide(sp), tmp_path / name)
+        said = page.confirm(tmp_path / name, edges=True, fmt="wide")
+        assert said["format"] == "wide"
+        assert left <= said["left"] and said["right"] <= right, (name, said)
+        assert top <= said["top"] and said["bottom"] <= bottom, (name, said)
+        assert said["boxes_bottom"] < band_top, (name, said)
+        assert band_top <= said["caps_top"] and said["caps_bottom"] <= band_bottom, (name, said)
+        assert said["caps_right"] - said["caps_left"] <= 1400, (name, said)
+        assert abs(said["caps_left"] + said["caps_right"] - 1920) <= 2, (name, said)     # centred on the frame
+    with pytest.raises(page.PlanError, match="laid out as 'wide', and 'vertical' was asked for"):
+        page.confirm(tmp_path / "good", fmt="vertical")
+
+
+@pytest.mark.skipif(bool(_real_browser()), reason=_real_browser() or "ready")
+def test_the_real_wide_page_catches_a_box_made_too_wide_or_too_low(tmp_path):
+    """The measures can fail: the wide page with its boxes made wider than the safe width, with the quote sheet run
+    down into the caption band, and with the caption plate made narrower than the longest caption."""
+    (_, right), (band_top, _) = page.FORMATS["wide"]["safe"], page.FORMATS["wide"]["band"]
+    made = page.build_project(wide(charted()), tmp_path / "w")
+    text = made.read_text(encoding="utf-8")
+    assert text.count("X0: 160, WIDE: 1600,") == 1
+    made.write_text(text.replace("X0: 160, WIDE: 1600,", "X0: 100, WIDE: 1720,"), encoding="utf-8")
+    said = page.confirm(tmp_path / "w", edges=True)
+    assert said["right"] > right and said["widest"], said
+    low = "quote: { top: 196, least: 330, foot: 846,"
+    assert text.count(low) == 1
+    made.write_text(text.replace(low, low.replace("846", "960")), encoding="utf-8")
+    said = page.confirm(tmp_path / "w", edges=True)
+    assert said["boxes_bottom"] > band_top and "one form is enough" in said["boxes_lowest"], said
+    made = page.build_project(wide(worst()), tmp_path / "caption")      # its caption is as long as the check allows
+    text = made.read_text(encoding="utf-8")
+    assert text.count("PLATE: 1400,") == 1
+    made.write_text(text.replace("PLATE: 1400,", "PLATE: 500,"), encoding="utf-8")
+    with pytest.raises(page.PlanError, match="text does not fit its box: Section 3"):
+        page.confirm(tmp_path / "caption")

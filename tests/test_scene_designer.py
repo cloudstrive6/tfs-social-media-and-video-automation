@@ -2181,11 +2181,39 @@ def test_work_begun_in_another_look_keeps_that_look(tmp_path, monkeypatch, begun
     assert pipeline._use_scenes(item(), d) is False and not (d / "format.json").exists()
 
 
-def test_scenes_are_for_shorts_only(tmp_path, monkeypatch):
+def test_the_shorts_switch_does_not_turn_on_long_videos(tmp_path, monkeypatch):
+    # long videos have their own switch, video.scenes_long_form (see tests/test_scenes_long.py); a sample may force
+    # either kind with TFS_SAMPLE_FORMAT=scenes
     monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": True}})
     monkeypatch.setenv("TFS_SAMPLE_FORMAT", "scenes")
-    assert pipeline._use_scenes(item("sample-long_form-1", "long_form"), tmp_path / "a") is False
+    assert pipeline._use_scenes(item("long_form-2026-12-20", "long_form"), tmp_path / "a") is False
     assert pipeline._use_scenes(item(), tmp_path / "b") is True
+    assert pipeline._use_scenes(item("sample-long_form-1", "long_form"), tmp_path / "c") is True
+    assert pipeline._use_scenes(item("x", "carousel"), tmp_path / "d") is False
+
+
+def test_a_short_is_asked_and_planned_with_no_piece():
+    words, starts, total = timing()
+    body = json.loads(sd.ask(script(), DOSSIER, words, starts, total, "2 IDs?", []))
+    assert "piece" not in body and body["script"][-1]["seconds"] == round(total - sd.END - starts[-1], 2)
+    plan, problems = plan_of(good())
+    assert problems == [] and "piece" not in plan
+    assert sd.make_plan(good(), script(), words, starts, total, "sample-vertical-1", "@TheFilipinoStandard",
+                        None, "")[0] == plan
+
+
+def test_refused_tries_are_kept_per_piece(tmp_path):
+    assert sd._tries(tmp_path / "scenes_design.json").name == "scenes_tries.json"
+    assert sd._tries(tmp_path / "d.json").name == "scenes_tries.json"
+    assert sd._tries(tmp_path / "scenes_design_07.json").name == "scenes_tries_07.json"
+
+
+def test_a_piece_without_an_ending_loses_the_ending_lines_it_was_given():
+    made = good()
+    assert sd._fit(made, "") is made and sd._fit(made, "last") is made
+    for piece in ("first", "middle"):
+        fitted = sd._fit(made, piece)
+        assert (fitted.end_bubble, fitted.end_bar) == ([], "") and fitted.parts == made.parts
 
 
 def routes(monkeypatch, scenes):

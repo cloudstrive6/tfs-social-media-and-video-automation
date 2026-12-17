@@ -119,6 +119,9 @@ video:
   # Scene templates for Shorts (HyperFrames, fixed layouts, every word checked against the fact check). While true,
   # Shorts are made and posted in this look only (owner, 2026-12-16). A sample can force it with TFS_SAMPLE_FORMAT=scenes.
   scenes_vertical: true      # the only look for Shorts: a refused or faulty plan fails the item, nothing else is posted
+  # Scene templates for long videos (16:9, designed and drawn in pieces of a few script scenes, then joined). Off until
+  # the cloud trial passes and the owner says so. A sample can force it with TFS_SAMPLE_FORMAT=scenes.
+  scenes_long_form: false
   # Scene templates still on trial. A Short that will be posted is not offered these, and a plan that uses one is
   # refused. Only a sample may show them. This list can only add names: map and graph are also on trial in code
   # (TRIAL_KINDS in pipeline.py), so a missing or mistyped line here never lets one through. Taking a template off

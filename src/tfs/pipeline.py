@@ -226,20 +226,23 @@ def _use_mixed(item: dict, d: Path) -> bool:
 
 
 def _use_scenes(item: dict, d: Path) -> bool:
-    """Scene templates (vertical only). Chosen once per item and locked in format.json. Off in production until
-    video.scenes_vertical is true; a sample can force it with TFS_SAMPLE_FORMAT=scenes."""
+    """Scene templates, for Shorts and long videos. Chosen once per item and locked in format.json. Off in production
+    until video.scenes_vertical (Shorts) or video.scenes_long_form (long videos) is true; a sample can force it with
+    TFS_SAMPLE_FORMAT=scenes."""
     fmt = d / "format.json"
     if fmt.exists():
         try:
             return json.loads(fmt.read_text(encoding="utf-8")).get("format") == "scenes"
         except (OSError, ValueError):
             return False
-    if item.get("kind") != "vertical":
+    kind = item.get("kind")
+    if kind not in ("vertical", "long_form"):
         return False
     if any((d / name).exists() for name in ("atlas.json", "mixed.json", "video.mp4")):
         return False                                # work already begun in another look keeps that look
     sample = item["id"].startswith("sample-") and (env("TFS_SAMPLE_FORMAT") or "").strip().lower() == "scenes"
-    if not (sample or channel().get("video", {}).get("scenes_vertical") is True):
+    key = "scenes_vertical" if kind == "vertical" else "scenes_long_form"
+    if not (sample or channel().get("video", {}).get(key) is True):
         return False
     d.mkdir(parents=True, exist_ok=True)
     fmt.write_text(json.dumps({"format": "scenes"}, indent=1) + "\n", encoding="utf-8")
@@ -688,11 +691,189 @@ def _scenes_video(item: dict, d: Path, script: Script, hook_text: str = "") -> l
     return starts
 
 
+LONG_FORMAT = "wide"     # the one place a long video's format is named: every piece plan is made in it and checked so
+
+
+def _renderer() -> list[Path]:
+    """The files that decide how a plan is drawn: a change to any of them draws every piece again."""
+    from .media.scenes import page as scenes_page
+
+    return [scenes_page.RUNTIME / "scenes.js", scenes_page.RUNTIME / "scenes.css", Path(scenes_page.__file__)]
+
+
+def _drawn_from(plan: dict) -> str:
+    """What a piece's picture was drawn from: its plan and the renderer's own files, byte for byte."""
+    import hashlib
+
+    from .agents.scene_designer import _sha
+
+    return _sha(plan, [f.name + ":" + hashlib.sha256(f.read_bytes()).hexdigest() for f in _renderer()])
+
+
+def _pieces_fit(pieces: list[dict]) -> float:
+    """The film's length, once every piece is checked to last exactly its window: a piece shorter or longer than
+    the time between its start and the next piece's would shift every piece after it against the sound. Fails
+    loudly, naming the piece."""
+    for p in pieces[:-1]:
+        if abs(p["plan"]["duration"] - round(p["t1"] - p["t0"], 3)) > 0.0005:
+            raise RuntimeError(f"piece {p['n']} lasts {p['plan']['duration']} s, and its window from {p['t0']} to "
+                               f"{p['t1']} is {round(p['t1'] - p['t0'], 3)} s: the pieces after it would drift")
+    total = round(pieces[-1]["t0"] + pieces[-1]["plan"]["duration"], 3)
+    summed = round(sum(p["plan"]["duration"] for p in pieces), 3)
+    if abs(total - summed) > 0.0005:
+        raise RuntimeError(f"the film is {total} s, and its {len(pieces)} pieces add up to {summed} s")
+    return total
+
+
+def _piece_notes(images: dict, sub: Script) -> str:
+    """The review's notes that one piece of a long video is given: those on its own script scenes, and any that are
+    on no scene (the thumbnail's excepted). A note on another piece's scene does not send this one back."""
+    ids = {str(sc.id) for sc in sub.scenes}
+    return "".join(f"\n- {k}: {n}" for k, n in sorted(images.items())
+                   if k in ids or (not str(k).isdigit() and k != "thumbnail"))
+
+
+def _join(parts: list[Path], out: Path) -> Path:
+    """The pieces' pictures joined end to end with the concat demuxer, the streams copied, never encoded again."""
+    import subprocess
+
+    listing = out.with_name(out.stem + "_parts.txt")
+    listing.write_text("".join("file '" + p.resolve().as_posix().replace("'", "'\\''") + "'\n" for p in parts),
+                       encoding="utf-8")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-c",
+                    "copy", str(out)], check=True)
+    return out
+
+
+def _seconds(path: Path) -> float:
+    """The length of a video file, as its container gives it."""
+    import subprocess
+
+    said = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                          capture_output=True, text=True, check=True).stdout
+    return float(said.strip())
+
+
+def _scenes_long_video(item: dict, d: Path, script: Script, hook_text: str = "") -> list[float]:
+    """Scene templates for a long video: narrator (with the chapter pauses) -> the scene designer, piece by piece
+    (scene_designer.design_long) -> each piece drawn on its own -> the pictures joined -> SFX and music mix ->
+    master -> mux. A piece whose picture is already drawn from the same plan is not drawn again, so a resumed run or
+    a line voiced again redraws only what changed. Returns the scene starts in film time."""
+    import subprocess
+
+    import numpy as np
+
+    from .agents import scene_designer as sd
+    from .media import atlas_plan, sfx_v2
+    from .media.scenes import page as scenes_page
+
+    work = d / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    vcfg = channel()["tts"].get("voxcpm", {})              # same rule as the atlas look: local GPU first
+    deadline = datetime.fromisoformat(item["anchor_at"]) - timedelta(hours=float(vcfg.get("local_until_hours_before_slot", 5)))
+    if item["id"].startswith("sample-"):                     # dry runs never wait for the local GPU
+        deadline = now()
+    clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline, **_voice_who(item))
+    _check_names(item, d)
+    voice, starts, voiced, cards = atlas_plan.assemble(clips, script.scenes, "long_form")
+    words = sd.in_order(atlas_plan.caption_words(clips, starts))
+    longest = round(voiced + sd.tail(starts, voiced), 3)    # the most film the last piece may ask for after the voice
+    fixes = _fixes(d)
+    done = fixes.setdefault("replanned", {})
+    pending = {k: n for k, n in fixes["images"].items() if fixes["attempts"].get(k, 0) > done.get(k, 0)}
+    if pending:
+        done.update({k: fixes["attempts"][k] for k in pending})
+        (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
+    handle = str(channel().get("channel", {}).get("handle") or "")
+    pieces = sd.design_long(item, script, _dossier(d), words, starts, longest, cards, hook_text, handle, folder=d,
+                            notes=lambda sub: _piece_notes(fixes["images"], sub), kinds_off=_trial_kinds(item),
+                            voiced=voiced, days=relative_day.judged(d), form=LONG_FORMAT)
+    for p in pieces:
+        _no_trial_scene(item, p["plan"])
+    total = _pieces_fit(pieces)
+    voice = np.pad(voice.astype(np.float32), (0, max(0, int(total * atlas_plan.SR) - len(voice))))
+    (d / "scenes.json").write_text(json.dumps({"pieces": [{"t0": p["t0"], "plan": p["plan"]} for p in pieces],
+                                               "duration": total}, ensure_ascii=False, indent=1), encoding="utf-8")
+    drawn = []
+    for p in pieces:
+        out = work / f"piece_{p['n']:02d}.mp4"
+        mark, sha = out.with_suffix(".sha"), _drawn_from(p["plan"])
+        if not (out.exists() and mark.exists() and mark.read_text(encoding="utf-8").strip() == sha):
+            out.unlink(missing_ok=True)
+            mark.unlink(missing_ok=True)
+            scenes_page.render(p["plan"], work / f"piece_{p['n']:02d}", out)
+            mark.write_text(sha, encoding="utf-8")
+            log.info("scenes %s: piece %d drawn", item["id"], p["n"])
+        drawn.append(out)
+    picture = _join(drawn, work / "picture.mp4")
+    want, got = round(sum(p["plan"]["duration"] for p in pieces), 3), _seconds(picture)
+    if abs(got - want) > 1 / 60 + 1e-3:
+        raise RuntimeError(f"the joined picture is {got:.3f} s, and its {len(pieces)} pieces add up to {want:.3f} s: "
+                           "more than a frame apart, so picture and sound would drift")
+    at = {sc.id: i for i, sc in enumerate(script.scenes)}
+    shots, cues = [], []
+    for p in pieces:
+        own = [sc for sc in script.scenes if sc.id in set(p["scenes"])]
+        mine = script.model_copy(update={"scenes": own})
+        shots += sd.shotlist(p["plan"], mine, [round(starts[at[sc.id]] - p["t0"], 3) for sc in own]).shots
+        if p["t0"]:                                          # a new piece opens on a new template: a swish there too
+            cues.append({"k": "split", "t0": round(max(0.0, p["t0"] - 0.1), 3), "t1": round(p["t0"] + 0.2, 3)})
+        cues += [{**c, "t0": round(c["t0"] + p["t0"], 3), "t1": round(c["t1"] + p["t0"], 3)}
+                 for c in sd.cues(p["plan"])]
+    cues.sort(key=lambda c: c["t0"])
+    (d / "shots.json").write_text(ShotList(shots=shots).model_dump_json(indent=1), encoding="utf-8")
+    (d / "atlas_shots.json").unlink(missing_ok=True)       # qa.py must not take review frames from atlas cue data
+    mixed, report = sfx_v2.mix(voice, cues, total,
+                               music_text=" ".join(str((item.get("data") or {}).get(k) or "")
+                                                  for k in ("title", "working_title", "angle", "topic")),
+                               music_seed=str(item["id"]))
+    raw, mastered = work / "mix_raw.wav", work / "mix.wav"
+    sfx_v2.write_wav(raw, mixed)
+    lufs, peak = sfx_v2.master(raw, mastered)
+    report.update(lufs=lufs, peak=peak, format="scenes")
+    (d / "sound_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str),
+                                         encoding="utf-8")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(picture), "-i", str(mastered), "-map", "0:v",
+                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "video.mp4")],
+                   check=True)
+    render.srt(clips, starts, d / "captions.srt")
+    log.info("scenes %s: %d pieces (%d fallbacks), %.1f s, %.1f LUFS, peak %.1f", item["id"], len(pieces),
+             sum(p["fallback"] for p in pieces), total, lufs, peak)
+    return starts
+
+
+def _hook_moment(saved: dict) -> float:
+    """A second of a long video in the scene look when its hook card is fully shown: well into the first scene, after
+    its prop has landed, and before the scene gives way."""
+    first = saved["pieces"][0]
+    s = first["plan"]["scenes"][0]
+    t0, t1 = float(s["t0"]), float(s["t1"])
+    t = max(t0 + 0.7 * (t1 - t0), float(s.get("prop_t", t0)) + 0.4)
+    return round(first["t0"] + min(t, t1 - 0.1), 2)
+
+
 def _build_scenes(item: dict, d: Path, script: Script, hook: HookReview) -> tuple[Path, list[float], Path | None, str]:
     video, starts_file = d / "video.mp4", d / "starts.json"
+    long = item.get("kind") == "long_form"
     if not video.exists():
-        starts_file.write_text(json.dumps(_scenes_video(item, d, script, hook.on_screen_hook_text)))
-    return video, json.loads(starts_file.read_text()), None, "(no custom thumbnail)"
+        make = _scenes_long_video if long else _scenes_video
+        starts_file.write_text(json.dumps(make(item, d, script, hook.on_screen_hook_text)))
+    starts = json.loads(starts_file.read_text())
+    if not long:
+        return video, starts, None, "(no custom thumbnail)"
+    import subprocess
+
+    plan = cached(d / "thumbnails.json", ThumbnailPlan, lambda: packaging.thumbnails(item, script))
+    best = plan.concepts[0]
+    art = d / "thumb_art.png"
+    if not art.exists():                              # a frame of the finished film, with the hook card fully shown
+        t = _hook_moment(json.loads((d / "scenes.json").read_text(encoding="utf-8")))
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(t), "-i", str(video), "-frames:v", "1",
+                        str(art)], check=True)
+    thumb_path = d / "thumbnail.jpg"
+    if not thumb_path.exists():
+        compose.thumbnail(art, best.overlay_text, thumb_path)
+    return video, starts, thumb_path, best.moment
 
 
 AUDIO_EXTRA_ROUNDS = 2  # extra re-voice rounds when only the narration still has a major problem

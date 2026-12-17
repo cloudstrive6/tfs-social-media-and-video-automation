@@ -1,11 +1,15 @@
 /* Loads a built scene page in the engine's own browser and prints what the page says about itself, as one JSON line:
-   {"ok": true} once the page has built its film, or {"ok": false, "error": "..."} with the reason.
+   {"ok": true, "format": "vertical"} once the page has built its film (with the format it was laid out in), or
+   {"ok": false, "error": "..."} with the reason. The browser window is the size of the page's own frame.
    The browser is given the page's files straight from its folder. No web server is started and no request leaves this
    machine: anything that is not a file of the page is refused.
    With a third word, `edges`, a page that built is also played through, and the line gains how far its boxes
    reach: {"left": .., "right": .., "widest": ".."} are the lowest left edge and the highest right edge, in page
    pixels, of anything at least half shown inside a scene, and of the caption plates, at any sampled time (twenty a second), and the words of
-   the boxes that reached furthest (`widest` to the right, `leftmost` to the left). The drawings (svg) are left out: only boxes can carry words.
+   the boxes that reached furthest (`widest` to the right, `leftmost` to the left). The same up and down: `top`,
+   `bottom`, `highest`, `lowest`. The boxes of the scenes alone reach down to `boxes_bottom` (`boxes_lowest`), and the
+   caption plates span `caps_left` to `caps_right` and `caps_top` to `caps_bottom`, so a test can hold each against
+   the caption band. The drawings (svg) are left out: only boxes can carry words.
    Usage: node scenes_confirm.mjs <browser file> <page folder> [edges] */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -40,14 +44,18 @@ try {
   page.on("pageerror", (e) => errors.push(String((e && e.message) || e)));
   await page.setRequestInterception(true);
   page.on("request", give);
-  await page.setViewport({ width: 1080, height: 1920 });
+  const sized = /data-width="(\d+)" data-height="(\d+)"/.exec(await readFile(path.join(root, "index.html"), "utf8"));
+  await page.setViewport({ width: sized ? +sized[1] : 1080, height: sized ? +sized[2] : 1920 });
   await page.goto(HOME + "index.html", { waitUntil: "load", timeout: 60000 });
   await page.waitForFunction(() => document.documentElement.dataset.scenes || document.documentElement.dataset.scenesError,
     { timeout: 60000 }).catch(() => {});
-  said = await page.evaluate(() => ({ ok: document.documentElement.dataset.scenes === "ok", error: document.documentElement.dataset.scenesError || "" }));
+  said = await page.evaluate(() => ({ ok: document.documentElement.dataset.scenes === "ok", error: document.documentElement.dataset.scenesError || "",
+    format: (window.SPEC && window.SPEC.format) || "vertical" }));
   if (!said.ok && !said.error) said.error = errors.join(" | ") || "its script never finished";
   if (said.ok && extra === "edges") Object.assign(said, await page.evaluate(() => {
-    const tl = window.__film.tl, total = tl.duration(), found = { left: 1080, right: 0, widest: "", leftmost: "" };
+    const tl = window.__film.tl, total = tl.duration(), W = innerWidth, H = innerHeight;
+    const found = { left: W, right: 0, widest: "", leftmost: "", top: H, bottom: 0, highest: "", lowest: "",
+      boxes_bottom: 0, boxes_lowest: "", caps_left: W, caps_right: 0, caps_top: H, caps_bottom: 0 };
     const shown = (node) => {
       let seen = 1;
       for (let n = node; n && n.id !== "stage"; n = n.parentElement) {
@@ -67,6 +75,14 @@ try {
         if (r.width < 1 || r.height < 1) return;
         if (r.left < found.left) { found.left = r.left; found.leftmost = said(t, node); }
         if (r.right > found.right) { found.right = r.right; found.widest = said(t, node); }
+        if (r.top < found.top) { found.top = r.top; found.highest = said(t, node); }
+        if (r.bottom > found.bottom) { found.bottom = r.bottom; found.lowest = said(t, node); }
+        if (!node.closest("#caps")) {
+          if (r.bottom > found.boxes_bottom) { found.boxes_bottom = r.bottom; found.boxes_lowest = said(t, node); }
+          return;
+        }
+        found.caps_left = Math.min(found.caps_left, r.left); found.caps_right = Math.max(found.caps_right, r.right);
+        found.caps_top = Math.min(found.caps_top, r.top); found.caps_bottom = Math.max(found.caps_bottom, r.bottom);
       });
     }
     return found;

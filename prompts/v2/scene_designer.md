@@ -42,6 +42,12 @@ out. A quote is only for words the dossier itself shows inside quotation marks; 
 - `dossier`: the research. It is the only evidence for facts and the only place a quote may come from.
 - `shortest_seconds`: the least time each template needs.
 - `review_notes`, when present: faults the review team found in the last render. Fix them inside these rules.
+- `piece`, when present: this script is one piece of a long video (8 to 15 minutes, landscape), designed on its own
+  like a Short. Times count from the piece's own start. `which` is `first`, `middle` or `last`. When `opens_on_hook`
+  is false, the film has already opened before this piece: do not use `hook` (it is in `kinds_off`) and start on the
+  template that fits the first scene. When `has_ending` is false, the film goes on after this piece: return
+  `end_bubble` as an empty list and no `end_bar`, and your last part runs to the end of the piece (`seconds`). A piece
+  that opens a chapter may start with a quiet chapter pause before its first words; its first part covers it.
 
 ## What you return
 - `labels`: one for every source you use. `source` is its id (`S1`). `label` is its short name, at most 60
