@@ -11,7 +11,7 @@ import shutil
 from datetime import timedelta
 from pathlib import Path
 
-from . import db, notify, pipeline, state
+from . import db, notify, pipeline, state, voice_probe
 from .agents import editor, trend_scout
 from .config import data_dir, env, now, schedule
 from .slots import Unit
@@ -32,6 +32,8 @@ def run(kind: str = "vertical") -> Path:
 
 def _run(kind: str) -> Path:
     topic = (env("TFS_SAMPLE_TOPIC") or "").strip()
+    if topic == voice_probe.TOPIC:         # no piece is made: five lines voiced merged and singly, for the owner's ear
+        return voice_probe.run(data_dir() / "sample_out")
     if topic:
         db.add_topics([{"title": topic, "momentum_score": 100, "why_now": "requested sample topic"}])
     else:
