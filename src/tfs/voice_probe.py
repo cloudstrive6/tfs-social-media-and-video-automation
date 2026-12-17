@@ -4,11 +4,15 @@ unit and once line by line, so the owner can hear the two side by side before me
 Nothing is planned, written, rendered or posted. Both passes go through the day's request ledger as a sample of a
 long-form, so the Short's share of the day is never touched. The lines are from a Short that was fact-checked and
 published; the probe adds no new claim.
+
+Every whole take of a merged unit is kept as it was heard (`takes/`), cut or refused, with what the listener wrote
+down for it: a refused take is the one the owner most needs to hear, and the pipeline itself throws it away.
 """
 from __future__ import annotations
 
 import json
 import logging
+import shutil
 from pathlib import Path
 
 TOPIC = "voice-probe"
@@ -34,7 +38,20 @@ def run(out: Path) -> Path:
     gem = ((channel().get("tts") or {}).get("gemini") or {})
     report = {"provider": (channel().get("tts") or {}).get("provider"), "model": gem.get("model"),
               "voice": gem.get("voice"), "lines": LINES}
-    real = voice_units._raw
+    real, score = voice_units._raw, voice_units.vx.score_take
+    kept: list[dict] = []
+
+    def keep(text, data, tmp, tag):
+        pick = score(text, data, tmp, tag)
+        if str(tag).startswith("unit_"):                   # a whole take of a merged unit, before any cut
+            (out / "takes").mkdir(exist_ok=True)
+            shutil.copy2(pick["path"], out / "takes" / f"{tag}.wav")
+            kept.append({"file": f"takes/{tag}.wav", "sent": text, "heard": pick["heard"],
+                         "match": round(pick["match"], 3), "duration": round(pick["dur"], 3),
+                         "words": [[w, round(s, 3), round(e, 3)] for w, s, e in pick["words"]]})
+        return pick
+
+    voice_units.vx.score_take = keep
     try:
         for name, merged in (("merged", True), ("single", False)):
             voice_units._raw = lambda merged=merged: {**real(), "long_form": merged}
@@ -46,8 +63,9 @@ def run(out: Path) -> Path:
                 logging.getLogger(__name__).exception("voice probe: the %s pass failed", name)
                 report[name] = {"error": f"{type(exc).__name__}: {str(exc)[:300]}"}
     finally:
-        voice_units._raw = real
+        voice_units._raw, voice_units.vx.score_take = real, score
         logging.getLogger("tfs.media").removeHandler(handler)
         handler.close()
+    report["takes"] = kept
     (out / "probe.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
     return out
