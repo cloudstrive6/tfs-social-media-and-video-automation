@@ -271,6 +271,19 @@ def test_a_caption_never_breaks_inside_a_number_phrase():
     assert all(len(c["text"]) <= spec.CAPTION for c in sd.captions(digits, 10.0))   # too long to keep whole
 
 
+def test_a_number_phrase_wider_than_the_safe_width_breaks_where_it_stands():
+    """Found in a cloud trial on 2026-12-17: `Section 3(6) ng 1987 Constitution,` was kept whole, 33 characters, and
+    its plate ran under the platform's buttons. A held line is now no longer than what fits at full size."""
+    said = ("Ayon sa Article 11, Section 3(6) ng 1987 Constitution, two-thirds ng lahat ng senador ang "
+            "kailangan.").split()
+    words = [{"w": w, "t0": 0.4 * i, "t1": 0.4 * i + 0.3, "brk": w.endswith(".")} for i, w in enumerate(said)]
+    lines = [c["text"] for c in sd.captions(words, 0.4 * len(said) + 1)]
+    assert " ".join(lines).split() == said
+    assert all(len(line) <= spec.CAPTION_HOLD for line in lines), lines
+    assert "Section 3(6) ng 1987" in lines and "Article 11," in " ".join(lines)
+    assert spec.CAPTION_HOLD < spec.CAPTION
+
+
 def test_words_keep_the_order_they_were_spoken_in():
     words = [{"w": "9", "t0": 1.0, "t1": 1.2}, {"w": "to", "t0": 1.5, "t1": 1.6}, {"w": "5,", "t0": 1.4, "t1": 1.9}]
     kept = sd.in_order(words)
@@ -3192,3 +3205,27 @@ def test_a_changed_or_cut_number_is_refused_with_its_cause_in_plain_words(rule, 
     found = sd.fact_problems(card, script(), DOSSIER + f"- {source} [S2]\n", "2 IDs?")
     assert len(found) == 1 and "card 1 rule 1" in found[0] and why in found[0], found
     assert sd._copied("WORDS THAT ARE NOT THERE", [source]) == "WORDS THAT ARE NOT THERE"     # no cause is made up
+
+
+def test_a_quote_that_ends_at_its_full_stop_before_the_closing_mark_is_whole():
+    """Found in two cloud trials on 2026-12-17: an entry kept as a quoted line carries its own closing quotation
+    mark, and a quote copied to the sentence's full stop was told it `goes on '"'`. Each time that cost one of the
+    five tries, and the designer answered by copying the stray mark into the quote."""
+    entry = ['> "Each Senator, as his name is called, shall rise in his place and answer: guilty or not guilty." '
+             '"A second sentence follows it here."']
+    assert sd._quote_problem("shall rise in his place and answer: guilty or not guilty.", entry) == ""
+    assert sd._quote_problem("Each Senator, as his name is called, shall rise in his place and answer: guilty or "
+                             "not guilty.", entry) == ""
+    cut = sd._quote_problem("shall rise in his place and answer: guilty", entry)
+    assert "stops in the middle of its sentence" in cut            # a real cut is still refused
+    middle = "stops in the middle of its sentence"
+    assert middle in sd._quote_problem("The Senate adopted Rule no.",
+                                       ['> "The Senate adopted Rule no." 21 of its rules today'])
+    for passage, short in (                                        # a stop inside brackets or inner marks ends nothing
+            ('> "All fees (filing, service, etc.) shall be paid only if the court orders it."',
+             "All fees (filing, service, etc."),
+            ('> "The trial is held as provided in (Sec. 3.) of the Constitution unless the House withdraws."',
+             "The trial is held as provided in (Sec. 3."),
+            ("> \"He asked the chamber 'Is the President guilty?' before any vote was taken.\"",
+             "He asked the chamber 'Is the President guilty?")):
+        assert middle in sd._quote_problem(short, [passage]), short

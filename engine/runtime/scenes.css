@@ -34,10 +34,11 @@ html,body{margin:0;padding:0;background:#1E1A16;overflow:hidden}
    never reaches the commas and full stops of the line above */
 .mark{--w:0%;background:linear-gradient(#F2C230,#F2C230) no-repeat 0 50%/var(--w) 100%}
 .rule .mark{background-position:0 53%;background-size:var(--w) 64%}
-#caps{position:absolute;left:0;top:1452px;width:1080px;height:90px}
+/* the captions stand on the same middle line as the cards (x = 490), inside the safe width (see scenes.js) */
+#caps{position:absolute;left:0;top:1452px;width:980px;height:90px}
 /* white words on an ink plate, the same ink as the cards' lines: they read on cream, on teal and over the town,
    with no outline to thicken the letters or close the gaps between words */
-.cap{position:absolute;left:0;width:1080px;text-align:center;top:0;font:800 56px/1.2 Mont,sans-serif;color:#fff;white-space:nowrap;word-spacing:.08em;visibility:hidden}
+.cap{position:absolute;left:0;width:980px;text-align:center;top:0;font:800 56px/1.2 Mont,sans-serif;color:#fff;white-space:nowrap;word-spacing:.08em;visibility:hidden}
 .cap span{display:inline-block;background:#1E1A16;padding:7px 26px 9px;border-radius:12px}
 #logo{position:absolute;left:44px;top:150px;width:92px;height:92px;border-radius:50%;opacity:.92}
 #fol{position:absolute;left:170px;top:163px;height:66px;line-height:68px;padding:0 22px;background:#F2C230;color:#1E1A16;font:700 38px/68px Cour;visibility:hidden}

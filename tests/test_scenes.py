@@ -576,6 +576,19 @@ def test_on_the_real_page_no_box_passes_the_button_column_at_any_time(tmp_path):
     made.write_text(text.replace("const X0 = 90, WIDE = 800,", "const X0 = 70, WIDE = 940,"), encoding="utf-8")
     said = page.confirm(tmp_path / "old", edges=True)
     assert said["right"] > right and said["widest"], said
+    caption = "capText.forEach((text) => fitLine(text, 56, 30, REACH));"    # a caption is a box with words too
+    assert text.count(caption) == 1 and text.count("#caps{position:absolute;left:0;top:1452px;width:980px;") == 1
+    long_caption = worst()
+    made = page.build_project(long_caption, tmp_path / "caption")
+    said = page.confirm(tmp_path / "caption", edges=True)
+    assert left <= said["left"] and said["right"] <= right, said
+    wide = made.read_text(encoding="utf-8").replace(caption, caption.replace("REACH", "1000"))
+    made.write_text(wide.replace("top:1452px;width:980px;", "top:1452px;width:1080px;")
+                    .replace(".cap{position:absolute;left:0;width:980px;", ".cap{position:absolute;left:0;width:1080px;"),
+                    encoding="utf-8")
+    said = page.confirm(tmp_path / "caption", edges=True)
+    assert said["right"] > right and "Constitution" in said["widest"], said
+    made = page.build_project(charted(), tmp_path / "old")
     chips = "const CHIP = 376, CX = EDGE + REACH - CHIP,"
     assert text.count(chips) == 1
     made.write_text(text.replace(chips, "const CHIP = 428, CX = 612,"), encoding="utf-8")

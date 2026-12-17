@@ -73,7 +73,7 @@ def confirm(project: Path, limit: float = 180, edges: bool = False) -> dict:
     folder: no web server is started. What it prints goes to a file, not a pipe, so a browser left running can never
     keep this waiting past the limit.
 
-    With `edges` the page is also played through, and the answer says how far its boxes reach to the left and the
+    With `edges` the page is also played through, and the answer says how far its boxes and captions reach to the left and the
     right at their largest, counted from when they are half shown (`left`, `right`, `leftmost`, `widest`).
     Rendering does not ask for it: the tests do, and hold the answer against SAFE."""
     node = shutil.which("node") or "node"
