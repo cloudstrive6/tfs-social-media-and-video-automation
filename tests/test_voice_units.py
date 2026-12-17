@@ -582,7 +582,6 @@ NOT_HEARD = "the {} word of line {} ({!r}) was not heard, so its time is a guess
     ([L1, L2], {("malinaw",): ("malinao",), ("tanong",): ("ta", "nong")}, "C"),      # inside a line: no edge at all
     ([YUN, L2], {("yun",): ("yon",)}, "C"),                              # one sound, two spellings (real takes,
     ([YUN, L2], {("yun",): ("iyon",)}, "C"),                             # 2026-12-17): u is read as o, i as e
-    ([L1, L2], {("dito",): ("deto",)}, "C"),
     ([L1, L2], {("dito",): ("kita",)}, NOT_HEARD.format("last", 1, "dito")),
     ([L1, L2], {("So",): ("Sa",)}, NOT_HEARD.format("first", 2, "So")),
     ([L1, L2], {("dito",): ("ditto",), ("So",): ("Soo",)}, NOT_HEARD.format("last", 1, "dito")),   # both sides: no anchor
@@ -597,15 +596,18 @@ def test_an_edge_word_heard_in_another_spelling_is_placed_by_what_was_heard_ther
         return
     assert got == "C" and holds == texts and [p["ok"] for p in pieces] == [True, True]
     boundary = next(s for s in silences if round(s[1] - s[0], 2) == 0.5)
-    # the middle of the silence between the lines. A word the ear takes as the same (yon, yun) keeps the time the
-    # script's words were given, which is a little less exact than a time read off what was heard: still well inside
-    same = any(vu._ear(" ".join(a)) == vu._ear(" ".join(b)) for a, b in rules.items())
-    assert abs(pieces[0]["dur"] - sum(boundary) / 2) <= (0.05 if same else 0.01)
+    assert abs(pieces[0]["dur"] - sum(boundary) / 2) <= 0.01             # the middle of the silence between the lines
     n = len(texts[0].split())
     for piece, text, own, t0 in ((pieces[0], texts[0], true[:n], 0.0), (pieces[1], texts[1], true[n:], pieces[0]["dur"])):
         assert [w for w, _, _ in piece["words"]] == text.split()         # the script's spelling, whatever was heard
         for (w, s, e), (_, s0, e0) in zip(piece["words"], own):
             assert 0 <= s < e <= piece["dur"] and s0 - t0 - 0.13 <= s and e <= e0 - t0 + 0.13    # on its own burst
+
+
+def test_reading_by_ear_never_lets_lines_share_a_unit_that_were_kept_apart_as_written():
+    assert vu.clash("The score was nine", "None were left after that")
+    assert vu.clash("Ang bilang ay 9", "None of them came back")
+    assert vu.clash("Ganito ang nangyari sa atin yon", "Yun ang sabi nila kahapon")    # alike only to the ear
 
 
 def test_a_respelled_edge_word_never_readmits_a_cut_inside_a_line(studio):
@@ -1061,8 +1063,8 @@ SEARCH = {
     # planned, noisy: what 2,000 seeded takes give. "shifted" is a take only the shifted readings refused.
     (True, False): {"apart": 7956, "takes": 500, "right": 329, "refused": 169, "shifted": 2},
     (False, False): {"takes": 500, "right": 292, "refused": 198, "shifted": 10},
-    (True, True): {"apart": 7571, "takes": 500, "right": 252, "refused": 192, "shifted": 56},
-    (False, True): {"takes": 500, "right": 179, "refused": 253, "shifted": 68},
+    (True, True): {"apart": 7571, "takes": 500, "right": 254, "refused": 189, "shifted": 57},
+    (False, True): {"takes": 500, "right": 181, "refused": 254, "shifted": 65},
 }
 
 

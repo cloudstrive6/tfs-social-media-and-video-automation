@@ -130,13 +130,17 @@ EAR = str.maketrans("ui", "oe")   # Tagalog writes one sound two ways: yon and y
 def _ear(text: str) -> list[str]:
     """The spoken tokens of a text as the ear takes them: `norm`, with u read as o and i as e. The listener writes
     a Tagalog word in whichever of its spellings it likes (found on real takes, 2026-12-17: every merged take was
-    refused because `yon` came back as `yun`). Only the checks that ask whether an edge word was heard read words
-    this way; the score of a line against its neighbours' words does not."""
+    refused because `yon` came back as `yun`). Only the checks that ask whether two edge words are the same word
+    read this way (_alike, _flat). Whether a word was heard where it was timed (_heard_at) and the score of a line
+    against its neighbours' words (nearest_shift) read the words as written."""
     return [token.translate(EAR) for token in vx.norm(text)]
 
 
 def _alike(a: str, b: str) -> bool:
-    return difflib.SequenceMatcher(None, " ".join(_ear(a)), " ".join(_ear(b)), autojunk=False).ratio() >= EDGE_MATCH
+    """Alike as written or alike to the ear. Either is enough, so reading by ear can only add to what is alike:
+    lines kept out of one unit as written (clash) are never let in by it."""
+    return (vx.letter_match(a, b) >= EDGE_MATCH
+            or difflib.SequenceMatcher(None, " ".join(_ear(a)), " ".join(_ear(b)), autojunk=False).ratio() >= EDGE_MATCH)
 
 
 def clash(before: str, after: str) -> bool:
@@ -267,8 +271,8 @@ def _heard_at(word: tuple, heard: list) -> bool:
     """True when this script word's time comes from words the listener really heard, not from a guess between its
     neighbours: some heard word shares a spoken token with it and lies inside its time."""
     w, s, e = word
-    mine = set(_ear(w))
-    return any(s - 0.002 <= hs and he <= e + 0.002 and mine & set(_ear(hw)) for hw, hs, he in heard)
+    mine = set(vx.norm(w))                   # as written: a word heard in another spelling has only a guessed time,
+    return any(s - 0.002 <= hs and he <= e + 0.002 and mine & set(vx.norm(hw)) for hw, hs, he in heard)   # and _edges re-times it
 
 
 def _flat(words: list[str]) -> str:
