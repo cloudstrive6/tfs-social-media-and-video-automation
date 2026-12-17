@@ -580,7 +580,9 @@ NOT_HEARD = "the {} word of line {} ({!r}) was not heard, so its time is a guess
     ([L1, DPWH], {("D-P-W-H",): ("DPWH",)}, "C"),                        # letters heard as one word
     ([L1, L2], {("dito",): ("rito",)}, "C"),
     ([L1, L2], {("malinaw",): ("malinao",), ("tanong",): ("ta", "nong")}, "C"),      # inside a line: no edge at all
-    ([YUN, L2], {("yun",): ("iyon",)}, NOT_HEARD.format("last", 1, "yun")),          # 0.57 alike: under EDGE_MATCH
+    ([YUN, L2], {("yun",): ("yon",)}, "C"),                              # one sound, two spellings (real takes,
+    ([YUN, L2], {("yun",): ("iyon",)}, "C"),                             # 2026-12-17): u is read as o, i as e
+    ([L1, L2], {("dito",): ("deto",)}, "C"),
     ([L1, L2], {("dito",): ("kita",)}, NOT_HEARD.format("last", 1, "dito")),
     ([L1, L2], {("So",): ("Sa",)}, NOT_HEARD.format("first", 2, "So")),
     ([L1, L2], {("dito",): ("ditto",), ("So",): ("Soo",)}, NOT_HEARD.format("last", 1, "dito")),   # both sides: no anchor
@@ -595,7 +597,10 @@ def test_an_edge_word_heard_in_another_spelling_is_placed_by_what_was_heard_ther
         return
     assert got == "C" and holds == texts and [p["ok"] for p in pieces] == [True, True]
     boundary = next(s for s in silences if round(s[1] - s[0], 2) == 0.5)
-    assert abs(pieces[0]["dur"] - sum(boundary) / 2) <= 0.01             # the middle of the silence between the lines
+    # the middle of the silence between the lines. A word the ear takes as the same (yon, yun) keeps the time the
+    # script's words were given, which is a little less exact than a time read off what was heard: still well inside
+    same = any(vu._ear(" ".join(a)) == vu._ear(" ".join(b)) for a, b in rules.items())
+    assert abs(pieces[0]["dur"] - sum(boundary) / 2) <= (0.05 if same else 0.01)
     n = len(texts[0].split())
     for piece, text, own, t0 in ((pieces[0], texts[0], true[:n], 0.0), (pieces[1], texts[1], true[n:], pieces[0]["dur"])):
         assert [w for w, _, _ in piece["words"]] == text.split()         # the script's spelling, whatever was heard
@@ -1054,10 +1059,10 @@ def search(studio, seed, takes, planned=True, noisy=False):
 
 SEARCH = {
     # planned, noisy: what 2,000 seeded takes give. "shifted" is a take only the shifted readings refused.
-    (True, False): {"apart": 7972, "takes": 500, "right": 328, "refused": 170, "shifted": 2},
+    (True, False): {"apart": 7956, "takes": 500, "right": 329, "refused": 169, "shifted": 2},
     (False, False): {"takes": 500, "right": 292, "refused": 198, "shifted": 10},
-    (True, True): {"apart": 7309, "takes": 500, "right": 254, "refused": 189, "shifted": 57},
-    (False, True): {"takes": 500, "right": 181, "refused": 254, "shifted": 65},
+    (True, True): {"apart": 7571, "takes": 500, "right": 252, "refused": 192, "shifted": 56},
+    (False, True): {"takes": 500, "right": 179, "refused": 253, "shifted": 68},
 }
 
 

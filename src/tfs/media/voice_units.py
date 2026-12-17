@@ -124,8 +124,19 @@ def _sayable(text: str) -> list[str]:
     return [w for w in text.split() if vx.norm(w)]
 
 
+EAR = str.maketrans("ui", "oe")   # Tagalog writes one sound two ways: yon and yun, noong and nung, lalaki and lalake
+
+
+def _ear(text: str) -> list[str]:
+    """The spoken tokens of a text as the ear takes them: `norm`, with u read as o and i as e. The listener writes
+    a Tagalog word in whichever of its spellings it likes (found on real takes, 2026-12-17: every merged take was
+    refused because `yon` came back as `yun`). Only the checks that ask whether an edge word was heard read words
+    this way; the score of a line against its neighbours' words does not."""
+    return [token.translate(EAR) for token in vx.norm(text)]
+
+
 def _alike(a: str, b: str) -> bool:
-    return vx.letter_match(a, b) >= EDGE_MATCH
+    return difflib.SequenceMatcher(None, " ".join(_ear(a)), " ".join(_ear(b)), autojunk=False).ratio() >= EDGE_MATCH
 
 
 def clash(before: str, after: str) -> bool:
@@ -256,12 +267,12 @@ def _heard_at(word: tuple, heard: list) -> bool:
     """True when this script word's time comes from words the listener really heard, not from a guess between its
     neighbours: some heard word shares a spoken token with it and lies inside its time."""
     w, s, e = word
-    mine = set(vx.norm(w))
-    return any(s - 0.002 <= hs and he <= e + 0.002 and mine & set(vx.norm(hw)) for hw, hs, he in heard)
+    mine = set(_ear(w))
+    return any(s - 0.002 <= hs and he <= e + 0.002 and mine & set(_ear(hw)) for hw, hs, he in heard)
 
 
 def _flat(words: list[str]) -> str:
-    return "".join(vx.norm(" ".join(words)))
+    return "".join(_ear(" ".join(words)))
 
 
 def _respelled(script: list[str], heard: list[str]) -> bool:
@@ -408,7 +419,7 @@ def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, d
             if not said[k]:                                    # only a mark is fitted in; a word was checked above
                 s = min(max(s, t0), t0 + d)
                 e = min(max(e, s), t0 + d)
-            own.append((w, round(s - t0, 3), round(e - t0, 3)))
+            own.append((w, round(s - t0, 3), min(round(e - t0, 3), d)))    # rounding never puts a word past the end
         piece = {"audio": y[a:b], "sr": sr, "dur": d, "words": own,
                  "heard": "", "match": 0.0, "rule": "", "ok": False,
                  "unit_heard": " ".join(w for w, s, e in pick["words"] if a <= (s + e) / 2 * sr < b)}
