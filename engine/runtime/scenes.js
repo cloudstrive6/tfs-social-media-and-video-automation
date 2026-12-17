@@ -596,7 +596,10 @@ const fonts = await Promise.all(["400 20px Anton", "800 20px Mont", "700 20px Co
   .concat(document.fonts.load("700 20px Peso", "\u20b1")));   // the peso sign of the typewriter lines (see scenes.css)
 if (fonts.some((got) => !got.length)) throw new Error("a font did not load");
 await document.fonts.ready; await logo.decode();
-capText.forEach((text) => fitLine(text, 56, 38, 1000));
+/* a caption never swells or drifts, so its plate may take EDGE to EDGE + REACH. A long line is set smaller to fit:
+   38 px holds any line the caption maker keeps whole, and the sizes under that are for one very long word, which is
+   better small than no film at all */
+capText.forEach((text) => fitLine(text, 56, 30, REACH));
 scenes.forEach((s) => build[s.kind](s));
 if (misfits.length) throw new Error("text does not fit its box: " + misfits.join(" | "));
 

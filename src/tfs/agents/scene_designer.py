@@ -1565,7 +1565,7 @@ def captions(words: list[dict], total: float) -> list[dict]:
             k = len(cur)                                     # the line breaks before word k
             while k > 0 and _held(cur[k - 1][0], cur[k][0] if k < len(cur) else text):
                 k -= 1
-            fits = len(" ".join([c[0] for c in cur[k:]] + [text])) <= spec.CAPTION and len(cur) - k < 5
+            fits = len(" ".join([c[0] for c in cur[k:]] + [text])) <= spec.CAPTION_HOLD and len(cur) - k < 5
             if k > 0 and fits:
                 groups.append(cur[:k])
                 cur = cur[k:]

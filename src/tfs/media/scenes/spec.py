@@ -23,6 +23,7 @@ ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 HANDLE = re.compile(r"@[A-Za-z0-9._]{1,30}")
 LAST = ("end", "sources")                     # the film may only stop on a frame that still has words on it
 CAPTION = 34                                  # characters in one caption line
+CAPTION_HOLD = 26                             # a line held together by a number: fits the safe width at 38 px or more
 # A graph value as its source writes it: digits with commas or a decimal point, a peso sign before or a percent
 # sign after. Nothing else, so the page can place it on the scale without guessing what a word means.
 AMOUNT = re.compile(r"(-?)(\u20b1?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%?)")

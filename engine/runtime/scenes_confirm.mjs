@@ -4,7 +4,7 @@
    machine: anything that is not a file of the page is refused.
    With a third word, `edges`, a page that built is also played through, and the line gains how far its boxes
    reach: {"left": .., "right": .., "widest": ".."} are the lowest left edge and the highest right edge, in page
-   pixels, of anything at least half shown inside a scene at any sampled time (twenty a second), and the words of
+   pixels, of anything at least half shown inside a scene, and of the caption plates, at any sampled time (twenty a second), and the words of
    the boxes that reached furthest (`widest` to the right, `leftmost` to the left). The drawings (svg) are left out: only boxes can carry words.
    Usage: node scenes_confirm.mjs <browser file> <page folder> [edges] */
 import { readFile } from "node:fs/promises";
@@ -61,7 +61,7 @@ try {
     for (let k = 0; k * 0.05 <= total; k++) {
       const t = Math.min(k * 0.05, total);
       tl.time(t);
-      document.querySelectorAll(".in *").forEach((node) => {
+      document.querySelectorAll(".in *, #caps span").forEach((node) => {
         if (!(node instanceof HTMLElement) || !shown(node)) return;
         const r = node.getBoundingClientRect();
         if (r.width < 1 || r.height < 1) return;

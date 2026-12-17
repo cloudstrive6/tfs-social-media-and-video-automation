@@ -271,6 +271,19 @@ def test_a_caption_never_breaks_inside_a_number_phrase():
     assert all(len(c["text"]) <= spec.CAPTION for c in sd.captions(digits, 10.0))   # too long to keep whole
 
 
+def test_a_number_phrase_wider_than_the_safe_width_breaks_where_it_stands():
+    """Found in a cloud trial on 2026-12-17: `Section 3(6) ng 1987 Constitution,` was kept whole, 33 characters, and
+    its plate ran under the platform's buttons. A held line is now no longer than what fits at full size."""
+    said = ("Ayon sa Article 11, Section 3(6) ng 1987 Constitution, two-thirds ng lahat ng senador ang "
+            "kailangan.").split()
+    words = [{"w": w, "t0": 0.4 * i, "t1": 0.4 * i + 0.3, "brk": w.endswith(".")} for i, w in enumerate(said)]
+    lines = [c["text"] for c in sd.captions(words, 0.4 * len(said) + 1)]
+    assert " ".join(lines).split() == said
+    assert all(len(line) <= spec.CAPTION_HOLD for line in lines), lines
+    assert "Section 3(6) ng 1987" in lines and "Article 11," in " ".join(lines)
+    assert spec.CAPTION_HOLD < spec.CAPTION
+
+
 def test_words_keep_the_order_they_were_spoken_in():
     words = [{"w": "9", "t0": 1.0, "t1": 1.2}, {"w": "to", "t0": 1.5, "t1": 1.6}, {"w": "5,", "t0": 1.4, "t1": 1.9}]
     kept = sd.in_order(words)
