@@ -106,8 +106,11 @@ video:
   mixed_vertical: false
   mixed_long_form: false
   # Scene templates for Shorts (HyperFrames, fixed layouts, every word checked against the fact check). While true,
-  # Shorts are made and posted in this look only (owner, 2026-12-16). A sample can force it with TFS_SAMPLE_FORMAT=scenes.
-  scenes_vertical: true      # the only look for Shorts: a refused or faulty plan fails the item, nothing else is posted
+  # Shorts are made and posted only in the looks of shorts_looks (owner, 2026-12-16 and 2026-12-18). A sample can force it with TFS_SAMPLE_FORMAT=scenes.
+  # The looks Shorts take in turn, one after the other (owner, 2026-12-18). Each Short's look is chosen when it is
+  # begun and locked; a look never stands in for another. Without this line: the scene look alone.
+  shorts_looks: [scenes, atlas]
+  scenes_vertical: true      # Shorts are made only in the looks above: a refused or faulty plan fails the item
   # Scene templates still on trial. A Short that will be posted is not offered these, and a plan that uses one is
   # refused. Only a sample may show them. This list can only add names: map and graph are also on trial in code
   # (TRIAL_KINDS in pipeline.py), so a missing or mistyped line here never lets one through. Taking a template off

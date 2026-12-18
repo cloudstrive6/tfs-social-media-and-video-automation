@@ -218,6 +218,47 @@ def _use_mixed(item: dict, d: Path) -> bool:
     return True
 
 
+SHORT_LOOKS = ("scenes", "atlas")     # the looks a Short may be made and posted in
+
+
+def _short_looks() -> list[str]:
+    """The looks real Shorts take in turn, while video.scenes_vertical is on (owner, 2026-12-18: the scene look and
+    the atlas look, one after the other). video.shorts_looks names them in order. A missing or mistyped list, or
+    one without the scene look, means the scene look alone, as before."""
+    video = channel().get("video", {})
+    if video.get("scenes_vertical") is not True:
+        return []
+    turn = video.get("shorts_looks")
+    if isinstance(turn, list) and "scenes" in turn and all(x in SHORT_LOOKS for x in turn):
+        return list(dict.fromkeys(turn))
+    if turn is not None:
+        log.warning("video.shorts_looks is not a list of %s with the scene look in it (%r): the scene look alone", SHORT_LOOKS, turn)
+    return ["scenes"]
+
+
+def _next_look(item: dict) -> str:
+    """The look this new Short takes: the one after the last Short's, or the first when nothing says."""
+    looks = _short_looks()
+    if len(looks) < 2:
+        return looks[0] if looks else ""
+    try:
+        last = db.last_look("vertical", item["id"])
+    except Exception:
+        log.exception("%s: could not read the last Short's look; taking the first", item["id"])
+        last = ""
+    return looks[(looks.index(last) + 1) % len(looks)] if last in looks else looks[0]
+
+
+def _lock_look(item: dict, d: Path, look: str) -> None:
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "format.json").write_text(json.dumps({"format": look}, indent=1) + "\n", encoding="utf-8")
+    try:
+        db.set_status(item["id"], item["status"], look=look, look_at=db.iso(now()))
+    except Exception:
+        log.exception("%s: could not save look=%s on the item; format.json still locks it", item["id"], look)
+    item.setdefault("data", {})["look"] = look
+
+
 def _use_scenes(item: dict, d: Path) -> bool:
     """Scene templates (vertical only). Chosen once per item and locked in format.json. Off in production until
     video.scenes_vertical is true; a sample can force it with TFS_SAMPLE_FORMAT=scenes."""
@@ -234,18 +275,15 @@ def _use_scenes(item: dict, d: Path) -> bool:
     sample = item["id"].startswith("sample-") and (env("TFS_SAMPLE_FORMAT") or "").strip().lower() == "scenes"
     if not (sample or channel().get("video", {}).get("scenes_vertical") is True):
         return False
-    d.mkdir(parents=True, exist_ok=True)
-    fmt.write_text(json.dumps({"format": "scenes"}, indent=1) + "\n", encoding="utf-8")
-    try:
-        db.set_status(item["id"], item["status"], look="scenes")
-    except Exception:
-        log.exception("scenes %s: could not save look=scenes on the item; format.json still locks it", item["id"])
-    item.setdefault("data", {})["look"] = "scenes"
+    if not _is_sample(item) and _next_look(item) == "atlas":    # this Short's turn is the atlas look: locked as that
+        _lock_look(item, d, "atlas")
+        return False
+    _lock_look(item, d, "scenes")
     return True
 
 
 class LookError(RuntimeError):
-    """A Short that is not in the scene look while that is the only look Shorts are made and posted in."""
+    """A Short that is not in one of the looks Shorts are made and posted in (_short_looks)."""
 
 
 class SceneFault(RuntimeError):
@@ -253,16 +291,17 @@ class SceneFault(RuntimeError):
 
 
 def _scenes_only(item: dict) -> bool:
-    """True for a real Short while video.scenes_vertical is on: the scene look or nothing (owner, 2026-12-16).
+    """True for a real Short while video.scenes_vertical is on: only the looks of _short_looks() are made and posted
+    (owner, 2026-12-16: the scene look or nothing; 2026-12-18: the scene and atlas looks in turn).
     Samples keep every look, so another look can still be tried without being posted."""
     return (item.get("kind") == "vertical" and not _is_sample(item)      # the same test that keeps a sample unbooked
             and channel().get("video", {}).get("scenes_vertical") is True)
 
 
-def _look(item_id: str) -> str:
+def _look(item_id: str, d: Path | None = None) -> str:
     """The look an item is locked to, or "" when nothing says."""
     try:
-        return str(json.loads((item_dir(item_id) / "format.json").read_text(encoding="utf-8")).get("format") or "")
+        return str(json.loads(((d or item_dir(item_id)) / "format.json").read_text(encoding="utf-8")).get("format") or "")
     except (OSError, ValueError, AttributeError):
         return ""
 
@@ -279,8 +318,9 @@ def _build_video(item: dict, d: Path, script: Script, hook: HookReview) -> tuple
             raise                                      # resumes later as usual, or a refused plan: never retried
         except Exception as e:                         # noqa: BLE001 - a fault while drawing (browser, encoder)
             raise SceneFault(f"{type(e).__name__}: {e}") from e
-    if _scenes_only(item):
-        raise LookError(f"{item['id']}: begun in another look; Shorts are made in the scene look only")
+    if _scenes_only(item) and _look(item["id"], d) not in _short_looks():       # no lock that can be read: not built
+        raise LookError(f"{item['id']}: begun in another look; Shorts are made in these looks only: "
+                        f"{', '.join(_short_looks())}")
     if _use_mixed(item, d):
         return _build_mixed(item, d, script, hook)
     return _build_atlas(item, d, script, hook)
@@ -1310,11 +1350,11 @@ def _publish_due() -> int:
         held = db.get_item(post["item_id"])
         out = any(o["status"] in ("submitted", "published") for o in db.posts_for_item(post["item_id"]))
         # a Short already out on one platform goes to the rest too (owner, 2026-12-16): never half a release
-        if held and _scenes_only(held) and _look(held["id"]) != "scenes" and not out:
-            db.finish_post(post["id"], "skipped", error="not in the scene look; Shorts post in that look only")
-            log.warning("%s: %s not posted, it is not in the scene look", post["item_id"], post["platform"])
-            _alert_once(f"look_{post['item_id']}", f"\u23ed\ufe0f {post['item_id']}: not posted, it is not in the scene "
-                        "look and Shorts post in that look only.", hours=48)
+        if held and _scenes_only(held) and _look(held["id"]) not in _short_looks() and not out:
+            db.finish_post(post["id"], "skipped", error="not in a look Shorts post in")
+            log.warning("%s: %s not posted, it is not in a look Shorts post in", post["item_id"], post["platform"])
+            _alert_once(f"look_{post['item_id']}", f"\u23ed\ufe0f {post['item_id']}: not posted, it is not in a look "
+                        f"Shorts post in ({', '.join(_short_looks())}).", hours=48)
             continue
         if now() - datetime.fromisoformat(post["slot_at"]) > timedelta(hours=6):
             db.finish_post(post["id"], "skipped", error="missed slot by >6h")

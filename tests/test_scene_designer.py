@@ -2188,6 +2188,164 @@ def test_scenes_are_for_shorts_only(tmp_path, monkeypatch):
     assert pipeline._use_scenes(item(), tmp_path / "b") is True
 
 
+BOTH = {"video": {"scenes_vertical": True, "shorts_looks": ["scenes", "atlas"]}}
+
+
+@pytest.mark.parametrize("last,takes", [("", "scenes"), ("atlas", "scenes"), ("scenes", "atlas"), ("mixed", "scenes")])
+def test_shorts_take_the_scene_and_atlas_looks_in_turn_and_the_choice_is_locked(tmp_path, monkeypatch, last, takes):
+    saved = []
+    monkeypatch.setattr(pipeline, "channel", lambda: BOTH)
+    monkeypatch.setattr(pipeline.db, "last_look", lambda kind, iid: last if kind == "vertical" else "scenes")
+    monkeypatch.setattr(pipeline.db, "set_status", lambda i, status, *a, **k: saved.append(k))
+    it, d = item(), tmp_path / "item"
+    assert pipeline._use_scenes(it, d) is (takes == "scenes")
+    assert json.loads((d / "format.json").read_text(encoding="utf-8")) == {"format": takes}
+    assert [k["look"] for k in saved] == [takes] and saved[0]["look_at"] and it["data"]["look"] == takes
+    monkeypatch.setattr(pipeline.db, "last_look", lambda kind, iid: takes)       # the turn moves on: this one stays
+    assert pipeline._use_scenes(it, d) is (takes == "scenes") and len(saved) == 1
+
+
+@pytest.mark.parametrize("turn", [None, "scenes, atlas", ["atlas"], ["scenes", "mixed"], [], ["scenes"]])
+def test_a_missing_or_mistyped_turn_list_means_the_scene_look_alone(tmp_path, monkeypatch, turn):
+    video = {"scenes_vertical": True} | ({} if turn is None else {"shorts_looks": turn})
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": video})
+    monkeypatch.setattr(pipeline.db, "last_look", lambda kind, iid: "scenes")
+    monkeypatch.setattr(pipeline.db, "set_status", lambda *a, **k: None)
+    assert pipeline._short_looks() == ["scenes"] and pipeline._use_scenes(item(), tmp_path / "item") is True
+
+
+def test_the_turn_list_does_nothing_while_the_switch_is_off_and_a_sample_takes_no_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": False, "shorts_looks": ["scenes", "atlas"]}})
+    assert pipeline._short_looks() == [] and pipeline._use_scenes(item(), tmp_path / "a") is False
+    assert not (tmp_path / "a" / "format.json").exists()
+    monkeypatch.setattr(pipeline, "channel", lambda: BOTH)
+    monkeypatch.setattr(pipeline.db, "last_look", lambda kind, iid: "scenes")
+    monkeypatch.setattr(pipeline.db, "set_status", lambda *a, **k: None)
+    real = item("sample-vertical-20261218-0900") | {"data": {"sample": True}}
+    assert pipeline._use_scenes(real, tmp_path / "b") is True
+    assert pipeline._use_scenes(item("sample-vertical-20261218-0900"), tmp_path / "c") is False   # the name alone: no sample
+
+
+def test_a_look_that_cannot_be_read_takes_the_first(tmp_path, monkeypatch):
+    def broken(kind, iid):
+        raise RuntimeError("database is locked")
+    monkeypatch.setattr(pipeline, "channel", lambda: BOTH)
+    monkeypatch.setattr(pipeline.db, "last_look", broken)
+    assert pipeline._next_look(item()) == "scenes"
+
+
+@pytest.mark.parametrize("lock,built", [({"format": "atlas"}, ["atlas"]), ({"format": "scenes"}, ["scenes"])])
+def test_with_both_looks_in_turn_a_short_is_built_in_its_own_locked_look(tmp_path, monkeypatch, lock, built):
+    called, _ = routes(monkeypatch, lambda c: lambda *a: c.append("scenes") or (Path("video.mp4"), [0.0], None, ""))
+    monkeypatch.setattr(pipeline, "channel", lambda: BOTH)
+    d = tmp_path / "item"
+    d.mkdir()
+    (d / "atlas.json" if built == ["atlas"] else d / "x.json").write_text("{}", encoding="utf-8")
+    if lock:
+        (d / "format.json").write_text(json.dumps(lock), encoding="utf-8")
+    pipeline._build_video(item(), d, script=None, hook=None)
+    assert called == built
+
+
+def test_with_both_looks_in_turn_the_mixed_look_is_still_refused(tmp_path, monkeypatch):
+    called, _ = routes(monkeypatch, lambda c: lambda *a: c.append("scenes"))
+    monkeypatch.setattr(pipeline, "channel", lambda: BOTH)
+    d = tmp_path / "item"
+    d.mkdir()
+    (d / "format.json").write_text(json.dumps({"format": "mixed"}), encoding="utf-8")
+    with pytest.raises(pipeline.LookError, match="these looks only: scenes, atlas"):
+        pipeline._build_video(item(), d, script=None, hook=None)
+    assert called == []
+
+
+@pytest.mark.parametrize("lock,posted", [({"format": "atlas"}, True), ({"format": "scenes"}, True),
+                                         ({"format": "mixed"}, False), (None, False), ("cut off", False)])
+def test_with_both_looks_in_turn_an_atlas_short_is_posted_and_a_mixed_one_is_not(tmp_path, monkeypatch, lock, posted):
+    it = item()
+    d = tmp_path / it["id"]
+    d.mkdir()
+    if lock:
+        (d / "format.json").write_text('{"format": "atl' if lock == "cut off" else json.dumps(lock), encoding="utf-8")
+    post = {"id": 7, "item_id": it["id"], "platform": "youtube_shorts", "slot_at": pipeline.now().isoformat()}
+    done = []
+    monkeypatch.setattr(pipeline, "channel", lambda: BOTH)
+    monkeypatch.setattr(pipeline, "item_dir", lambda i: tmp_path / i)
+    monkeypatch.setattr(pipeline.db, "queued_posts", lambda: [post])
+    monkeypatch.setattr(pipeline.db, "posts_for_item", lambda i: [post | {"status": "queued"}])
+    monkeypatch.setattr(pipeline.db, "get_item", lambda i: it)
+    monkeypatch.setattr(pipeline.db, "finish_post", lambda i, status, *a, **k: done.append((status, k.get("error", ""))))
+    monkeypatch.setattr(pipeline, "_due", lambda p: True)
+    monkeypatch.setattr(pipeline, "_publish_one", lambda p: ("published", "x"))
+    monkeypatch.setattr(pipeline, "_notify_live", lambda *a: None)
+    monkeypatch.setattr(pipeline, "reconcile", lambda: None)
+    monkeypatch.setattr(pipeline, "_alert_once", lambda *a, **k: None)
+    pipeline._publish_due()
+    assert [s for s, _ in done] == (["published"] if posted else ["skipped"])
+    if not posted:
+        assert done[0][1] == "not in a look Shorts post in"
+
+
+def test_an_old_short_with_no_lock_is_not_built_as_the_atlas_look(tmp_path, monkeypatch):
+    called, _ = routes(monkeypatch, lambda c: lambda *a: c.append("scenes"))
+    monkeypatch.setattr(pipeline, "channel", lambda: BOTH)
+    d = tmp_path / "item"
+    d.mkdir()
+    (d / "atlas.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(pipeline.LookError, match="these looks only: scenes, atlas"):
+        pipeline._build_video(item(), d, script=None, hook=None)
+    assert called == []
+
+
+def store(tmp_path, monkeypatch, rows):
+    from tfs import db
+    monkeypatch.setattr(db, "data_dir", lambda: tmp_path)
+    for iid, kind, status, data in rows:
+        db.upsert_item(iid, kind, "2026-12-17T12:30:00+08:00", status, data)
+    return db
+
+
+def test_the_last_look_is_the_newest_real_item_that_went_ahead(tmp_path, monkeypatch):
+    db = store(tmp_path, monkeypatch, [
+        ("2026-12-15-vert1", "vertical", "scheduled", {"look": "scenes"}),
+        ("2026-12-16-vert1", "vertical", "scheduled", {"look": "atlas"}),
+        ("2026-12-17-vert1", "vertical", "failed", {"look": "scenes"}),
+        ("2026-12-17-vert2", "vertical", "skipped", {"look": "scenes"}),
+        ("2026-12-17-long1", "long_form", "scheduled", {"look": "scenes"}),
+        ("2026-12-17-vert3", "vertical", "planned", {}),
+        ("sample-vertical-20261217", "vertical", "scheduled", {"look": "scenes"})])
+    assert db.last_look("vertical", "2026-12-18-vert1") == "atlas"
+    assert db.last_look("vertical", "2026-12-16-vert1") == "scenes"
+    assert db.last_look("vertical", "2026-12-15-vert1") == ""
+
+
+def test_the_turn_goes_by_when_a_look_was_locked_not_by_id(tmp_path, monkeypatch):
+    db = store(tmp_path, monkeypatch, [
+        ("2026-12-17-vert2", "vertical", "scheduled", {"look": "atlas"}),                 # from before times were kept
+        ("2026-12-18-vert1", "vertical", "planned", {"look": "scenes", "look_at": "2026-12-18T09:00:00+08:00"}),
+        ("2026-12-18-now-vertical-1000", "vertical", "planned", {})])
+    assert db.last_look("vertical", "2026-12-18-now-vertical-1000") == "scenes"   # its id sorts before vert1
+    assert db.last_look("vertical", "2026-12-18-vert0") == "scenes"               # begun after vert1, with a lower id
+    assert db.last_look("vertical", "2026-12-18-vert1") == "atlas"                # never its own look
+
+
+def test_two_shorts_begun_one_after_the_other_take_different_looks(tmp_path, monkeypatch):
+    db = store(tmp_path, monkeypatch, [("2026-12-18-vert0", "vertical", "planned", {}),
+                                       ("2026-12-18-vert1", "vertical", "planned", {})])
+    monkeypatch.setattr(pipeline, "channel", lambda: BOTH)
+    took = []
+    for iid in ("2026-12-18-vert1", "2026-12-18-vert0", "2026-12-18-vert1"):          # out of id order, one again
+        pipeline._use_scenes(db.get_item(iid), tmp_path / iid)
+        took.append(json.loads((tmp_path / iid / "format.json").read_text(encoding="utf-8"))["format"])
+    assert took == ["scenes", "atlas", "scenes"]
+
+
+def test_a_mistyped_turn_list_is_said_in_the_log(monkeypatch, caplog):
+    monkeypatch.setattr(pipeline, "channel", lambda: {"video": {"scenes_vertical": True, "shorts_looks": "scenes, atlas"}})
+    with caplog.at_level("WARNING"):
+        assert pipeline._short_looks() == ["scenes"]
+    assert "video.shorts_looks is not a list" in caplog.text
+
+
 def routes(monkeypatch, scenes):
     called = []
     done = (Path("video.mp4"), [0.0], None, "(no custom thumbnail)")
@@ -2234,7 +2392,7 @@ def test_a_short_begun_in_another_look_is_not_built_while_scenes_is_the_only_loo
     (d / "atlas.json").write_text("{}", encoding="utf-8")
     if lock:
         (d / "format.json").write_text(json.dumps(lock), encoding="utf-8")
-    with pytest.raises(pipeline.LookError):
+    with pytest.raises(pipeline.LookError, match="these looks only: scenes$"):
         pipeline._build_video(item(), d, script=None, hook=None)
     assert called == []
 
