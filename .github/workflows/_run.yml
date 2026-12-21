@@ -32,6 +32,11 @@ on:
         required: false
         type: string
         default: ""
+      look:
+        description: optional look for a `tfs post-now` vertical (atlas or scenes); blank = the usual turn
+        required: false
+        type: string
+        default: ""
       encrypt_to:
         description: base64 PEM public key; if set, data/sample_out is attached ENCRYPTED to it (public repo)
         required: false
@@ -84,6 +89,7 @@ jobs:
       TFS_SAMPLE_FORMAT: ${{ inputs.sample_format }}
       TFS_NOTE: ${{ inputs.note }}
       TFS_KIND: ${{ inputs.kind }}
+      TFS_LOOK: ${{ inputs.look }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

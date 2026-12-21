@@ -237,8 +237,12 @@ def _short_looks() -> list[str]:
 
 
 def _next_look(item: dict) -> str:
-    """The look this new Short takes: the one after the last Short's, or the first when nothing says."""
+    """The look this new Short takes: the owner's pick for a post-now request, else the one after the last
+    Short's, or the first when nothing says."""
     looks = _short_looks()
+    asked = (item.get("data") or {}).get("look_request")
+    if asked in looks:
+        return asked
     if len(looks) < 2:
         return looks[0] if looks else ""
     try:
@@ -1472,7 +1476,8 @@ def _owner_requests() -> bool:
         if req.get("type") != "post-now":
             continue
         try:
-            result = post_now.make(req.get("kind", "carousel"), req.get("topic", ""), req.get("note", ""))
+            look = {"look": req["look"]} if req.get("look") else {}
+            result = post_now.make(req.get("kind", "carousel"), req.get("topic", ""), req.get("note", ""), **look)
             log.info("post-now: %s", result)
         except UsageLimitError:
             state.add_request(req)                   # try again once the usage window reopens

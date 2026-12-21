@@ -16,21 +16,24 @@ from .slots import Unit
 log = logging.getLogger(__name__)
 
 
-def request(kind: str, topic: str, note: str = "") -> str:
+def request(kind: str, topic: str, note: str = "", look: str = "") -> str:
     """Queue the request (no concurrency lock): a production run that's going picks it up between pieces,
     otherwise the next run starts with it (runs start every 30 minutes)."""
     if not state.enabled():
         raise SystemExit("post-now: no R2 state bucket configured")
     if not topic.strip():
         raise SystemExit("post-now: a topic is required")
-    key = state.add_request({"type": "post-now", "kind": kind, "topic": topic.strip(), "note": note.strip()})
-    notify.send(f"📥 Post-now request queued ({kind}): {topic.strip()[:200]}\n"
+    req = {"type": "post-now", "kind": kind, "topic": topic.strip(), "note": note.strip()}
+    if look:
+        req["look"] = look
+    key = state.add_request(req)
+    notify.send(f"📥 Post-now request queued ({kind}{', ' + look + ' look' if look else ''}): {topic.strip()[:200]}\n"
                 "It's made at the next production run (within about 30 minutes, or right after the piece "
                 "being made now) and published everywhere as soon as it passes review.")
     return key
 
 
-def make(kind: str, topic: str, note: str = "") -> str:
+def make(kind: str, topic: str, note: str = "", look: str = "") -> str:
     """Inside a run (state already pulled): plan, produce and publish one requested piece."""
     if kind in paused_kinds():
         notify.send(f"⏸️ Post-now request not made: {kind} production is paused ({topic[:120]}).")
@@ -43,7 +46,7 @@ def make(kind: str, topic: str, note: str = "") -> str:
     if not editor.plan([unit]):
         return f"{unit.id}: the editor did not plan the piece"
     item = db.get_item(unit.id)
-    db.set_status(unit.id, item["status"], owner_request=request)
+    db.set_status(unit.id, item["status"], owner_request=request, **({"look_request": look} if look else {}))
     state.push()
     pipeline.produce(unit.id)
     state.push()
@@ -57,11 +60,11 @@ def make(kind: str, topic: str, note: str = "") -> str:
     return f"{unit.id}: " + "; ".join(f"{k} {v}" for k, v in sorted(posts.items()))
 
 
-def run(kind: str, topic: str, note: str = "") -> str:
+def run(kind: str, topic: str, note: str = "", look: str = "") -> str:
     """Standalone (holds the state itself): make and publish one piece now."""
     if not state.enabled():
         raise SystemExit("post-now: no R2 state bucket configured")
     if not topic.strip():
         raise SystemExit("post-now: a topic is required")
     state.pull()
-    return make(kind, topic, note)
+    return make(kind, topic, note, look)

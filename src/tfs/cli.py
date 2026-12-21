@@ -33,6 +33,8 @@ def main() -> None:
     pn.add_argument("--kind", choices=["vertical", "carousel"], default=os.environ.get("TFS_KIND") or "carousel")
     pn.add_argument("--topic", default=os.environ.get("TFS_SAMPLE_TOPIC", ""))
     pn.add_argument("--note", default=os.environ.get("TFS_NOTE", ""), help="extra guidance for the editor and researcher")
+    pn.add_argument("--look", choices=["", "atlas", "scenes"], default=(os.environ.get("TFS_LOOK") or "").strip().lower(),
+                    help="a vertical's look (blank = the usual turn)")
     pn.add_argument("--here", action="store_true", help="make it in this process instead of queueing it for a run")
     sub.add_parser("publish-file", help="publish one approved, already-made video now (publish/<id> in R2)").add_argument(
         "--key", required=True)
@@ -123,7 +125,7 @@ def main() -> None:
             print(make_sample(a.kind))
         case "post-now":
             from . import post_now
-            print(post_now.run(a.kind, a.topic, a.note) if a.here else post_now.request(a.kind, a.topic, a.note))
+            print(post_now.run(a.kind, a.topic, a.note, a.look) if a.here else post_now.request(a.kind, a.topic, a.note, a.look))
         case "publish-file":
             from .publish_file import run as publish_file
             publish_file(a.key)

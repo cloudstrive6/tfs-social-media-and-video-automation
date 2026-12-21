@@ -2226,6 +2226,32 @@ def test_the_turn_list_does_nothing_while_the_switch_is_off_and_a_sample_takes_n
     assert pipeline._use_scenes(item("sample-vertical-20261218-0900"), tmp_path / "c") is False   # the name alone: no sample
 
 
+@pytest.mark.parametrize("asked,last,takes", [("atlas", "atlas", "atlas"), ("scenes", "scenes", "scenes"),
+                                              ("mixed", "scenes", "atlas"), ("", "scenes", "atlas")])
+def test_an_owner_post_now_look_beats_the_turn_and_a_bad_one_is_ignored(tmp_path, monkeypatch, asked, last, takes):
+    monkeypatch.setattr(pipeline, "channel", lambda: BOTH)
+    monkeypatch.setattr(pipeline.db, "last_look", lambda kind, iid: last)
+    monkeypatch.setattr(pipeline.db, "set_status", lambda *a, **k: None)
+    it = item() | {"data": {"look_request": asked} if asked else {}}
+    assert pipeline._next_look(it) == takes
+    assert pipeline._use_scenes(it, tmp_path / "item") is (takes == "scenes")
+
+
+def test_a_post_now_look_is_queued_and_reaches_the_maker(monkeypatch):
+    from tfs import post_now, state
+    queued, made = [], []
+    monkeypatch.setattr(state, "enabled", lambda: True)
+    monkeypatch.setattr(state, "add_request", lambda req: queued.append(req) or "k")
+    monkeypatch.setattr(post_now.notify, "send", lambda text: None)
+    post_now.request("vertical", "VP nomination", "", "atlas")
+    post_now.request("vertical", "Other", "")
+    assert queued[0]["look"] == "atlas" and "look" not in queued[1]
+    monkeypatch.setattr(state, "take_requests", lambda: [queued.pop(0)] if queued else [])
+    monkeypatch.setattr(post_now, "make", lambda kind, topic, note, **k: made.append((topic, k)) or "ok")
+    assert pipeline._owner_requests()
+    assert made == [("VP nomination", {"look": "atlas"})]
+
+
 def test_a_look_that_cannot_be_read_takes_the_first(tmp_path, monkeypatch):
     def broken(kind, iid):
         raise RuntimeError("database is locked")
