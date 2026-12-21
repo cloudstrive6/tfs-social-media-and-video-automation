@@ -3,6 +3,8 @@
 # Every 5 minutes this checks for a due request. The request is moved to scheduled/done/ and that move is pushed
 # FIRST; only then does publish-file run for its key. One try per request: a failure is rerun by hand, never looped,
 # and a Telegram message says so. Files under publish-requests/scheduled/ never start publish-file.yml.
+# outside timer: cron-job.org "TFS publish-due timer (every 5 min)" (from 2026-12-21; GitHub's cron below is only a fallback
+# and has never fired in this repo). Two triggers at most; overlap is safe (concurrency group, done/ move pushed first).
 name: publish-due
 on:
   schedule:

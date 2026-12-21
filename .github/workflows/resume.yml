@@ -2,6 +2,7 @@
 # Fires Mon 5 Oct 2026 08:00 NZDT = Sun 4 Oct 19:00 UTC (GitHub may start scheduled runs a few minutes late),
 # switches `run` and `post-now` back on, starts a run, tells Telegram, then switches itself off.
 # Run it by hand (Actions -> resume -> Run workflow) to resume early.
+# outside timer: none (a one-off past date; run by hand if production needs resuming)
 name: resume
 on:
   schedule:
