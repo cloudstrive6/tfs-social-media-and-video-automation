@@ -16,6 +16,11 @@ on:
         description: optional guidance for the editor and researcher (angles, sources to look at)
         required: false
         default: ""
+      look:
+        description: optional look for a vertical (blank = the usual turn; atlas = the paper look; scenes = the scene look)
+        type: choice
+        options: ["", atlas, scenes]
+        default: ""
 jobs:
   run:
     uses: ./.github/workflows/_run.yml
@@ -26,4 +31,5 @@ jobs:
       topic: ${{ inputs.topic }}
       note: ${{ inputs.note }}
       kind: ${{ inputs.kind }}
+      look: ${{ inputs.look }}
     secrets: inherit

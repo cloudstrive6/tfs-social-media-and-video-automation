@@ -143,6 +143,26 @@ def count_before(kind: str, item_id: str) -> int:
                          (kind, item_id)).fetchone()["n"]
 
 
+def last_look(kind: str, item_id: str) -> str:
+    """The look of the item of this kind whose look was locked last, other than this one, or "". Samples, skipped
+    and failed items do not count: the turn is taken by what went ahead, so a Short that failed does not use up its
+    look's turn. By the time the look was locked (data.look_at), never by id: items are not always begun in id
+    order. Items from before the time was kept come after every item that has one, newest id first."""
+    with conn() as c:
+        rows = c.execute("SELECT id, data FROM items WHERE kind=? AND id<>? AND id NOT LIKE 'sample-%' "
+                         "AND status NOT IN ('skipped','failed')", (kind, item_id)).fetchall()
+    seen = []
+    for r in rows:
+        try:
+            data = json.loads(r["data"]) or {}
+        except (TypeError, ValueError):
+            continue
+        if data.get("look"):
+            seen.append((str(data.get("look_at") or ""), r["id"] if r["id"] < item_id else "", str(data["look"])))
+    seen = [s for s in seen if s[0] or s[1]]              # an untimed item with a later id is not "before" this one
+    return max(seen)[2] if seen else ""
+
+
 def set_status(item_id: str, status: str, error: str = "", **data_updates) -> None:
     item = get_item(item_id)
     item["data"].update(data_updates)

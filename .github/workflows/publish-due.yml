@@ -1,0 +1,65 @@
+# Cloud timer for one-off owner-approved posts (owner, 2026-12-21: scheduled posts must not depend on a home PC).
+# A request with an "at" time is committed to publish-requests/scheduled/<id>.json (see scripts/publish_due.py).
+# Every 5 minutes this checks for a due request. The request is moved to scheduled/done/ and that move is pushed
+# FIRST; only then does publish-file run for its key. One try per request: a failure is rerun by hand, never looped,
+# and a Telegram message says so. Files under publish-requests/scheduled/ never start publish-file.yml.
+name: publish-due
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-due
+  cancel-in-progress: false
+jobs:
+  due:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      key: ${{ steps.k.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: k
+        run: |
+          key=$(python3 scripts/publish_due.py .)
+          [ -n "$key" ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A publish-requests/scheduled
+          git commit -q -m "publish-due: $key is due, moved to scheduled/done before publishing"
+          git push -q origin HEAD:main
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: due
+    if: needs.due.outputs.key != ''
+    concurrency:                    # shared with publish-file.yml: one one-off publish at a time
+      group: publish-one-off
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_run.yml
+    with:
+      command: publish-file --key ${{ needs.due.outputs.key }}
+      needs_media: true
+    secrets: inherit
+  alert:
+    needs: [due, publish]
+    if: always() && needs.due.outputs.key != '' && needs.publish.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          KEY: ${{ needs.due.outputs.key }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$TOKEN" ] && [ -n "$CHAT" ] || { echo "no Telegram secrets"; exit 1; }
+          curl -fsS -o /dev/null "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT}" \
+            --data-urlencode "text=Scheduled post ${KEY} was due but its publish job did not finish. It will not be tried again by itself: check the platforms, then rerun by hand. ${RUN}"

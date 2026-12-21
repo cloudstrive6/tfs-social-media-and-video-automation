@@ -16,14 +16,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      # ':(glob)' so the star stops at a slash: requests under scheduled/ belong to the cloud timer (publish-due.yml)
       - id: k
         run: |
-          f=$(git diff --name-only --diff-filter=A HEAD~1 HEAD -- 'publish-requests/*.json' | head -1)
+          f=$(git diff --name-only --diff-filter=A HEAD~1 HEAD -- ':(glob)publish-requests/*.json' | head -1)
           [ -n "$f" ] || { echo "no new request"; exit 0; }
           echo "key=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['key'])" "$f")" >> "$GITHUB_OUTPUT"
   publish:
     needs: find
     if: needs.find.outputs.key != ''
+    concurrency:                  # shared with publish-due.yml: one one-off publish at a time
+      group: publish-one-off
+      cancel-in-progress: false
     uses: ./.github/workflows/_run.yml
     with:
       command: publish-file --key ${{ needs.find.outputs.key }}

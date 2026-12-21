@@ -117,8 +117,11 @@ video:
   mixed_vertical: false
   mixed_long_form: false
   # Scene templates for Shorts (HyperFrames, fixed layouts, every word checked against the fact check). While true,
-  # Shorts are made and posted in this look only (owner, 2026-12-16). A sample can force it with TFS_SAMPLE_FORMAT=scenes.
-  scenes_vertical: true      # the only look for Shorts: a refused or faulty plan fails the item, nothing else is posted
+  # Shorts are made and posted only in the looks of shorts_looks (owner, 2026-12-16 and 2026-12-18). A sample can force it with TFS_SAMPLE_FORMAT=scenes.
+  # The looks Shorts take in turn, one after the other (owner, 2026-12-18). Each Short's look is chosen when it is
+  # begun and locked; a look never stands in for another. Without this line: the scene look alone.
+  shorts_looks: [scenes, atlas]
+  scenes_vertical: true      # Shorts are made only in the looks above: a refused or faulty plan fails the item
   # Scene templates for long videos (16:9, designed and drawn in pieces of a few script scenes, then joined). Off until
   # the cloud trial passes and the owner says so. A sample can force it with TFS_SAMPLE_FORMAT=scenes.
   scenes_long_form: false
