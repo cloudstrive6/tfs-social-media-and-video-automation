@@ -216,10 +216,12 @@ def voiced(studio):
 
 
 # ---------------------------------------------------------------- the switch and the config
-def test_the_switch_is_off_in_the_real_config_and_never_on_for_a_short(monkeypatch):
+def test_the_switch_is_on_for_long_videos_only_and_never_on_for_a_short(monkeypatch):
     units = channel()["tts"]["gemini"]["units"]
-    assert units == {"long_form": False, "max_lines": 5, "max_chars": 700, "min_gap_s": 0.15, "drift_s": 0.05}
+    assert units == {"long_form": True, "max_lines": 5, "max_chars": 700, "min_gap_s": 0.15, "drift_s": 0.05}
     monkeypatch.setattr(tts_gemini, "_cfg", lambda: {"units": units})
+    assert (vu.on("long_form"), vu.on("vertical"), vu.on(None)) == (True, False, False)
+    monkeypatch.setattr(tts_gemini, "_cfg", lambda: {"units": {**units, "long_form": False}})
     assert (vu.on("long_form"), vu.on("vertical"), vu.on(None)) == (False, False, False)
     assert vu.settings() == {"max_lines": 5, "max_chars": 700, "min_gap_s": 0.15, "drift_s": 0.05}
     monkeypatch.setattr(tts_gemini, "_cfg", lambda: {"units": {**units, "long_form": True}})

@@ -26,10 +26,11 @@ def test_the_probe_voices_the_same_lines_merged_then_singly_and_restores_the_swi
         return [Clip(out_dir / f"{s.id:03d}.wav", 1.5, [("a", 0.0, 0.5)]) for s in scenes]
 
     monkeypatch.setattr(tts, "synthesize", fake)
+    before = voice_units.on("long_form")
     out = voice_probe.run(tmp_path / "sample_out")
     assert seen == [("merged", "voice-probe-merged", "long_form", True, True, voice_probe.LINES),
                     ("single", "voice-probe-single", "long_form", True, False, voice_probe.LINES)]
-    assert voice_units._raw is real and voice_units.on("long_form") is False     # the switch in the config is untouched
+    assert voice_units._raw is real and voice_units.on("long_form") is before    # the switch in the config is untouched
     import json
     report = json.loads((out / "probe.json").read_text(encoding="utf-8"))
     assert [c["file"] for c in report["merged"]] == [f"merged/00{i}.wav" for i in range(1, 6)]

@@ -99,11 +99,11 @@ tts:
     # that day; a crashed run's reserve expires after reserve_hours.
     quota: {daily_requests: 100, reset_hour_utc: 8, short_reserve: 24, reserve_hours: 2}
     # Merged voice units (media/voice_units.py): several long-form lines of one chapter in one request, cut back
-    # into one clip a line at the silence between them. OFF; a Short never uses it. max_chars keeps one request
+    # into one clip a line at the silence between them. On for long videos (owner on the merged takes, 2026-12-17: "Merged sounds fine"); a Short never uses it. max_chars keeps one request
     # to about 110 spoken words (under a minute of audio); a take needs min_gap_s of silence at each line boundary,
     # between the end of one line's last word and the start of the next line's first word; drift_s is how far
     # the word times may be off on either side (it must stay under min_gap_s).
-    units: {long_form: false, max_lines: 5, max_chars: 700, min_gap_s: 0.15, drift_s: 0.05}
+    units: {long_form: true, max_lines: 5, max_chars: 700, min_gap_s: 0.15, drift_s: 0.05}
   # hybrid (owner, 2026-11-24): the local RTX 3080 worker (tools/voice_worker.py) narrates first; Modal only after the
   # deadline (slot minus local_until_hours_before_slot) or for lines the worker did not get right. Samples skip the wait.
   voxcpm: {mode: hybrid, takes: 1, seed: 19, threshold: 0.85, local_until_hours_before_slot: 5}
