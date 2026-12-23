@@ -19,6 +19,8 @@ TIKTOK_CAPTION, TIKTOK_PHOTO_TITLE = 2200, 90
 THREADS_TEXT = 500
 HASHTAG = re.compile(r"(?<!\w)#\w+")
 MENTION = re.compile(r"(?<!\w)@\w+")
+YOUTUBE_LINE = "Full explainers are on our YouTube (link in bio)."      # the owner's wording, 2026-12-23
+OLD_YOUTUBE_LINE = re.compile(r"\b(?:The\s+)?full\s+explainer\s+is\s+on\s+our\s+YouTube\s*\(link\s+in\s+bio\)\.?", re.I)
 
 
 def _no_angle(text: str) -> str:
@@ -80,7 +82,9 @@ def _keep_first(pattern: re.Pattern, text: str, limit: int) -> str:
 
 
 def instagram_caption(text: str) -> str:
-    t = _keep_first(HASHTAG, text or "", IG_HASHTAGS)
+    """Also puts the owner's wording in captions written before it changed."""
+    t = OLD_YOUTUBE_LINE.sub(YOUTUBE_LINE, text or "")
+    t = _keep_first(HASHTAG, t, IG_HASHTAGS)
     t = _keep_first(MENTION, t, IG_MENTIONS)
     return _cut_chars(t, IG_CAPTION)[:IG_CAPTION]
 

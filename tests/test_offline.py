@@ -822,3 +822,17 @@ def test_meta_container_creation_retries_temporary_errors(monkeypatch):
         monkeypatch.setattr(mod, "_call", fake)
         monkeypatch.setattr(mod.time, "sleep", lambda s: None)
         assert mod._create("1/media", image_url="u")["id"] == "c1" and len(tries) == 3
+
+
+def test_a_reel_caption_carries_the_owners_youtube_line_even_when_it_was_written_with_the_old_one():
+    from pathlib import Path
+
+    from tfs.publish import limits
+    new = "Full explainers are on our YouTube (link in bio)."
+    old = "The full explainer is on our YouTube (link in bio)."
+    assert limits.YOUTUBE_LINE == new
+    for line in (old, old[:-1], old.lower(), old.replace("The full", "Full"), new):
+        assert limits.instagram_caption(f"Bakit?\n\n{line}\n\n#a #b") == f"Bakit?\n\n{new}\n\n#a #b"
+    assert limits.instagram_caption("No such line. #a") == "No such line. #a"
+    prompt = (Path(__file__).parents[1] / "prompts" / "v2" / "seo_writer.md").read_text(encoding="utf-8")
+    assert new in prompt and "full explainer is" not in prompt.lower()

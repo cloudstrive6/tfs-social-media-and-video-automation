@@ -39,7 +39,8 @@ inside a tag, no < or >.
 ## Platform captions
 - YouTube Shorts: title at most 60 characters plus 1 to 2 hashtags including #shorts.
 - Instagram Reel: the first line states the question; line breaks; one question that invites a real answer in the
-  comments; 3 to 5 hashtags (mix big and niche PH); "The full explainer is on our YouTube (link in bio)."
+  comments; 3 to 5 hashtags (mix big and niche PH); the line "Full explainers are on our YouTube (link in bio)."
+  exactly as written
 - Facebook: 1 to 3 short paragraphs in plain English, the key sourced fact, one question, at most 3 hashtags.
 - TikTok: at most 150 characters, the question plus 3 to 5 hashtags, searchable keywords in the caption.
 
