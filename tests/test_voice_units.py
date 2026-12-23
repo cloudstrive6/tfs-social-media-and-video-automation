@@ -297,7 +297,8 @@ def test_units_are_neighbours_of_one_chapter_within_both_limits():
 
 def test_each_line_keeps_its_own_text_rules_before_the_lines_are_joined():
     lines = ["Noong 1987 nagbago ang batas.", "Umabot sa 25% ang bawas", "Bakit kaya?"]
-    assert vu.sent_text(lines) == (vx.spoken(lines[0]) + "\n\n" + vx.spoken(lines[1]) + ".\n\n" + vx.spoken(lines[2]))
+    assert vu.sent_text(lines) == (vx.spoken(lines[0]) + vu.JOIN + vx.spoken(lines[1]) + "." + vu.JOIN + vx.spoken(lines[2]))
+    assert vu.JOIN == "\n\n<short pause>\n\n"
     assert "1987" not in vu.sent_text(lines) and "25%" not in vu.sent_text(lines)
     assert vu.sent_text(lines[:1]) == vx.spoken(lines[0])
 
@@ -451,10 +452,10 @@ DRIFTS = {
 }
 # what each case must give: C the cut is in the silence between the lines, R the take is refused
 EXPECT = {
-    "so_comma":      "C R C C R R R C R R R",          # 0.16 s between the lines: any drift into it leaves too little
-    "so_comma_long": "C C C C C C C C R C C",
-    "di_ba":         "C C C R C R C R C R R",
-    "equal":         "C C C C R C R C R C R",
+    "so_comma":      "C C C C C C C C C C C",          # a word timed over the 0.16 s still lets it be proposed
+    "so_comma_long": "C C C C C C C C C C C",
+    "di_ba":         "C C C R C R C R R R C",          # "ba" timed 0.1 s late starts after its own end: 0.14 s left
+    "equal":         "C C C C C C C C C C C",
     "normal":        "C C C C C C C C C C C",
     "short_pause":   "R R R R R R R R R R R",
 }
@@ -492,10 +493,7 @@ def cut_case(studio, texts, seq, shift=None, drop=(), extra=None, drift=0.05, ru
     pieces, why = vu.split_take(texts, {"path": path, "words": heard}, 0.85, 0.15, drift, studio.tmp)
     if pieces is None:
         return "R", why, None
-    holds, t = [], 0.0
-    for p in pieces:
-        holds.append(" ".join(w for w, s, e in true if t <= (s + e) / 2 < t + p["dur"]))
-        t += p["dur"]
+    holds = [" ".join(w for w, s, e in true if p["at"] <= (s + e) / 2 < p["at"] + p["dur"]) for p in pieces]
     return "C", holds, pieces
 
 
@@ -510,7 +508,8 @@ def test_a_take_is_cut_between_the_lines_or_refused_whatever_pauses_are_inside_t
         assert [p["heard"] for p in pieces] == texts and [p["ok"] for p in pieces] == [True, True]
         assert [p["match"] for p in pieces] == [1.0, 1.0]
     else:
-        assert holds == "no silence of 0.15 s between the last word of line 1 and the first of line 2"
+        assert holds in ("no silence of 0.15 s between the last word of line 1 and the first of line 2",
+                         "more was heard between line 1 and line 2 than the script has there ('de')")
 
 
 def test_the_cut_of_a_line_that_opens_with_a_short_word_is_before_that_word(studio):
@@ -524,14 +523,17 @@ def test_the_cut_of_a_line_that_opens_with_a_short_word_is_before_that_word(stud
 
 
 @pytest.mark.parametrize("name, kw, expect", [
-    ("the last word of line 1 is not heard", {"drop": (LAST,)},
-     "the last word of line 1 ('dito') was not heard, so its time is a guess"),
-    ("the first word of line 2 is not heard", {"drop": (FIRST,)},
+    # the unit's listener missed them; the pieces, listened to on their own, prove the cut
+    ("the last word of line 1 is not heard", {"drop": (LAST,)}, "C"),
+    ("the first word of line 2 is not heard", {"drop": (FIRST,)}, "C"),
+    ("the words on both sides are not heard", {"drop": (LAST, FIRST)}, "C"),
+    # with nothing heard of a line at all there is no place to propose
+    ("line 2 is not heard at all", {"drop": tuple(range(FIRST, 40))},
      "the first word of line 2 ('So') was not heard, so its time is a guess"),
-    ("the words on both sides are not heard", {"drop": (LAST, FIRST)},
-     "the last word of line 1 ('dito') was not heard, so its time is a guess"),
     ("a word inside a line is not heard", {"drop": (3,)}, "C"),
-    ("a word that was never said is heard in the silence", {"extra": ("salamat", 2.60, 2.80)}, "C"),
+    # it may as well have been said and missed later on: refused, and the lines are voiced again
+    ("a word that is not in the script is heard in the silence", {"extra": ("salamat", 2.60, 2.80)},
+     "more was heard beside the boundary after line 1 than the script has ('salamat')"),
 ])
 def test_words_the_listener_drops_or_adds_never_move_a_cut_into_a_line(name, kw, expect, studio):
     texts, seq = CASES["normal"]
@@ -543,19 +545,27 @@ def test_words_the_listener_drops_or_adds_never_move_a_cut_into_a_line(name, kw,
         assert (got, holds) == ("R", expect), name           # a guessed time is never a place to cut by
 
 
-def test_a_boundary_word_timed_on_the_far_side_of_a_pause_inside_its_line_refuses_the_take(studio):
-    texts, seq = CASES["so_comma"]                           # the listener times "So" after its comma pause: the span
-    got, why, _ = cut_case(studio, texts, seq, shift={FIRST: 0.45})      # then holds that pause, longer than the real one
-    assert (got, why) == ("R", "the piece cut for line 1 ends with 'So' where the line ends with 'dito'")
-    texts, seq = CASES["di_ba"]                              # the same on the other side: "di ba" timed before its pause
-    got, why, _ = cut_case(studio, texts, seq, shift={LAST: -0.40, LAST + 1: -0.40})
-    assert (got, why) == ("R", "the piece cut for line 1 ends with 'mamamayan' where the line ends with 'ba'")
+def test_a_boundary_word_timed_on_the_far_side_of_a_pause_inside_its_line_is_cut_at_the_next_place(studio, monkeypatch):
+    """The first place proposed is the longer pause inside the line. The piece cut there ends with the wrong word,
+    so the next place is tried, and that one is the boundary. With one try only, the take is refused."""
+    whys = {"so_comma": "the piece cut for line 1 ends with 'So' where the line ends with 'dito'",
+            "di_ba": "the piece cut for line 1 ends with 'mamamayan' where the line ends with 'ba'"}
+    for case, shift in (("so_comma", {FIRST: 0.45}), ("di_ba", {LAST: -0.40, LAST + 1: -0.40})):
+        texts, seq = CASES[case]
+        got, holds, _ = cut_case(studio, texts, seq, shift=shift)
+        assert (got, holds) == ("C", texts)
+        with monkeypatch.context() as once:
+            once.setattr(vu, "TRY_MOST", 1)
+            assert cut_case(studio, texts, seq, shift=shift)[:2] == ("R", whys[case])
 
 
 @pytest.mark.parametrize("spelled, expect", [
     ({"dito": "ditto", "So": "Soo"}, "C"), ({"dito": "Dito,", "So": "so"}, "C"), ({"ngayon": "ngayun", "Ang": "Aang"}, "C"),
-    ({"dito": "rito"}, "C"), ({"So": "Sa"}, "the piece cut for line 2 begins with 'Sa' where the line begins with 'So'"),
-    ({"dito": "kita"}, "the piece cut for line 1 ends with 'kita' where the line ends with 'dito'"),
+    ({"dito": "rito"}, "C"), ({"So": "Sa"}, "the piece cut for line 2 begins with 'Sa' where the line begins with 'So'"),  # so short that a
+    # cut one word late would read nearly the same: not proven, so refused
+    ({"dito": "kita"}, "C"),
+    ({"dito": "kita", "mamamayan": "mama", "ng": "po"},      # three wrong in a row: nothing left to place it by
+     "the piece cut for line 1 ends with 'kita' where the line ends with 'dito'"),
 ])
 def test_an_edge_word_the_listener_spells_a_little_differently_still_passes(spelled, expect, studio):
     texts, seq = CASES["normal"]
@@ -572,7 +582,6 @@ KASI = "Kasi ang tanong ay sino ang dapat managot"
 MGA = "Mga tanong ito para sa lahat ng tao"
 DPWH = "D-P-W-H ang may hawak ng pondo para rito"
 YUN = "Ganito talaga ang nangyari sa atin yun"
-NOT_HEARD = "the {} word of line {} ({!r}) was not heard, so its time is a guess"
 
 
 @pytest.mark.parametrize("texts, rules, expect", [
@@ -584,10 +593,9 @@ NOT_HEARD = "the {} word of line {} ({!r}) was not heard, so its time is a guess
     ([L1, L2], {("malinaw",): ("malinao",), ("tanong",): ("ta", "nong")}, "C"),      # inside a line: no edge at all
     ([YUN, L2], {("yun",): ("yon",)}, "C"),                              # one sound, two spellings (real takes,
     ([YUN, L2], {("yun",): ("iyon",)}, "C"),                             # 2026-12-17): u is read as o, i as e
-    ([L1, L2], {("dito",): ("kita",)}, NOT_HEARD.format("last", 1, "dito")),
-    ([L1, L2], {("So",): ("Sa",)}, NOT_HEARD.format("first", 2, "So")),
-    ([L1, L2], {("dito",): ("ditto",), ("So",): ("Soo",)}, NOT_HEARD.format("last", 1, "dito")),   # both sides: no anchor
-    ([L1, L2], {("dito",): ("di", "to", "po")}, NOT_HEARD.format("last", 1, "dito")),             # a word too many
+    ([L1, L2], {("dito",): ("kita",)}, "C"),                             # refused until 2026-12-23: 9 of the 21
+    ([L1, KASI], {("Kasi",): ("Basta",)}, "C"),                                 # takes a full-length sample lost were
+    ([L1, L2], {("dito",): ("ditto",), ("So",): ("Soo",)}, "C"),         # an edge word written differently
 ])
 def test_an_edge_word_heard_in_another_spelling_is_placed_by_what_was_heard_there(texts, rules, expect, studio):
     seq = said(texts[0].split()) + [(None, 0.5)] + said(texts[1].split())
@@ -599,11 +607,14 @@ def test_an_edge_word_heard_in_another_spelling_is_placed_by_what_was_heard_ther
     assert got == "C" and holds == texts and [p["ok"] for p in pieces] == [True, True]
     boundary = next(s for s in silences if round(s[1] - s[0], 2) == 0.5)
     assert abs(pieces[0]["dur"] - sum(boundary) / 2) <= 0.01             # the middle of the silence between the lines
+    assert abs(pieces[1]["at"] - pieces[0]["dur"]) <= 0.001              # 0.25 s a side: none of it is over EDGE_KEEP
     n = len(texts[0].split())
     for piece, text, own, t0 in ((pieces[0], texts[0], true[:n], 0.0), (pieces[1], texts[1], true[n:], pieces[0]["dur"])):
         assert [w for w, _, _ in piece["words"]] == text.split()         # the script's spelling, whatever was heard
         for (w, s, e), (_, s0, e0) in zip(piece["words"], own):
-            assert 0 <= s < e <= piece["dur"] and s0 - t0 - 0.13 <= s and e <= e0 - t0 + 0.13    # on its own burst
+            assert 0 <= s < e <= piece["dur"]
+            if not any(w in src for src in rules):           # on its own burst; a respelled word sits between its
+                assert s0 - t0 - 0.13 <= s and e <= e0 - t0 + 0.13       # neighbours, as in a line voiced alone
 
 
 def test_reading_by_ear_never_lets_lines_share_a_unit_that_were_kept_apart_as_written():
@@ -638,8 +649,8 @@ def test_an_edge_number_is_compared_as_it_is_spoken(studio):
 def test_a_mark_with_nothing_to_say_at_the_edge_of_a_line_is_not_the_edge_word(studio):
     lines = ["Una ang lumang tulay sa ilog [pause]", "... Pangalawa ang bagong daan sa bundok.", LINES[2]]
     clips = long(studio, scenes(lines))
-    assert studio.voice.calls == ["Una ang lumang tulay sa ilog ...\n\n... Pangalawa ang bagong daan sa bundok."
-                                  "\n\n" + LINES[2]]
+    assert studio.voice.calls == [vu.JOIN.join(["Una ang lumang tulay sa ilog ...",
+                                                "... Pangalawa ang bagong daan sa bundok.", LINES[2]])]
     assert [[w for w, _, _ in c.words] for c in clips] == [
         "Una ang lumang tulay sa ilog ...".split(), "... Pangalawa ang bagong daan sa bundok.".split(), LINES[2].split()]
     for clip in clips:
@@ -652,28 +663,131 @@ def test_a_mark_with_nothing_to_say_at_the_edge_of_a_line_is_not_the_edge_word(s
     assert sum(len(read(c.path)[0]) for c in clips) == len(whole)
 
 
-def test_a_word_whose_time_is_outside_its_own_piece_refuses_the_take(studio):
+def test_a_word_the_unit_listener_timed_in_the_wrong_line_moves_no_cut_and_no_caption(studio):
+    """A stray time in the unit's transcript only proposes places. The cut is proven by the pieces, and the word's
+    time in the clip comes from the piece's own transcript."""
     texts, seq = CASES["normal"]
-    got, why, _ = cut_case(studio, texts, seq, shift={FIRST + 3: -2.0})  # "ay" of line 2 is timed inside line 1
-    assert (got, why) == ("R", "the time of 'ay' in line 2 (1.83 to 2.08 s) is not inside the line's own piece "
-                               "(2.74 to 5.48 s)")
-    got, why, _ = cut_case(studio, texts, seq, shift={3: 2.5})           # "malinaw" of line 1 is timed inside line 2
-    assert (got, why) == ("R", "the time of 'malinaw' in line 1 (3.34 to 3.59 s) is not inside the line's own piece "
-                               "(0.00 to 2.74 s)")
+    for shift in ({FIRST + 3: -2.0}, {3: 2.5}):              # "ay" of line 2 timed in line 1; "malinaw" in line 2
+        got, holds, pieces = cut_case(studio, texts, seq, shift=shift)
+        assert (got, holds) == ("C", texts)
+        for piece, text in zip(pieces, texts):
+            true = studio.voice.listen(piece["audio"])
+            assert [w for w, _, _ in piece["words"]] == text.split() == [w for w, _, _ in true]
+            assert all(abs(s - s0) <= 0.011 and abs(e - e0) <= 0.011
+                       for (_, s, e), (_, s0, e0) in zip(piece["words"], true))
 
 
-def test_a_word_of_zero_length_refuses_the_take(studio):
+def test_a_word_of_zero_length_in_the_unit_transcript_moves_no_cut(studio):
     texts, seq = CASES["normal"]
     y, true, _ = studio.voice.say(seq)
     path = studio.tmp / "take.wav"
     vx.write_wav(path, y, SR)
     heard = [(w, s, s if i == 2 else e) for i, (w, s, e) in enumerate(true)]
     pieces, why = vu.split_take(texts, {"path": path, "words": heard}, 0.85, 0.15, 0.05, studio.tmp)
-    assert pieces is None and why == ("the time of 'ay' in line 1 (0.56 to 0.56 s) is not inside the line's own "
-                                      "piece (0.00 to 2.74 s)")
-    late = [(w, 9.0, 9.5) if i == len(true) - 1 else (w, s, e) for i, (w, s, e) in enumerate(true)]
-    pieces, why = vu.split_take(texts, {"path": path, "words": late}, 0.85, 0.15, 0.05, studio.tmp)
-    assert pieces is None and why.startswith("the time of 'ngayon' in line 2 (5.48 to 5.48 s)")       # clamped to the end
+    assert why == "" and [p["heard"] for p in pieces] == texts and all(s < e for p in pieces for _, s, e in p["words"])
+
+
+def test_only_the_silence_over_the_keep_is_left_out_of_the_clips(studio):
+    """A pause of 1.2 s between two lines: each clip keeps EDGE_KEEP of it, and every word is whole."""
+    texts = [L1, L2]
+    seq = said(L1.split()) + [(None, 1.2)] + said(L2.split())
+    y, true, silences = studio.voice.say(seq)
+    got, holds, pieces = cut_case(studio, texts, seq)
+    a, b = next(x for x in silences if x[1] - x[0] > 1)
+    assert (got, holds) == ("C", texts)
+    assert abs(pieces[0]["dur"] - (a + vu.EDGE_KEEP)) <= 0.02 and abs(pieces[1]["at"] - (b - vu.EDGE_KEEP)) <= 0.02
+    assert pieces[0]["at"] == 0 and abs(pieces[1]["at"] + pieces[1]["dur"] - len(y) / SR) <= 0.001
+
+
+@pytest.mark.parametrize("stray", [["short", "pause"], ["pause"], ["So"], ["dito"], ["salamat"]])
+@pytest.mark.parametrize("near", [1, 2])
+def test_a_tag_or_stray_word_said_between_two_lines_refuses_the_take_when_either_listening_hears_it(stray, near, studio):
+    """`near`: the line the stray words run on from (1) or into (2). The listener of the pieces never reports them,
+    so the piece alone looks right; then the listener of the unit misses them and the pieces' one does not."""
+    gaps = (0.05, 0.4) if near == 1 else (0.4, 0.05)
+    seq = said(L1.split()) + [(None, gaps[0])] + said(stray) + [(None, gaps[1])] + said(L2.split())
+    n = len(L1.split())
+    real = studio.voice.listen
+    studio.voice.mishear = lambda path, words: [w for i, w in enumerate(words) if not (
+        (near == 1 and i >= n) or (near == 2 and i < len(words) - len(L2.split())))]
+    got, why, _ = cut_case(studio, [L1, L2], seq)
+    assert got == "R", stray
+    studio.voice.mishear = None
+    if (stray, near) in ((["dito"], 1), (["So"], 2)):
+        return                    # the line's own edge word twice, and the unit heard it once: the line's bar judges it
+    got, why, _ = cut_case(studio, [L1, L2], seq, drop=tuple(range(n, n + len(stray))))
+    assert got == "R" and "the piece cut for line " in why, stray
+    assert studio.voice.listen == real
+
+
+def test_a_word_beside_a_boundary_is_found_by_the_wording_of_the_unit_alone():
+    def why(texts, heard):
+        return vu._extra(texts, [(w, 0.0, 0.0) for w in heard.split()])
+    a, b = "Ganito ang nangyayari araw-araw.", "Pera ang kailangan ng pamilya."
+    assert why([a, b], "Ganito ang nangyayari araw araw Pera ang kailangan ng pamilya") == ""
+    assert "'araw'" in why([a, b], "Ganito ang nangyayari araw araw araw Pera ang kailangan ng pamilya")
+    assert "'ang'" in why([a, b], "Ganito ang nangyayari araw araw ang Pera ang kailangan ng pamilya")
+    # the first word of line 2 missed or shortened hides the letters of the tag, never the tag
+    for first in ("", "Per", "Pera"):
+        for tag in ("pause", "short pause", "Pause,"):
+            assert "pause tag was read out" in why([a, b], f"Ganito ang nangyayari araw araw {tag} {first} ang kailangan ng pamilya")
+    # a stray word beside a word written differently; a word only written differently, or heard split, is no stray
+    for stray in ("ito", "to", "eh", "so"):
+        assert "beside the boundary" in why(["Ito ang batas natin ito.", "Pangalawa mas mahaba ang pila."],
+                                            f"Ito ang batas natin ito {stray} Pangalwa mas mahaba ang pila"), stray
+    assert why(["Ito ang pila sa NAIA.", b], "Ito ang pila sa na iya Pera ang kailangan ng pamilya") == ""
+    # the edge word missed and the word across the boundary said twice: one word for one word, and still a stray
+    edge = ["Maraming tao sa bayan natin ito.", "Kasi mas mahaba ang pila."]
+    assert "heard twice ('kase')" in why(edge, "Maraming tao sa bayan natin Kasi Kasi mas mahaba ang pila")
+    assert "heard twice ('eto')" in why(edge, "Maraming tao sa bayan natin ito ito mas mahaba ang pila")
+    assert why(edge, "Maraming tao sa bayan natin dito Kasi mas mahaba ang pila") == ""
+    # another spelling, a missed word, and a word added deep inside a line are not the boundary's business
+    assert why([a, b], "Ganito ang nangyayari araw araw Pira ang kailangan ng pamilya") == ""
+    assert why([a, b], "Ganito ang nangyayari araw araw ang kailangan ng pamilya") == ""
+    assert why([a, b], "Ganito po ang nangyayari araw araw Pera ang kailangan ng pamilya") == ""
+    assert why(["May pause ang batas ngayon.", b], "May pause ang batas ngayon Pera ang kailangan ng pamilya") == ""
+
+
+@pytest.mark.parametrize("tag", [["pause"], ["short", "pause"]])
+def test_a_pause_tag_read_out_after_a_number_is_refused_when_only_the_piece_hears_it(tag, studio):
+    one = "Ang edad ng mga bagong botante sa bayan ay 22."
+    first = said(vx.norm(one))
+    seq = first + [(None, 0.05)] + said(tag) + [(None, 0.5)] + said(L2.split())
+    got, why, _ = cut_case(studio, [one, L2], seq, drop=tuple(range(len(first), len(first) + len(tag))))
+    assert got == "R", why
+
+
+def soften(y, true, k, db):
+    """The take with word k that many dB under its loudest word."""
+    y = y.copy()
+    a, b = int(true[k][1] * SR), int(true[k][2] * SR)
+    y[a:b] *= 10 ** (-db / 20)
+    return y
+
+
+@pytest.mark.parametrize("db", [30, 36, 45])
+@pytest.mark.parametrize("where", ["first", "last", "at the cut"])
+def test_a_quiet_word_is_never_left_out_of_a_clip_as_if_it_were_silence(where, db, studio):
+    """A quiet word a pause away from its line, at the take's own ends or beside a cut. The clip holds all of it or
+    the take is refused."""
+    a, b = L1.split(), L2.split()
+    pause = [(None, 0.45)]
+    seq = {"first": said(a[:1]) + pause + said(a[1:]) + [(None, 0.6)] + said(b),
+           "last": said(a) + [(None, 0.6)] + said(b[:-1]) + pause + said(b[-1:]),
+           "at the cut": said(a[:-1]) + [(None, 0.10)] + said(a[-1:]) + [(None, 0.9)] + said(b)}[where]
+    k = {"first": 0, "last": len(a) + len(b) - 1, "at the cut": len(a) - 1}[where]
+    y, true, _ = studio.voice.say(seq)
+    path = studio.tmp / "take.wav"
+    vx.write_wav(path, soften(y, true, k, db), SR)
+    pieces, why = vu.split_take([L1, L2], {"path": path, "words": true}, 0.85, 0.15, 0.05, studio.tmp)
+    for piece in pieces or []:
+        for w, s, e in true:
+            if piece["at"] < (s + e) / 2 < piece["at"] + piece["dur"]:
+                assert piece["at"] <= s + 0.001 and e <= piece["at"] + piece["dur"] + 0.001, (w, where, db)
+    if pieces:
+        assert sum(p["at"] < (s + e) / 2 < p["at"] + p["dur"] for p in pieces for _, s, e in true) == len(true)
+    if where != "at the cut":
+        assert pieces, why
 
 
 def test_a_unit_whose_line_opens_with_a_short_word_is_voiced_whole(studio):
@@ -681,7 +795,7 @@ def test_a_unit_whose_line_opens_with_a_short_word_is_voiced_whole(studio):
     said_as = [t + "." for t in texts]                      # the two lines as they are sent, a full stop each
     studio.voice.takes = {0: [({"dito": "dito.", "ngayon": "ngayon."}.get(w, w), d) for w, d in seq]}
     clips = long(studio, scenes(texts))
-    assert studio.voice.calls == ["\n\n".join(said_as)]
+    assert studio.voice.calls == [vu.JOIN.join(said_as)]
     assert [meta(studio, i)["heard"] for i in (1, 2)] == said_as         # "So" is in line 2's clip, not line 1's
     assert [w for w, _, _ in clips[1].words][:2] == ["So", "ang"] and [w for w, _, _ in clips[0].words][-1] == "dito"
     assert studio.voice.listen(read(clips[0].path)[0])[-1][0] == "dito."
@@ -774,7 +888,7 @@ STORY = [
 # "... magsalita ang kahit sino." | "... magdala ng valid ID."
 STORY_SPLITS = [17, 20, 23]
 STORY_UNITS = [5, 5, 5, 3, 3, 3, 5, 2]
-MATRIX = {"apart": 108, "refused": 174}        # 18 pairs are never joined; no other take is cut at all
+MATRIX = {"apart": 108, "right": 174}          # 18 pairs are never joined; every other take is cut in the right place
 
 
 @pytest.mark.parametrize("before, after", REVIEW_PAIRS)
@@ -830,7 +944,7 @@ def attack(studio, a_text, b_text, way, pause=0.2, comma=0.45, k=1, planned=True
     pieces, why = vu.split_take([a_text, b_text], {"path": path, "words": words}, 0.85, 0.15, 0.05, studio.tmp)
     if pieces is None:
         return "shifted" if "reads no more like its line" in why else "refused"
-    right = sum((s + e) / 2 < pieces[0]["dur"] for _, s, e in true) == len(a)
+    right = sum((s + e) / 2 < pieces[0]["at"] + pieces[0]["dur"] for _, s, e in true) == len(a)
     if not all(p["ok"] for p in pieces):
         return "lines failed"
     return "right" if right else "WRONG"
@@ -863,6 +977,9 @@ def test_a_doubled_word_cut_one_word_late_is_refused_by_the_cutter_itself(studio
     seq = said(R1.split()) + [(None, 0.2), ("batas", 0.10), (None, 0.5)] + said(R2.split()[1:])
     got, why, _ = cut_case(studio, [R1, R2], seq, shift={len(R1.split()): 0.4})
     own = vx.letter_match(R1, R1 + " batas")
+    assert (got, why) == ("C", [R1, R2])                                 # the next place is the right one
+    monkeypatch.setattr(vu, "TRY_MOST", 1)
+    got, why, _ = cut_case(studio, [R1, R2], seq, shift={len(R1.split()): 0.4})
     assert 0.85 < own < 1 and (got, why) == ("R", f"the piece cut for line 1 reads no more like its line ({own:.3f}) "
                                              "than like the line with 1 more at its end (1.000)")
     assert vu.plan([0, 1], [R1, R2], ["A", "A"], 5, 700) == [[0], [1]]   # and planning never makes such a unit
@@ -947,6 +1064,8 @@ PHRASES = [
 
 @pytest.mark.parametrize("a, b, way, k", PHRASES)
 def test_a_repeated_phrase_cut_k_words_off_is_refused_by_the_cutter_alone(a, b, way, k, studio, monkeypatch):
+    assert attack(studio, a, b, way, k=k, planned=False) == "right"      # refused there, cut at the next place
+    monkeypatch.setattr(vu, "TRY_MOST", 1)
     assert attack(studio, a, b, way, k=k, planned=False) == "shifted"
     monkeypatch.setattr(vu, "SHIFT_MARGIN", -1.0)                        # without the check: cut wrong, and passed
     assert attack(studio, a, b, way, k=k, planned=False) == "WRONG"
@@ -1033,10 +1152,9 @@ def one_take(studio, rng, planned, noisy):
 def judge(lines, true, pieces):
     """"right" when every piece holds exactly its own line's words; else "WRONG" when a piece that does not would
     be written (it passed the bar), else "wrong, failed"."""
-    t, out = 0.0, "right"
+    out = "right"
     for line, p in zip(lines, pieces):
-        holds = [w for w, s, e in true if t <= (s + e) / 2 < t + p["dur"]]
-        t += p["dur"]
+        holds = [w for w, s, e in true if p["at"] <= (s + e) / 2 < p["at"] + p["dur"]]
         if holds != line:
             out = "WRONG" if p["ok"] or out == "WRONG" else "wrong, failed"
     return out
@@ -1063,10 +1181,10 @@ def search(studio, seed, takes, planned=True, noisy=False):
 
 SEARCH = {
     # planned, noisy: what 2,000 seeded takes give. "shifted" is a take only the shifted readings refused.
-    (True, False): {"apart": 7956, "takes": 500, "right": 329, "refused": 169, "shifted": 2},
-    (False, False): {"takes": 500, "right": 292, "refused": 198, "shifted": 10},
-    (True, True): {"apart": 7571, "takes": 500, "right": 254, "refused": 189, "shifted": 57},
-    (False, True): {"takes": 500, "right": 181, "refused": 254, "shifted": 65},
+    (True, False): {"apart": 7956, "takes": 500, "right": 336, "refused": 163, "shifted": 1},
+    (False, False): {"takes": 500, "right": 308, "refused": 185, "shifted": 7},
+    (True, True): {"apart": 7571, "takes": 500, "right": 303, "refused": 152, "shifted": 45},
+    (False, True): {"takes": 500, "right": 238, "refused": 195, "shifted": 67},
 }
 
 
@@ -1111,8 +1229,8 @@ def skip_search(studio, seed, takes, edge):
     return dict(got)
 
 
-SKIP_SEARCH = {"first": {"takes": 500, "right": 54, "refused": 446},
-               "last": {"takes": 500, "right": 53, "refused": 447}}
+SKIP_SEARCH = {"first": {"takes": 500, "right": 116, "refused": 384},
+               "last": {"takes": 500, "right": 123, "refused": 377}}
 
 
 @pytest.mark.parametrize("edge", list(SKIP_SEARCH))
@@ -1125,13 +1243,22 @@ def test_no_later_take_writes_a_wrong_piece_when_the_line_that_lost_words_is_alr
     assert got == SKIP_SEARCH[edge]
 
 
-def test_a_last_word_timed_a_hair_past_the_end_of_the_take_is_still_inside_its_piece(studio):
+def test_a_last_word_timed_past_the_end_of_the_take_changes_nothing(studio):
     texts, seq = CASES["normal"]
     last = len(" ".join(texts).split()) - 1
-    got, holds, _ = cut_case(studio, texts, seq, shift={last: 0.02})
-    assert (got, holds) == ("C", texts)
-    got, why, _ = cut_case(studio, texts, seq, shift={last: 5.0})          # a word that starts past the end is not
-    assert got == "R" and "is not inside the line's own piece" in why
+    for late in (0.02, 5.0):
+        got, holds, pieces = cut_case(studio, texts, seq, shift={last: late})
+        assert (got, holds) == ("C", texts) and pieces[1]["words"][-1][2] <= pieces[1]["dur"]
+
+
+def test_a_word_missed_at_the_takes_own_end_is_judged_by_the_bar_and_one_missed_at_a_cut_refuses(studio):
+    texts, seq = CASES["normal"]
+    for drop, expect in (("Ang", "C"), ("ngayon", "C"), ("dito", "R"), ("So", "R")):
+        studio.voice.mishear = lambda path, words: [w for w in words if w[0] != drop]
+        got, _, pieces = cut_case(studio, texts, seq)
+        assert got == expect, drop
+        if got == "C":                                       # nothing was cut there: the line's own bar decides
+            assert all(p["ok"] == (min(p["match"], p["unit_match"]) >= 0.85) for p in pieces)
 
 
 # ---------------------------------------------------------------- the bar and the redo

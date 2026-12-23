@@ -12,30 +12,37 @@ voiced like this:
    was refused is remembered beside the clips (MEMO): later sittings send its lines singly and spend no unit take
    on it again.
 2. Text: every per-line text rule (cleaning, respellings, numbers to words) is applied to each line on its own, then
-   the lines are joined with a blank line between them, so the voice pauses there. A line that ends in a letter or
-   a digit gets a full stop for the join; nothing else is added. The style prompt is sent as for a single line.
+   the lines are joined with a blank line and the voice's own pause tag between them (JOIN), so it pauses there: a
+   blank line alone was read straight through at 5 of 19 refused boundaries of a full-length sample (2026-12-21).
+   A line that ends in a letter or a digit gets a full stop for the join; nothing else is added to a line. The style
+   prompt is sent as for a single line. A tag (or any stray word) said aloud between two lines refuses the take when
+   either listening hears it: the unit's (more was heard there than the script has) or the piece's (a wrong edge).
 3. Take: the whole unit is transcribed and scored once (`score_take`) and the script's words get their times
-   (`map_words`). A take is cut into its lines only when all of this holds, and is refused whole otherwise:
-   a. the word on either side of every line boundary was really heard (a word the listener missed gets a guessed
-      time, and a guess is no place to cut by; a word heard in another spelling, split or run together, counts
-      when what was heard between its heard neighbours matches it, and takes its time from that), and there is a
-      silence of at least `min_gap_s` BETWEEN the end of the last word of one
-      line and the start of the first word of the next (`drift_s` of slack on either side for word times that are
-      a little off). A pause anywhere else, however long, is never a place to cut. The cut is the middle of it.
-   b. every script word of a line has its time wholly inside that line's own piece, and no word has zero length.
-   A mark with nothing to say (a lone "..." or dash) is not a word here: the edge of a line is its last or first
-   word with something to say.
-   c. each cut piece, listened to again on its own, begins with its line's first word and ends with its line's
+   (`map_words`). Those times only PROPOSE where to cut; what a cut piece says when it is listened to again on its
+   own is what proves it. Line by line, in order:
+   a. The proposals for the end of a line, best first, TRY_MOST at most: the silence between the end of its last
+      word and the start of the next line's first word (`drift_s` of slack on either side), when both were really
+      heard; then every silence between the nearest really heard words of the two lines, those words included
+      (a listener often stretches a word over the pause beside it), the longest first. A silence shorter than
+      `min_gap_s` is never a place to cut. The cut is the middle of it.
+   b. A mark with nothing to say (a lone "..." or dash) is not a word here: the edge of a line is its last or first
+      word with something to say.
+   c. The cut piece, listened to again on its own, begins with its line's first word and ends with its line's
       last word (compared as spoken, by letter match on that word with EDGE_MATCH, so a number read out or a
       slightly different spelling still counts; so does a word heard split in two or two words heard as one, when
-      the letters are exactly the same). A cut inside a line leaves the wrong word at an edge.
-   d. each cut piece, listened to on its own, reads more like its own line than like any SHIFTED reading of it:
-      the line with up to SHIFT_MOST words of a neighbour added at either end, or with up to that many of its own
-      missing there. A piece cut some words off reads exactly like one of those, whatever its edges look like, so
-      this needs no rule about which words meet. A tie is refused as well.
-   Every piece of every take goes through a. to d., the lines voiced by an earlier take too: a take whose cut
-   is not proven on every piece writes nothing.
-   The pieces are an exact partition of the take: nothing is dropped and nothing is doubled.
+      the letters are exactly the same). When the listener wrote that word as something else, the few words at the
+      edge are read together and must beat every reading a wrong cut would leave there (`_in_place`). A cut inside
+      a line leaves the wrong word at an edge. The take's own two ends were not cut and are left to d. and the bar.
+   d. The cut piece reads more like its own line than like any SHIFTED reading of it: the line with up to
+      SHIFT_MOST words of a neighbour added at either end, or with up to that many of its own missing there. A
+      piece cut some words off reads exactly like one of those, whatever its edges look like, so this needs no
+      rule about which words meet. A tie is refused as well.
+   The first proposal whose piece passes c. and d. is the cut. When none does, the take is refused whole, and so is
+   a take whose last piece does not pass. Every piece of every take goes through this, the lines voiced by an
+   earlier take too: a take whose cut is not proven on every piece writes nothing.
+   Nothing said is dropped or doubled: the pieces share the take out between them, less the dead silence (STILL_DB)
+   at a cut beyond EDGE_KEEP seconds on either side of it, and never less a word the unit's listener heard. Each word's time comes from the piece's own transcript, exactly as the
+   single-line path times a line.
 4. Bar: each line is then judged twice with the letter-match threshold and heard rule a single line must pass: on
    its share of the unit's transcript, and on a transcript of its own cut piece, listened to again on its own.
    Both must pass. A line that passes is written at once, in exactly the files the single-line path writes
@@ -65,11 +72,19 @@ from .tts import Clip, VoiceQuotaWait, clean
 
 log = logging.getLogger(__name__)
 
-JOIN = "\n\n"                 # a blank line between lines: the voice reads it as a paragraph pause
+JOIN = "\n\n<short pause>\n\n"   # between lines: a paragraph break and the voice's documented inline pause tag
+STILL_DB = 55.0               # only a frame this far under it is ever left out of a clip: a quiet word is not silence
+EXTRA_LETTERS = 3             # letters more than the script has, between two lines, that a respelling may explain
+TAG_WORDS = ("pause", "short")   # the words of the pause tag: heard and not in the script, the voice read it out
+EXTRA_NEAR = 2                # tokens either side of a boundary where a word the script does not have refuses the take
 GAP_DB = 35.0                 # a frame this far under the take's loudest frame counts as silence
 FRAME_S, HOP_S = 0.02, 0.005  # the level is read in 20 ms frames, 5 ms apart
 EDGE_MATCH = 0.7              # letter match a piece's first and last heard word must reach against the line's own
+EDGE_WORDS = 3                # words read together at a cut edge when the edge word itself was written differently
+EDGE_LEAD = 0.1               # by how much they must beat every reading a wrong cut would leave at that edge
 SHIFT_MOST = 6                # a piece is read against every cut up to this many spoken tokens off, at either end
+TRY_MOST = 4                  # places tried for one boundary before the take is refused; each costs one listening
+EDGE_KEEP = 0.25              # silence kept on either side of a cut; a longer pause would slow the narration down
 SHIFT_MARGIN = 0.0            # by how much its own line must beat each of those readings; an equal score is refused
 PHRASE_SPAN = 8               # the tokens at the end of one line and the start of the next searched for a phrase
 MEMO = "units_refused.json"   # beside the clips: the units whose every take was refused
@@ -237,34 +252,39 @@ def requests_needed(scenes: list, out_dir: Path) -> int:
 
 
 # ---------------------------------------------------------------- cutting one take
-def _quiet(y: np.ndarray, sr: int) -> tuple[np.ndarray, int, int]:
+def _quiet(y: np.ndarray, sr: int, under: float = GAP_DB) -> tuple[np.ndarray, int, int]:
     """(silent frames, frame, hop). Frame i covers samples [i * hop, i * hop + frame)."""
     frame, hop = max(1, int(FRAME_S * sr)), max(1, int(HOP_S * sr))
     if len(y) < frame:
         return np.zeros(0, bool), frame, hop
     frames = np.lib.stride_tricks.sliding_window_view(y, frame)[::hop]
     rms = np.sqrt(np.mean(np.square(frames, dtype=np.float64), axis=1))
-    return rms <= rms.max() * 10 ** (-GAP_DB / 20), frame, hop
+    return rms <= rms.max() * 10 ** (-under / 20), frame, hop
 
 
-def _cut(quiet: np.ndarray, frame: int, hop: int, sr: int, t0: float, t1: float, min_gap: float) -> int | None:
-    """The middle sample of the longest silence inside [t0, t1] (only the part of a silence that lies inside
-    counts), or None when that is shorter than `min_gap` seconds. Of two equally long, the first."""
+def _silences(quiet: np.ndarray, frame: int, hop: int, sr: int, t0: float, t1: float,
+              min_gap: float) -> list[tuple[int, int]]:
+    """The silences inside [t0, t1] in samples, the longest first and of two equally long the earlier. Only the part
+    of a silence that lies inside counts, and none is shorter than `min_gap` seconds."""
     first = max(0, int(np.ceil(t0 * sr / hop)))
     last = min(len(quiet) - 1, int((t1 * sr - frame) // hop))
-    best, run = None, None
+    found, run = [], None
     for i in range(first, last + 2):
         if i <= last and quiet[i]:
             run = i if run is None else run
             continue
         if run is not None:
             a, b = run * hop, (i - 1) * hop + frame
-            if best is None or b - a > best[1] - best[0]:
-                best = (a, b)
+            if (b - a) / sr >= min_gap:
+                found.append((a, b))
             run = None
-    if best is None or (best[1] - best[0]) / sr < min_gap:
-        return None
-    return (best[0] + best[1]) // 2
+    return sorted(found, key=lambda ab: (ab[0] - ab[1], ab[0]))
+
+
+def _cut(quiet: np.ndarray, frame: int, hop: int, sr: int, t0: float, t1: float, min_gap: float) -> int | None:
+    """The middle sample of the longest silence inside [t0, t1], or None when none is `min_gap` seconds long."""
+    found = _silences(quiet, frame, hop, sr, t0, t1, min_gap)
+    return (found[0][0] + found[0][1]) // 2 if found else None
 
 
 def _heard_at(word: tuple, heard: list) -> bool:
@@ -307,6 +327,32 @@ def _edge(mine: list[str], heard: list[str], end: bool) -> bool:
             or any(_flat(side(mine, k)) == _flat(side(heard, 1)) for k in range(2, min(3, len(mine)) + 1)))
 
 
+def _in_place(mine: list[str], other: list[str], heard: list[str], end: bool) -> bool:
+    """True when a piece's edge holds the line's edge word although the listener wrote it as something else ("Sana
+    iya" for "Sa NAIA"). The line's last (first) EDGE_WORDS words, by ear and run together, are matched against as
+    many letters at that end of what was heard, and so is every reading a wrong cut would leave there: one to
+    EDGE_WORDS of those words gone, or one to EDGE_WORDS of the neighbour's (`other`) added. The line's own reading
+    must reach EDGE_MATCH and beat each of them by EDGE_LEAD, or the edge is not proven."""
+    def score(ws):
+        text = _flat(ws)
+        if not text:
+            return 0.0
+        got = said[-len(text):] if end else said[:len(text)]
+        return difflib.SequenceMatcher(None, text, got, autojunk=False).ratio()
+    said = _flat(heard)
+    if not said:
+        return False
+    near = mine[-2 * EDGE_WORDS:] if end else mine[:2 * EDGE_WORDS]
+    wrong = []
+    for k in range(1, EDGE_WORDS + 1):
+        if k < len(near):
+            wrong.append((near[:-k] if end else near[k:])[-EDGE_WORDS if end else 0:None if end else EDGE_WORDS])
+        if k <= len(other):
+            wrong.append(near[-EDGE_WORDS:] + other[:k] if end else other[-k:] + near[:EDGE_WORDS])
+    own = score(near[-EDGE_WORDS:] if end else near[:EDGE_WORDS])
+    return own >= EDGE_MATCH and all(own - score(w) >= EDGE_LEAD for w in wrong)
+
+
 def _edges(n: int, words: list, said: list, known: list, ends: list, heard: list):
     """The words on either side of the boundary after line n: (last word of line n, first word of line n + 1) as
     positions, or (None, why). A side whose edge word was not heard as written is taken from what WAS heard
@@ -340,7 +386,9 @@ def _edges(n: int, words: list, said: list, known: list, ends: list, heard: list
 def _shifted(before: list[str], line: list[str], after: list[str]):
     """Every other way a piece could read if its cuts were up to SHIFT_MOST tokens off: (tokens, what moved). At
     its start the piece may hold the last k tokens of the line before or lack its own first k; at its end it may
-    hold the first k of the line after or lack its own last k; both ends in every pairing. A reading that comes
+    hold the first k of the line after or lack its own last k; both ends in every pairing. An end with no neighbour is
+    the take's own: nothing was cut there, so it has no other reading (a word the listener missed there is the bar's
+    business, as it is for a line voiced alone). A reading that comes
     out as the line itself is not another reading and is left out."""
     starts, stops = [(0, [], "")], [(0, [], "")]
     for k in range(1, SHIFT_MOST + 1):
@@ -348,8 +396,9 @@ def _shifted(before: list[str], line: list[str], after: list[str]):
             starts.append((0, before[-k:], f"{k} more at its start"))
         if k <= len(after):
             stops.append((0, after[:k], f"{k} more at its end"))
-        if k < len(line):
+        if before and k < len(line):
             starts.append((k, [], f"its first {k} gone"))
+        if after and k < len(line):
             stops.append((k, [], f"its last {k} gone"))
     for a, pre, at_start in starts:
         for b, post, at_end in stops:
@@ -376,65 +425,128 @@ def nearest_shift(before: str, line: str, after: str, heard: str) -> tuple[float
     return own, best, what
 
 
+def _tag_said(script: list[str], said: list[str]) -> str:
+    """Why these heard tokens hold a word of the pause tag that the script tokens do not, or ""."""
+    for tag in TAG_WORDS:
+        if any(_alike(tag, w) for w in said) and not any(_alike(tag, w) for w in script):
+            return f"the pause tag was read out ({tag!r})"
+    return ""
+
+
+def _one_too_many(script: list[str], said: list[str]) -> bool:
+    """True when more tokens were heard than these script tokens and they read more like the script with one or more
+    dropped from an end: a word was added beside one written differently. A word heard split in two ("na iya" for
+    "NAIA") reads best whole."""
+    def match(ws):
+        return difflib.SequenceMatcher(None, "".join(script), "".join(ws), autojunk=False).ratio()
+    whole = match(said)
+    return any(max(match(said[k:]), match(said[:-k])) > whole for k in range(1, len(said) - len(script) + 1))
+
+
+def _extra(texts: list[str], heard: list) -> str:
+    """Why the unit's transcript shows words said at a boundary that the script does not have, or "". It reads the
+    wording alone, with no word times: a word of the pause tag anywhere, or tokens added within EXTRA_NEAR tokens of
+    a boundary, on their own or beside a word written in another spelling. Another spelling alone adds nothing."""
+    script, said = _ear(" ".join(texts)), _ear(" ".join(h[0] for h in heard))
+    tag = _tag_said(script, said)
+    if tag:
+        return tag
+    joins = [int(j) for j in np.cumsum([len(_ear(t)) for t in texts])[:-1]]
+    for op, i, k, a, b in difflib.SequenceMatcher(None, script, said, autojunk=False).get_opcodes():
+        for n, j in enumerate(joins):
+            # an edge word missed, and the word across the boundary heard twice in its place
+            across = script[j] if op == "replace" and k == j else script[j - 1] if op == "replace" and i == j else ""
+            if (across and b - a <= k - i and any(_alike(across, w) for w in said[a:b])
+                    and not any(_alike(across, w) for w in script[i:k])):
+                return f"a word from across the boundary after line {n + 1} was heard twice ({across!r})"
+        if op != "insert" and not (op == "replace" and _one_too_many(script[i:k], said[a:b])):
+            continue
+        for n, j in enumerate(joins):
+            if i - EXTRA_NEAR <= j <= k + EXTRA_NEAR:
+                return f"more was heard beside the boundary after line {n + 1} than the script has ({' '.join(said[a:b])!r})"
+    return ""
+
+
+def _proposals(n: int, words: list, said: list, known: list, ends: list, heard: list, sound: tuple,
+               min_gap: float, drift: float) -> tuple[list[int], str]:
+    """Where the boundary after line n may be, best first (samples), and what to say when none of them is right."""
+    quiet, frame, hop, sr = sound
+    lo, mid, hi = (ends[n - 1] if n else 0), ends[n], ends[n + 1]
+    a = max((k for k in range(lo, mid) if known[k]), default=None)     # before _edges, which re-times words
+    b = min((k for k in range(mid, hi) if known[k]), default=None)
+    wide = None if a is None or b is None else (words[a][1], words[b][2])
+    if wide:
+        between = _flat([h[0] for h in heard if words[a][2] - 0.002 <= h[1] and h[2] <= words[b][1] + 0.002])
+        missing = _flat([words[k][0] for k in range(a + 1, b) if said[k]])
+        if len(between) > len(missing) + (EXTRA_LETTERS if missing else 0):
+            return [], f"more was heard between line {n + 1} and line {n + 2} than the script has there ({between!r})"
+    edge, why = _edges(n, words, said, known, ends, heard)
+    out = []
+    if edge is not None:
+        why = f"no silence of {min_gap} s between the last word of line {n + 1} and the first of line {n + 2}"
+        c = _cut(quiet, frame, hop, sr, words[edge[0]][2] - drift, words[edge[1]][1] + drift, min_gap)
+        out += [] if c is None else [c]
+    if wide:
+        found = _silences(quiet, frame, hop, sr, *wide, min_gap)
+        # the same silence seen through the narrower window has another middle: it is one place, not two
+        out += [(s + e) // 2 for s, e in found if not any(s <= c <= e for c in out)]
+    return out[:TRY_MOST], why
+
+
+def _spare(still: np.ndarray, frame: int, hop: int, a: int, b: int, keep: int, inside: list[tuple[int, int]],
+           first: bool, last: bool) -> tuple[int, int]:
+    """[a, b) less the dead silence (STILL_DB) beyond `keep` samples at an end that was cut. The take's own ends
+    (`first`, `last`) were cleaned with the take and are left alone, and no time of a word the unit's listener
+    heard in the piece (`inside`) is ever left out."""
+    base = int(np.ceil(a / hop))
+    loud = np.flatnonzero(~still[base:max(0, (b - frame) // hop + 1)])
+    if not len(loud):
+        return a, b
+    p = a if first else max(a, min([(base + int(loud[0])) * hop - keep] + [s for s, _ in inside]))
+    q = b if last else min(b, max([(base + int(loud[-1])) * hop + frame + keep] + [e for _, e in inside]))
+    return p, q
+
+
 def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, drift: float, tmp: Path,
                tag: str = "unit", skip: tuple | set = ()):
     """Cuts one scored unit take into its lines and judges each. Returns (pieces, "") or (None, why the take is
-    refused). Each piece: audio, sr, dur, words (script words with times from the piece's own start), heard and
+    refused). Each piece: audio, sr, at (where it starts in the take), dur, words (script words with times from the piece's own start), heard and
     match (of the piece's own transcript), unit_heard and unit_match (its share of the unit's transcript), rule, ok.
     Every piece is listened to and must pass every check on the cut, in every take: `skip` (the lines already
     voiced) only says which pieces are not to be written again, and ok is False for them. A line that is not
     listened to could have lost words to its neighbour with nothing to show it."""
     y, sr = vx.read_wav(Path(pick["path"]).read_bytes())
-    dur = len(y) / sr
-    words = vx.map_words(" ".join(texts), pick["words"], dur)
+    words = vx.map_words(" ".join(texts), pick["words"], len(y) / sr)
     ends = [int(n) for n in np.cumsum([len(t.split()) for t in texts])]
     quiet, frame, hop = _quiet(y, sr)
+    still = _quiet(y, sr, STILL_DB)[0]
     said = [bool(vx.norm(w)) for w, _, _ in words]           # a lone mark has nothing to say and no time of its own
     heard = [h for h in pick["words"] if vx.norm(h[0])]
     known = [said[k] and _heard_at(words[k], heard) for k in range(len(words))]
-    cuts = [0]
-    for n in range(len(texts) - 1):
-        edge, why = _edges(n, words, said, known, ends, heard)
-        if edge is None:
-            return None, why
-        t0, t1 = words[edge[0]][2], words[edge[1]][1]          # the end of this line, the start of the next
-        c = _cut(quiet, frame, hop, sr, t0 - drift, t1 + drift, min_gap)
-        if c is None or c <= cuts[-1]:
-            return None, f"no silence of {min_gap} s between the last word of line {n + 1} and the first of line {n + 2}"
-        cuts.append(c)
-    cuts.append(len(y))
-    start = 0
-    for i in range(len(texts)):                                # every word inside its own piece, none of zero length
-        a, b = cuts[i] / sr, cuts[i + 1] / sr
-        for k, (w, s, e) in enumerate(words[start:ends[i]], start):
-            if said[k] and s < dur < e:                        # a last word timed a hair past the end of the take
-                e = dur
-                words[k] = (w, s, e)
-            if said[k] and not (a <= s < e <= b):
-                return None, (f"the time of {w!r} in line {i + 1} ({s:.2f} to {e:.2f} s) is not inside the line's "
-                              f"own piece ({a:.2f} to {b:.2f} s)")
-        start = ends[i]
-    pieces, start = [], 0
-    for i, text in enumerate(texts):
-        a, b = cuts[i], cuts[i + 1]
-        t0, d = a / sr, (b - a) / sr
-        own = []
-        for k, (w, s, e) in enumerate(words[start:ends[i]], start):
-            if not said[k]:                                    # only a mark is fitted in; a word was checked above
-                s = min(max(s, t0), t0 + d)
-                e = min(max(e, s), t0 + d)
-            own.append((w, round(s - t0, 3), min(round(e - t0, 3), d)))    # rounding never puts a word past the end
-        piece = {"audio": y[a:b], "sr": sr, "dur": d, "words": own,
-                 "heard": "", "match": 0.0, "rule": "", "ok": False,
+    extra = _extra(texts, heard)
+    if extra:
+        return None, extra
+
+    def listen(i: int, a: int, b: int):
+        """(piece, "") when [a, b) is proven to be line i, else (None, why not)."""
+        text = texts[i]
+        inside = [(int(s * sr), int(e * sr)) for _, s, e in heard if a <= (s + e) / 2 * sr < b]
+        p, q = _spare(still, frame, hop, a, b, int(EDGE_KEEP * sr), inside, i == 0, i + 1 == len(texts))
+        piece = {"audio": y[p:q], "sr": sr, "at": p / sr, "dur": (q - p) / sr, "rule": "", "ok": False,
                  "unit_heard": " ".join(w for w, s, e in pick["words"] if a <= (s + e) / 2 * sr < b)}
-        piece["unit_match"] = vx.letter_match(text, piece["unit_heard"])
         wav = tmp / f"{tag}_line{i}.wav"
         vx.write_wav(wav, piece["audio"], sr)
-        piece["heard"] = vx._transcribe(wav)[0]                # the cut piece, listened to on its own
-        mine = [w for k, (w, _, _) in enumerate(words[start:ends[i]], start) if said[k]]
+        piece["heard"], own = vx._transcribe(wav)              # the cut piece, listened to on its own
+        aloud = _tag_said(_ear(text), _ear(piece["heard"]))
+        if aloud:
+            return None, f"in the piece cut for line {i + 1}, {aloud}"
+        mine = [w for w in text.split() if vx.norm(w)]
         own_heard = [w for w in piece["heard"].split() if vx.norm(w)]
         for word, end, verb in ((mine[0], False, "begins"), (mine[-1], True, "ends")):
-            if not _edge(mine, own_heard, end):
+            j = i + 1 if end else i - 1
+            if not 0 <= j < len(texts):                        # the take's own end: nothing was cut there
+                continue
+            if not _edge(mine, own_heard, end) and not _in_place(mine, _sayable(texts[j]), own_heard, end):
                 got = repr(own_heard[-1 if end else 0]) if own_heard else "nothing"
                 return None, f"the piece cut for line {i + 1} {verb} with {got} where the line {verb} with {word!r}"
         own_match, shifted, moved = nearest_shift(texts[i - 1] if i else "", text,
@@ -442,12 +554,31 @@ def split_take(texts: list[str], pick: dict, threshold: float, min_gap: float, d
         if own_match - shifted <= SHIFT_MARGIN:
             return None, (f"the piece cut for line {i + 1} reads no more like its line ({own_match:.3f}) than "
                           f"like the line with {moved} ({shifted:.3f})")
+        piece["words"] = vx.map_words(text, own, piece["dur"])
+        piece["unit_match"] = vx.letter_match(text, piece["unit_heard"])
         piece["match"] = vx.letter_match(text, piece["heard"])
         if i not in skip:                                      # the bar is asked only of a line still to be written
             piece["rule"] = vx.heard_problem(text, piece["unit_heard"]) or vx.heard_problem(text, piece["heard"])
             piece["ok"] = min(piece["unit_match"], piece["match"]) >= threshold and not piece["rule"]
-        start = ends[i]
+        return piece, ""
+
+    pieces, start = [], 0
+    for i in range(len(texts)):
+        places, why = [len(y)], ""
+        if i + 1 < len(texts):
+            places, why = _proposals(i, words, said, known, ends, heard, (quiet, frame, hop, sr), min_gap, drift)
+        first_why = ""
+        for c in places:
+            if c <= start:
+                continue
+            piece, no = listen(i, start, c)
+            if piece:
+                break
+            first_why = first_why or no
+        else:
+            return None, first_why or why
         pieces.append(piece)
+        start = c
     return pieces, ""
 
 
