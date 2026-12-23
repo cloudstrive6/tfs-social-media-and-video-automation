@@ -6,7 +6,9 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
+from threading import Barrier, Event, Lock
 
 import numpy as np
 import pytest
@@ -102,9 +104,11 @@ def long_item(iid: str = "2026-12-20-long1") -> dict:
     return {"id": iid, "kind": "long_form", "status": "planned", "data": {}}
 
 
-def run_long(script: Script, f: dict, calls: Calls, folder: Path | None = None, item: dict | None = None):
+def run_long(script: Script, f: dict, calls: Calls, folder: Path | None = None, item: dict | None = None,
+             at_once: int = 1):
     return sd.design_long(item or long_item(), script, DOSSIER, f["words"], f["starts"], f["total"], f["cards"],
-                          "2 IDs?", HANDLE, folder=folder, call=calls.call, check=calls.checker, voiced=f["voiced"])
+                          "2 IDs?", HANDLE, folder=folder, call=calls.call, check=calls.checker, voiced=f["voiced"],
+                          at_once=at_once)
 
 
 # ---------------------------------------------------------------- slicing
@@ -682,3 +686,227 @@ def test_a_renderer_change_draws_every_piece_again(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "_renderer", lambda: [real[0], copy, real[2]])
     pipeline._scenes_long_video(it, d, script, "2 IDs?")
     assert len(drawn) == 4
+
+
+# ---------------------------------------------------------------- whole sentences, and both checks on every try
+LAW = """### The rule
+
+- **No.** The clerk may tax boats. [S1]
+- **No truth to this claim.** The clerk may tax carts. [S1]
+- **Drivers pay a fee of 500.** Except for new drivers, who pay 200. [S1]
+- **Article 4, Section 2 [S1]:** "Whenever the clerk's seat is empty, the mayor shall name a clerk from the council." [S1] So the clerk will lose his seat.
+- The seat became empty on March 17, 2031, when the clerk resigned. [S1]
+- In case of death, permanent illness, removal, or resignation of the clerk, the deputy shall serve. [S1]
+- The oath is set for 11:00 a.m. on March 24, 2031, before the town judge. [S1]
+- Section 2 fixes no period for the mayor to name a clerk. [S1]
+- **False.** The clerk was put back in the seat. [S1]
+- **Not yet in force.** The clerk may fine drivers. [S1]
+- **The town never agreed.** The clerk may close roads. [S1]
+"""
+
+
+@pytest.mark.parametrize("rule", [
+    "THE SEAT BECAME EMPTY ON MARCH 17, 2031", "THE SEAT BECAME EMPTY ON MARCH 17, 2031, WHEN THE CLERK RESIGNED",
+    "IN CASE OF DEATH, PERMANENT ILLNESS, REMOVAL, OR RESIGNATION OF THE CLERK, THE DEPUTY SHALL SERVE",
+    "THE OATH IS SET FOR 11:00 A.M. ON MARCH 24, 2031, BEFORE THE TOWN JUDGE",
+    "SECTION 2 FIXES NO PERIOD FOR THE MAYOR TO NAME A CLERK",
+    "WHENEVER THE CLERK'S SEAT IS EMPTY, THE MAYOR SHALL NAME A CLERK FROM THE COUNCIL",
+])
+def test_a_sentence_can_be_shown_as_it_stands_with_its_own_commas(rule):
+    assert sd._copied(rule, sd.entries(LAW, "S1")) == ""
+
+
+@pytest.mark.parametrize("rule", [
+    "THE SEAT BECAME EMPTY ON MARCH, 17 2031", "THE SEAT BECAME EMPTY ON MARCH 17 2031",     # marks the source has not
+    "IN CASE OF DEATH: PERMANENT ILLNESS, REMOVAL, OR RESIGNATION OF THE CLERK",               # a colon for a comma
+    "THE SEAT BECAME EMPTY, 2031", "DEATH, REMOVAL, OR RESIGNATION OF THE CLERK",             # an item left out
+    "THE OATH IS SET FOR 11, 00 A.M. ON MARCH 24", "THE OATH IS SET FOR 11 00 A.M.",
+    "THE CLERK WAS PUT BACK IN THE SEAT", "THE CLERK MAY FINE DRIVERS", "THE CLERK MAY CLOSE ROADS",
+    "THE CLERK MAY TAX BOATS", "THE CLERK MAY TAX CARTS", "DRIVERS PAY A FEE OF 500",         # denied, or with a condition
+    "THE CLERK WILL LOSE HIS SEAT",                                                           # the researcher's own words
+    "THE OATH IS SET, MARCH 17, 2031", "THE CLERK RESIGNED, MARCH 24, 2031",                  # a date of something else
+    "THE SEAT BECAME EMPTY, 11:00 A.M. ON MARCH 24, 2031", "17, 2031", "THE OATH IS SET FOR 11:00",
+    "THE CLERK WAS PUT BACK", "THE OATH IS SET FOR 11", "00 A.M. ON MARCH 24", "PERIOD FOR THE MAYOR TO NAME A CLERK",
+])
+def test_nothing_changed_dropped_or_turned_round_passes_with_the_commas(rule):
+    assert sd._copied(rule, sd.entries(LAW, "S1")) != ""
+
+
+@pytest.mark.parametrize("said", [
+    'Section 5 [S1]: "The clerk may fine drivers."', 'Section 5 [S1]: "The clerk may fine drivers" unless the council objects.',
+    'Section 5 [S1]: "The clerk may fine drivers," except on holidays.', 'A viral post [S1]: "The clerk may fine drivers."',
+    'The court hasn\'t said [S1]: "The clerk may fine drivers."', 'In short [S1]: the clerk may fine drivers.',
+    'Section 5 [S1]:\n\n> "The clerk may fine drivers"\n> unless the council objects.\n\nThe mayor spoke. [S2]',
+    '### What the post claims [S1]: "The clerk may fine drivers."', '## Sources\n[S1]: The clerk may fine drivers, Town Paper',
+])
+def test_words_after_a_tag_are_credited_to_no_source(said):
+    for sid in ("S1", "S2"):
+        assert not any("fine drivers" in e for e in sd.entries(said, sid))
+
+
+def test_a_quoted_block_still_belongs_to_the_paragraph_that_names_its_source_below_it():
+    text = 'The mayor spoke [S2]:\n\n> "He spoke."\n\nThe vote was held. [S3]\n\n> "The council shall vote."\n\nSection 9 of the charter. [S1]'
+    assert '> "The council shall vote."' in sd.entries(text, "S1") and sd.entries(text, "S3") == ["The vote was held."]
+
+
+def test_a_map_note_is_never_joined_over_its_commas():
+    book = ["Cebu has 5 schools, 12 clinics in Bohol."]
+    assert sd._copied("CEBU HAS 5 SCHOOLS, 12 CLINICS", book) == ""
+    # `Cebu` is near enough to the whole stretch, and not to the clinics alone
+    near = lambda s, a, b: "Cebu" in s[a:b] or b <= s.index(",")      # noqa: E731
+    assert "12 CLINICS" in sd._copied("CEBU HAS 5 SCHOOLS, 12 CLINICS", book, tie=near)
+
+
+def test_v_and_am_do_not_end_a_sentence_and_a_new_sentence_after_am_does():
+    assert sd.parts("In Cruz v. Reyes the court sat at 10 a.m. on Monday.") == [
+        "In Cruz v. Reyes the court sat at 10 a.m. on Monday."]
+    assert len(sd.parts("He resigned under Article V. The mayor named a judge.")) == 2
+    assert len(sd.parts("It shuts at 5 p.m. 3 guards stay.")) == 2 and len(sd.parts("Cruz vs. Reyes was heard.")) == 1
+    assert sd.parts("It opens at 10 a.m. The clerk waits.") == ["It opens at 10 a.m.", "The clerk waits."]
+
+
+def test_a_refused_try_of_a_piece_hears_code_and_checker_together_with_the_source_beside_it():
+    d = sd.Design(labels=[sd.Label(source="S2", label="Memorandum No. 2024-026, 9 August 2024")],
+                  parts=[sd.Part(kind="cards", script_scenes=[1], cards=[
+                      sd.Card(source="S2", rules=["SUBJECT TO AUTHENTICATION"]),
+                      sd.Card(source="S2", rules=["BANKS FACE PENALTIES"])])], end_bubble=[])
+    code = [p for p in sd.fact_problems(d, long_script(), DOSSIER) if "BANKS FACE" in p]
+    assert len(code) == 1
+    def check():
+        return sd.PlanCheck(verdicts=[sd.Verdict(where=ln["where"], ok=False, why="no") for ln in sd.shown(d)])
+    told = sd._heard_in_full(d, code, check, DOSSIER)
+    assert told[0] == code[0] and len(told) == 2                      # the line code refused is not refused twice
+    assert "SUBJECT TO AUTHENTICATION" in told[1] and "the plan checker refused it: no" in told[1]
+    assert sd.COPY_FROM in told[1] and "acceptance is subject to authentication" in told[1]
+    again = sd._heard_in_full(d, [sd.brief(told[1])], lambda: pytest.fail("the checker has spoken"), DOSSIER)
+    assert again == [told[1]]
+
+
+@pytest.mark.parametrize("error", [None, RuntimeError("no structured_output"), UsageLimitError("limit")])
+def test_the_designer_of_a_piece_is_told_what_the_checker_thinks_of_a_plan_code_refused(error):
+    script = long_script()
+    f = film(script)
+    asked_of, seen = [], []
+
+    class Refused(Calls):
+        def call(self, user):
+            made = super().call(user)
+            asked_of.append(user)
+            if len(asked_of) == 1:
+                made.labels[0].label = "Bangko Sentral Circular 2025-012"          # refused by code
+            return made
+
+        def checker(self, user):
+            seen.append(user)
+            if len(seen) == 1 and error:
+                raise error
+            got = super().checker(user)
+            if len(seen) == 1:
+                for v in got.verdicts:
+                    v.ok, v.why = False, "it drops a condition"
+            return got
+
+    calls = Refused()
+    if isinstance(error, UsageLimitError):
+        with pytest.raises(UsageLimitError):
+            run_long(script, f, calls)
+        return
+    assert len(run_long(script, f, calls)) == len(cut(script, f))                  # a failed adviser stops nothing
+    assert ("it drops a condition" in asked_of[1]) == (error is None)
+
+
+def test_the_narration_of_a_sample_is_kept_for_the_ear_when_planning_fails(tmp_path, monkeypatch):
+    from tfs import sample
+
+    script = long_script()
+    wire(tmp_path, monkeypatch, script)
+
+    def fails(*a, **k):
+        raise sd.DesignError("no plan")
+
+    monkeypatch.setattr(sd, "design_long", fails)
+    for iid, kept in (("sample-long_form-1", True), ("2026-12-20-long1", False)):
+        d = tmp_path / iid
+        d.mkdir()
+        (d / "dossier.md").write_text(DOSSIER, encoding="utf-8")
+        with pytest.raises(sd.DesignError):
+            pipeline._scenes_long_video({**long_item(iid), "data": {"sample": kept}, "anchor_at": "2026-12-20T12:00:00+00:00"}, d, script)
+        assert (d / "narration.wav").exists() == kept
+    assert '"narration.wav"' in Path(sample.__file__).read_text(encoding="utf-8")
+
+
+def test_pieces_designed_side_by_side_give_the_same_film_and_stop_together(tmp_path):
+    script = long_script()
+    f = film(script)
+    one, three = tmp_path / "one", tmp_path / "three"
+    one.mkdir(), three.mkdir()
+    alone = run_long(script, f, Calls(), one)
+    assert run_long(script, f, Calls(), three, at_once=3) == alone
+    assert (one / "scenes_pieces.json").read_text() == (three / "scenes_pieces.json").read_text()
+
+    gate, begun, lock = Barrier(3, timeout=20), [], Lock()
+
+    def together(user):
+        with lock:
+            begun.append(asked(user)[0][0])
+            first = len(begun) <= 3
+        if first:
+            gate.wait()                                            # breaks unless three pieces are under way at once
+        return Calls().call(user)
+
+    calls = Calls()
+    calls.call = together
+    assert run_long(script, f, calls, at_once=3) == alone
+
+
+def test_no_piece_starts_after_one_met_the_usage_limit():
+    script = long_script()
+    f = film(script)
+    ids = [p["scenes"][0] for p in run_long(script, f, Calls())]      # and what comes out is the limit itself
+    begun, limited = [], Event()
+
+    def call(user):
+        first = asked(user)[0][0]
+        begun.append(first)
+        if first == ids[1]:
+            limited.set()
+            raise UsageLimitError("limit")
+        limited.wait(20)
+        time.sleep(0.3)
+        return Calls().call(user)
+
+    calls = Calls()
+    calls.call = call
+    with pytest.raises(UsageLimitError):
+        run_long(script, f, calls, at_once=2)
+    assert len(ids) > 2 and set(begun) == set(ids[:2])             # the one under way ends, and no other begins
+
+
+def test_a_piece_held_up_at_its_start_still_reports_the_usage_limit_and_not_a_failure(monkeypatch):
+    """Piece 1's thread is held back until piece 2 has met the limit: the film must wait, and is not marked failed."""
+    script = long_script()
+    f = film(script)
+    ids = [p["scenes"][0] for p in run_long(script, f, Calls())]
+    limited = Event()
+
+    class Slow(sd.ThreadPoolExecutor):
+        def submit(self, fn, make):
+            n = self.n = getattr(self, "n", 0) + 1
+
+            def go():
+                if n == 1:
+                    limited.wait(20)
+                    time.sleep(0.3)
+                return fn(make)
+            return super().submit(go)
+
+    def call(user):
+        assert asked(user)[0][0] != ids[0]                         # piece 1 never begins
+        limited.set()
+        raise UsageLimitError("limit")
+
+    monkeypatch.setattr(sd, "ThreadPoolExecutor", Slow)
+    calls = Calls()
+    calls.call = call
+    with pytest.raises(UsageLimitError):
+        run_long(script, f, calls, at_once=2)

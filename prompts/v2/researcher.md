@@ -22,7 +22,10 @@ Dated bullet list of events (absolute dates).
 The exact words of each rule involved, quoted verbatim and marked as a quote (the on-screen document card shows
 40 to 60 of them), with its source and section ("Article VII, Section 4,
 1987 Constitution"; "RA 12314, Section 2"), the thresholds, votes and time limits, and when each time limit
-starts. Each ends with `[S#]`.
+starts. Each ends with `[S#]`, straight after its closing quotation mark, on the same line: words
+that stand after their tag (`Section 5 [S2]: "..."`) cannot be shown on screen. Write every
+point in this section and in Key facts as plain full sentences that open with the fact itself: no bold lead-in in front
+(`**No deadline.** Section 2 sets no period`), because its `no` reads as denying the sentence after it.
 
 ## Key facts
 Numbered facts. Each ends with `[S#]`. Money in ₱ with the date it applies to; write every number as digits.

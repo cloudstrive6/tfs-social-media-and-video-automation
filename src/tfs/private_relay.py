@@ -1,5 +1,5 @@
 """Client for the private, serialized subscription worker. No ChatGPT auth here."""
-import base64, io, json, os, secrets, time, urllib.request, urllib.error, zipfile, zlib
+import base64, io, json, os, secrets, threading, time, urllib.request, urllib.error, zipfile, zlib
 from pathlib import Path
 
 WORKER = "cloudstrive6/subscription-worker"
@@ -16,6 +16,7 @@ RwPRBAdoyBxOyOIIe905UwENsBMmqWeotI97s5QUC1RY/8gCo+8YdO9CgBdU/0/x
 Z/Op1l70oHAjiT8/isczPLDemBkaXugEkk8SIiYw1zkhAgMBAAE=
 -----END PUBLIC KEY-----"""
 b64 = lambda b: base64.b64encode(b).decode("ascii")
+ONE_AT_A_TIME = threading.Lock()
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -53,7 +54,8 @@ def api(repo, path, token, payload=None, download=False):
 
 def ask(prompt, images=(), search=False, timeout=360):
     try:
-        return _ask(prompt, images, search, timeout)
+        with ONE_AT_A_TIME:                                  # the worker takes one request; pieces planned side by side queue
+            return _ask(prompt, images, search, timeout)
     except RuntimeError:
         raise
     except Exception as exc:

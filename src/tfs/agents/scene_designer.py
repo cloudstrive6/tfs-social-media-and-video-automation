@@ -26,6 +26,7 @@ import json
 import logging
 import math
 import re
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -163,7 +164,8 @@ COPIED_TEXT = re.compile(r"[A-Za-z0-9\u00f1\u00d1 .,:;?!'\"()/&%\u20b1-]*")
 TAGLISH = re.compile(r"(?<![A-Za-z])'?y[ou]ng\b")       # house spelling: yung
 TOKEN = re.compile(r"\d[\d,]*(?:\.\d+)?|[a-z\u00f1]+(?:'[a-z]+)?")
 TAGS = re.compile(r"((?:\[S\d+[a-z]?\]\s*)+)")
-SENTENCE = re.compile(r"(?<!\bNo\.)(?<!\bno\.)(?<=[.!?;])\s+")
+# `No. 12`, `Cruz v. Reyes` and `11:00 a.m. on March 24` do not end a sentence; `11:00 a.m. The oath` does
+SENTENCE = re.compile(r"(?<!\bNo\.)(?<!\bno\.)(?<!\bv\.)(?<!\bvs\.)(?<=[.!?;])(?!(?<=\b[AaPp]\.[Mm]\.)\s+[a-z])\s+")
 
 
 # A number whose commas are thousands commas and nothing else: `12,400`, never `124,00` or `1,2`
@@ -294,19 +296,27 @@ def reading(dossier: str) -> list[str]:
     return [s for block in blocks(body) if block for s in parts(TAGS.sub(" ", URL.sub(" ", block)))]
 
 
+INTRODUCES = re.compile(r"[\s*_]*:[\s*_]*$")               # an entry that ends in `[S1]:` introduces what stands below it
+
+
 def entries(dossier: str, sid: str) -> list[str]:
     """The dossier text tagged with this source. An entry is one bullet, numbered point or paragraph with the wrapped
     lines that continue it. Inside an entry, text belongs to the tags that follow it, so a sentence tagged for another
-    source is not counted. A block of quoted lines (`> ...`) with no tag of its own belongs to the tags of the
-    paragraph straight after it, where the researcher names its source."""
-    out, waiting = [], []
+    source is not counted, and text after an entry's last tag belongs to none: the words round it may take it back
+    (`A post claims [S1]: "..." is false`). A block of quoted lines (`> ...`) with no tag of its own belongs to the tags
+    of the paragraph straight after it, where the researcher names its source. A block that stands below an entry
+    ending in `[S1]:` is that entry's, so it is not given to the paragraph after it, and for the same reason it is not
+    given to S1 either."""
+    out, waiting, introduced = [], [], False
     for entry in blocks(dossier):
         if not entry:
             continue
         parts = TAGS.split(entry)
         if entry.startswith(">") and len(parts) == 1:
-            waiting.append(entry)                            # a quoted line: its source is named below the block
+            if not introduced:
+                waiting.append(entry)                        # a quoted line: its source is named below the block
             continue
+        introduced = len(parts) > 1 and INTRODUCES.match(parts[-1]) is not None
         if entry.startswith("#"):
             waiting = []
             continue
@@ -322,8 +332,26 @@ def entries(dossier: str, sid: str) -> list[str]:
 def _runs(text: str) -> list[str]:
     """A copied line as its runs: the pieces between its commas, colons and semicolons. A comma inside a number is
     kept only when the number is well formed (`12,400`): in `124,00`, `1,2` or `2023,400` it parts two runs."""
+    return [text[a:b] for a, b in _spans(text)]
+
+
+def _spans(text: str) -> list[tuple[int, int]]:
+    """Where each run of a copied line starts and ends in it (see _runs)."""
     kept = re.sub(WHOLE, lambda m: m.group().replace(",", "\0"), text)
-    return [r.replace("\0", ",") for r in re.split(r"[,:;]|\.\.\.", kept) if seq(r)]
+    ends = [(m.start(), m.end()) for m in re.finditer(r"[,:;]|\.\.\.", kept)]
+    pieces = zip([0, *(e for _, e in ends)], [*(s for s, _ in ends), len(kept)])
+    return [(a, b) for a, b in pieces if seq(text[a:b])]
+
+
+CLOCK_BEFORE, CLOCK_AFTER = re.compile(r"\d:$"), re.compile(r":\d| ?[ap]\.?m\b", re.I)
+
+
+def _as_written(run: str, said: list, sentence: str, marks: list, i: int) -> bool:
+    """True when the commas, colons and other marks between a run's words are the ones the sentence has there, so
+    the run is one unbroken stretch of it: `MARCH 17, 2031` of `on March 17, 2031, when`."""
+    inner = lambda t, a, b: " ".join(re.sub(r"[\"'*_]", "", t[a[2]:b[1]]).split())      # noqa: E731
+    return all(inner(run, said[k], said[k + 1]) == inner(sentence, marks[i + k], marks[i + k + 1])
+               for k in range(len(said) - 1))
 
 
 def _copied(text: str, sources: list[str], guard: bool = True, tie=None, explain: bool = True) -> str:
@@ -331,22 +359,32 @@ def _copied(text: str, sources: list[str], guard: bool = True, tie=None, explain
     run two words or more, unless the text is a single run). Otherwise the run that was not found. A number must be
     written as its source writes it, commas and all: `12,400` is not `12400`. With `guard`, a run is refused when
     a denying word comes before it in its sentence, or a condition (`unless`...) straight after it: leaving those
-    out turns the meaning round. With `tie`, a run only counts where tie(sentence, start, end) is true."""
-    runs = _runs(text)
+    out turns the meaning round. With `tie`, a run only counts where tie(sentence, start, end) is true.
+
+    Commas and colons that the source itself has there do not part a run when the whole text is one unbroken stretch
+    of one sentence, marks and all: it is then read as one run (see _as_written), under every rule above, so a whole
+    sentence with a date or a list in it can be shown as it is. Part of a text never counts that way, or a date could
+    be joined to another event (`THE OATH IS SET, MARCH 17, 2031`), nor does a text with a `tie`, where each run must
+    be tied on its own."""
+    spans, text = _spans(plain(text)), plain(text)
+    runs = [text[a:b] for a, b in spans]
     if not runs:
         return text or "(empty)"
     if odd := re.search(r"\d+,\d+", re.sub(WHOLE, " ", plain(text))):
         return f"{odd.group()} (a comma inside a number, where no number is written that way)"
     books = [(s, cut(s)) for s in _copyable(sources)]
-    for run in runs:
+
+    def look(run: str, whole: bool = False) -> tuple[bool, tuple | None]:
+        """(whether the run stands in a sentence under every rule, where it stands but for a word that turns it).
+        With `whole` its inner commas and colons must be the sentence's own."""
         said = cut(run)
         want = [t for t, _, _ in said]
-        if guard and len(want) < 2 and len(runs) > 1:        # a label may name its outlet in one word
-            return f"{run.strip()} (a single word between commas)"
         found, near = False, None
         for sentence, marks in books:
             book = [t for t, _, _ in marks]
             for i in at(book, want):
+                if whole and not _as_written(plain(run), said, sentence, marks, i):
+                    continue
                 end = i + len(want)
                 turned = any(denies(book, j) for j in range(i)) or any(t in AFTER for t in book[end:end + 3])
                 tied = tie is None or tie(sentence, marks[i][1], marks[end - 1][2])
@@ -357,11 +395,23 @@ def _copied(text: str, sources: list[str], guard: bool = True, tie=None, explain
                 # and a run does not stop on a number whose `million` comes next in the source
                 cut_short = (_digits(want[-1]) and end < len(marks)
                              and _scale_next(sentence[marks[end - 1][2]:marks[end][2]]))
+                # nor does it start or stop inside a clock time: `11:00 p.m.` is never `11`, `00 P.M.` or `11:00`
+                cut_short = cut_short or bool(CLOCK_BEFORE.search(sentence[:marks[i][1]]) and _digits(want[0])
+                                              or CLOCK_AFTER.match(sentence[marks[end - 1][2]:]) and _digits(want[-1]))
                 found = found or (tied and not apart and not cut_short and not (guard and turned))
                 if explain and near is None and guard and turned and tied and not apart and not cut_short:
                     near = (sentence, marks, i, end)
+        return found, near
+
+    if (tie is None and len(runs) > 1 and any(len(cut(r)) > 1 for r in runs)
+            and look(text[spans[0][0]:spans[-1][1]], whole=True)[0]):
+        return ""                                            # the whole text is one unbroken stretch of the source
+    for run in runs:
+        if guard and len(cut(run)) < 2 and len(runs) > 1:    # a label may name its outlet in one word
+            return f"{run.strip()} (a single word between commas)"
+        found, near = look(run)
         if not found:
-            why = _turned(*near, sources, tie) if near else _number_slip(plain(run), said, books)
+            why = _turned(*near, sources, tie) if near else _number_slip(plain(run), cut(run), books)
             return run.strip() + (f" ({why})" if why else "")
     return ""
 
@@ -2139,6 +2189,34 @@ def _judge(made: Design, script: Script, dossier: str, words: list[dict], starts
         return {}, [f"the plan could not be built from that answer ({type(e).__name__}: {str(e)[:160]})"]
 
 
+def _heard_in_full(made: Design, problems: list[str], check, dossier: str) -> list[str]:
+    """What a refused try of a long video's piece is told: the refusals it has, with the plan checker's added when
+    only code has spoken (code's refusals alone cost a whole try, and the checker's came one try later), and the
+    source's own passages beside a copied line the checker refused, so the next line is cut from the whole sentence
+    and not from the last cut. It only adds to what the designer reads: a refused try stays refused, and a checker that
+    fails here costs its advice alone. Only a usage limit goes on up, because the film must then wait."""
+    judged = any(": the plan checker " in p for p in problems)
+    if not judged:
+        from ..llm import UsageLimitError
+
+        try:
+            verdicts = check()
+        except UsageLimitError:
+            raise
+        except Exception as e:                               # advice only: the designer goes on with what code said
+            log.warning("scenes: no advice from the plan checker on a refused try (%s)", type(e).__name__)
+            return problems
+        more = [p for p in check_problems(made, verdicts) if NO_VERDICT not in p and ": the plan checker refused it" in p]
+        problems = problems + [p for p in more                # a line code refused already is not refused twice
+                               if not any(q.startswith(p.split(": the plan checker refused it")[0]) for q in problems)]
+    out = []
+    for p in problems:
+        line = next(((sid, t) for w, sid, t, _ in copied_lines(made)
+                     if p.startswith(f"{w} ({t!r}): the plan checker refused it") and COPY_FROM not in p), None)
+        out.append(p + copy_from(line[1], _copyable(entries(dossier, line[0]))) if line else p)
+    return out
+
+
 def _sha(*parts) -> str:
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:20]
 
@@ -2285,6 +2363,8 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         if not problems:
             keep(made)
             return plan, made
+        if piece and plan and n + 1 < ATTEMPTS:              # a long video's piece hears both checks on every try
+            problems = _heard_in_full(made, problems, lambda: check(check_ask(made, script, dossier, hook_text)), dossier)
         mend = bool(plan)                                    # a plan that could not be built is not one to mend
         log.warning("scenes %s: plan refused (%d problems): %s", item["id"], len(problems), "; ".join(problems[:6]))
         # A refusal is told once, under the try it was last made on, and carries its source text for as long as it
@@ -2330,6 +2410,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
 PIECE_MOST = 8                # script scenes in one piece, at most
 GRID = 0.05                   # piece boundaries fall on this grid of seconds: whole frames at 60 fps that are also
                               # whole milliseconds, so a piece's length written to the millisecond is its frame count
+PIECES_AT_ONCE = 3            # pieces designed side by side: each is on its own, so only the waiting is shared
 FALLBACK_SHARE = 0.25         # when more pieces than this share get the coded fallback, the film fails
 CITED = re.compile(r"\[(S\d+[a-z]?(?:\s*[,;]\s*S\d+[a-z]?)*)\]")      # a script line's source tags: [S3], [S1, S2b]
 NOT_SAID = re.compile(r"\[[^\]]*\]|\*")       # source tags, [pause] and *emphasis* are in a script line, never shown
@@ -2516,7 +2597,7 @@ def _fell_back(saved: Path | None) -> bool:
 def design_long(item: dict, script: Script, dossier: str, words: list[dict], starts: list[float], total: float,
                 cards=(), hook_text: str = "", handle: str = "", folder: Path | None = None, notes=None,
                 call=None, check=None, kinds_off=(), voiced: float | None = None, days: bool = True,
-                form: str = "wide") -> list[dict]:
+                form: str = "wide", at_once: int = PIECES_AT_ONCE) -> list[dict]:
     """The plans of a long video, one per piece (see slices): [{"n", "piece", "t0", "t1", "scenes" (script scene
     ids), "fallback", "plan"}], every plan's times counted from its own piece's start (`t0` in the film). Arguments
     are as for design(), for the whole film; `cards` are the chapter cards media.atlas_plan.assemble gave, and
@@ -2529,7 +2610,9 @@ def design_long(item: dict, script: Script, dossier: str, words: list[dict], sta
     the film fails with DesignError. A usage limit or any other deferral is never caught here: the run resumes.
     A fallback is saved as its piece's design, marked `fallback` and keyed as a designed one would be, so a resumed
     run uses it with no call, and a changed script, timing or note still has that piece designed again. `form` is
-    the format every plan is drawn in."""
+    the format every plan is drawn in. Up to `at_once` pieces are designed side by side; what they give is taken in
+    film order, so the film is the same as when they are designed one by one, and when it fails or must wait no
+    further piece is started (those under way finish and are saved)."""
     cut = slices(script, words, starts, total, pauses(script, list(cards or [])))
     out: list[dict] = []
     fell: list[int] = []
@@ -2540,7 +2623,8 @@ def design_long(item: dict, script: Script, dossier: str, words: list[dict], sta
                 {"pieces": [{k: v for k, v in x.items() if k != "plan"} for x in out], "fallbacks": fell},
                 ensure_ascii=False, indent=1), encoding="utf-8")
 
-    for sl in cut:
+    def begin(sl: dict) -> tuple:
+        """What one piece is designed from, and last the call that designs it."""
         n, which = sl["n"], sl["piece"]
         if which:
             sub, w, st, length, vo = piece_inputs(sl, script, words, starts, total, voiced)
@@ -2552,45 +2636,76 @@ def design_long(item: dict, script: Script, dossier: str, words: list[dict], sta
         entry = {"n": n, "piece": which or "whole", "t0": sl["t0"], "t1": sl["t1"],
                  "scenes": [sc.id for sc in sub.scenes], "fallback": False}
         saved = folder / f"scenes_design_{n:02d}.json" if folder else None
-        try:
-            plan, made = design(own, sub, dossier, w, st, length, hook_text, handle, saved=saved, notes=said,
-                                call=call, check=check, kinds_off=off, voiced=vo, days=days, piece=which, form=form)
-            if _fell_back(saved):                            # the fallback saved by an earlier run, used as it stands
+        return sub, w, st, length, vo, off, own, said, entry, saved, lambda: design(
+            own, sub, dossier, w, st, length, hook_text, handle, saved=saved, notes=said, call=call, check=check,
+            kinds_off=off, voiced=vo, days=days, piece=which, form=form)
+
+    def take(makes) -> list[dict]:
+        """The pieces in film order, each from its own call in `makes`."""
+        for (sub, w, st, length, vo, off, own, said, entry, saved, _), make in zip(ready, makes):
+            n, which = entry["n"], "" if entry["piece"] == "whole" else entry["piece"]
+            try:
+                plan, made = make()
+                if _fell_back(saved):                            # the fallback saved by an earlier run, used as it stands
+                    fell.append(n)
+                    entry |= {"fallback": True, "kind": made.parts[0].kind, "reused": True}
+                    if len(fell) > len(cut) * FALLBACK_SHARE:
+                        out.append(entry)
+                        record()
+                        raise DesignError(f"{item['id']}: {len(fell)} of {len(cut)} pieces (pieces {fell}) got only the "
+                                          f"plan made by code, and at most {FALLBACK_SHARE:.0%} of them may")
+            except DesignError as e:
+                if entry["fallback"]:
+                    raise
+                why = e.problems or [str(e)]
+                if which != "middle":
+                    out.append({**entry, "fallback": False, "refused": why[:12]})
+                    record()
+                    raise DesignError(f"{item['id']}: piece {n} of {len(cut)} ({which or 'the whole film'}) got no scene "
+                                      "plan, and only a middle piece may fall back to a plan made by code", why) from e
+                plan, made, left = fallback(own, sub, dossier, w, st, length, hook_text, handle, off, days, which, form)
+                if left:
+                    out.append({**entry, "refused": why[:12], "fallback_refused": left[:12]})
+                    record()
+                    raise DesignError(f"{item['id']}: piece {n} of {len(cut)} got no scene plan, and the plan made by "
+                                      "code for it was refused too", left) from e
+                if saved:
+                    off_key = tuple(sorted({str(k) for k in off}))
+                    _save_design(saved, _design_key(sub, dossier, st, length, hook_text, said, off_key, vo, which, form),
+                                 made, said, fallback=True)
                 fell.append(n)
-                entry |= {"fallback": True, "kind": made.parts[0].kind, "reused": True}
+                entry |= {"fallback": True, "kind": made.parts[0].kind, "refused": why[:12]}
+                log.warning("scenes %s: piece %d of %d got no designed plan; it is shown with a coded %s instead: %s",
+                            item["id"], n, len(cut), made.parts[0].kind, "; ".join(why[:4]))
                 if len(fell) > len(cut) * FALLBACK_SHARE:
                     out.append(entry)
                     record()
-                    raise DesignError(f"{item['id']}: {len(fell)} of {len(cut)} pieces (pieces {fell}) got only the "
-                                      f"plan made by code, and at most {FALLBACK_SHARE:.0%} of them may")
-        except DesignError as e:
-            if entry["fallback"]:
-                raise
-            why = e.problems or [str(e)]
-            if which != "middle":
-                out.append({**entry, "fallback": False, "refused": why[:12]})
-                record()
-                raise DesignError(f"{item['id']}: piece {n} of {len(cut)} ({which or 'the whole film'}) got no scene "
-                                  "plan, and only a middle piece may fall back to a plan made by code", why) from e
-            plan, made, left = fallback(own, sub, dossier, w, st, length, hook_text, handle, off, days, which, form)
-            if left:
-                out.append({**entry, "refused": why[:12], "fallback_refused": left[:12]})
-                record()
-                raise DesignError(f"{item['id']}: piece {n} of {len(cut)} got no scene plan, and the plan made by "
-                                  "code for it was refused too", left) from e
-            if saved:
-                off_key = tuple(sorted({str(k) for k in off}))
-                _save_design(saved, _design_key(sub, dossier, st, length, hook_text, said, off_key, vo, which, form),
-                             made, said, fallback=True)
-            fell.append(n)
-            entry |= {"fallback": True, "kind": made.parts[0].kind, "refused": why[:12]}
-            log.warning("scenes %s: piece %d of %d got no designed plan; it is shown with a coded %s instead: %s",
-                        item["id"], n, len(cut), made.parts[0].kind, "; ".join(why[:4]))
-            if len(fell) > len(cut) * FALLBACK_SHARE:
-                out.append(entry)
-                record()
-                raise DesignError(f"{item['id']}: {len(fell)} of {len(cut)} pieces (pieces {fell}) got only the plan "
-                                  f"made by code, and at most {FALLBACK_SHARE:.0%} of them may", why) from e
-        out.append({**entry, "plan": plan})
-        record()
-    return out
+                    raise DesignError(f"{item['id']}: {len(fell)} of {len(cut)} pieces (pieces {fell}) got only the plan "
+                                      f"made by code, and at most {FALLBACK_SHARE:.0%} of them may", why) from e
+            out.append({**entry, "plan": plan})
+            record()
+        return out
+
+    ready = [begin(sl) for sl in cut]
+    if at_once < 2 or len(cut) < 2:
+        return take([r[-1] for r in ready])
+    stopped: list[BaseException] = []                        # what stopped the film, as it was raised
+
+    def one(make):
+        if stopped:                                          # not begun, and for the same reason: a wait stays a wait
+            raise stopped[0]
+        try:
+            return make()
+        except DesignError:
+            raise
+        except BaseException as e:
+            stopped.append(e)
+            raise
+
+    with ThreadPoolExecutor(at_once) as pool:
+        jobs = [pool.submit(one, r[-1]) for r in ready]
+        try:
+            return take([job.result for job in jobs])
+        finally:
+            for job in jobs:                                 # nothing new starts once the film has failed or waits
+                job.cancel()

@@ -31,6 +31,26 @@ there, in the same order, with nothing added, nothing reordered and no word swap
 your own words. If no stretch of that sentence fits the card, use another sentence of that source or leave the card
 out. A quote is only for words the dossier itself shows inside quotation marks; when in doubt use `cards`.
 
+Copy the whole sentence whenever it fits. Its own commas, dates and lists may stay exactly as they are
+(`THE CLERK WAS NAMED ON MARCH 21, 2031, 4 DAYS AFTER THE SEAT BECAME EMPTY`): one unbroken
+stretch of one sentence, its marks and all, counts as copied. The rules on denials and conditions below still hold for
+it, and a date is never joined on from another sentence. Look for a sentence that fits before you shorten one that does not.
+
+Before you return a plan, read each rule and recap item as the second checker will, and drop it when any of these is
+true. These are the refusals that cost the most tries:
+- It leaves out part of what limits it: which office, whose vacancy, which vote, which of several cases (`death,
+  permanent disability, removal from office, or resignation` is never `resignation` alone), an exception, or the date
+  of something that happened once. A past event keeps its date, or it reads as news from the day on the label.
+- It is the researcher's own reading, sum, comparison or trade-off, not something the source under the card says.
+  Sentences that weigh, conclude or compare (`the price is`, `more honest`, `in both uses`) are almost always that.
+- Its sentence carries more than one source tag, and the part you copied comes from the other source. Show a figure
+  under the source that gives that figure: a seat count from a roster is never shown under the Constitution.
+- It names a real person, a private company or a bank. Use the role, or choose a sentence that does.
+- It is what one person, one side or one dissenting judge said, and the line does not say who. A claim is never shown
+  as a plain fact.
+- Its highlight, read alone, says something the whole line does not (`NO VACANCY` inside `they argue there is no
+  vacancy`).
+
 ## What you get
 - `script`: the scenes in order, each with its `id`, spoken `text`, the second it `starts` and how many `seconds` it
   lasts. The narration is Taglish.
@@ -83,8 +103,9 @@ toward every character limit.
   of `quote`. If the dossier has no quoted wording for a claim, use `cards` instead.
 - `cards`: 1 or 2 cards, each for one source. `rules` holds 1 rule of at most 110 characters, or 2 rules of at most
   60 each. A rule is not your summary: it is a run of words copied in order from a dossier entry tagged with that
-  source (the entry's own English words, in capitals). You may join two or three such runs with commas or a colon,
-  each run two words or more, all from that same source. Keep every `not`, `without`, `unless` and `only` with the
+  source (the entry's own English words, in capitals). The best rule is a whole sentence with its own commas. You may
+  also join two or three separate runs with commas or a colon, each run two words or more, all from that same source.
+  Keep every `not`, `without`, `unless` and `only` with the
   words it belongs to. `mark` optional, an exact part of the first rule. `cues` optional: for each rule, two to four
   words the narrator says, copied from the script, at which that rule appears.
 - `question`: the thing the viewer can ask or do. `lead` optional, at most 10 (`ASK:`). `lines` holds 1 to 3 lines

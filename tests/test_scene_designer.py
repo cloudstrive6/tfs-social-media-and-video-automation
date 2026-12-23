@@ -525,9 +525,12 @@ def test_a_run_found_in_its_sentence_but_turned_round_is_told_which_word_it_left
     both = sd._copied("CHARGED ON THE FIRST DAY", ["A late fee is not charged on the first day except on a new account."])
     assert "`not` stands before them" in both and "`except` follows them" in both
     assert "'not charged on the first day except on a new account'" in both
-    # a run the check would not accept is never offered: here the commas part it into runs that are refused too
-    split = sd._copied("FOR NEW ACCOUNTS", ["The fee is waived, but not for new accounts, unless a clerk agrees."])
-    assert "`not` stands before them" in split and "`unless` follows them" in split and "shortest run" not in split
+    # the run offered keeps its denial and its condition, with the sentence's own comma between them, and it passes
+    agreed = ["The fee is waived, but not for new accounts, unless a clerk agrees."]
+    split = sd._copied("FOR NEW ACCOUNTS", agreed)
+    assert "`not` stands before them" in split and "`unless` follows them" in split
+    assert "allowed: 'not for new accounts, unless a clerk agrees'" in split
+    assert sd._copied("NOT FOR NEW ACCOUNTS, UNLESS A CLERK AGREES", agreed) == ""
     # words that are not in the source at all are refused as before, and nothing more is accepted than before
     assert sd._copied("THE FEE IS DOUBLED", bound) == "THE FEE IS DOUBLED"
     assert sd._copied("VALID UNTIL THE CLERK SIGNS IT", denied, guard=False) == ""

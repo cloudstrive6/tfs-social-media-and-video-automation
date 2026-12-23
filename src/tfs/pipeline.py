@@ -820,6 +820,8 @@ def _scenes_long_video(item: dict, d: Path, script: Script, hook_text: str = "")
     clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=deadline, **_voice_who(item))
     _check_names(item, d)
     voice, starts, voiced, cards = atlas_plan.assemble(clips, script.scenes, "long_form")
+    if _is_sample(item):                                     # heard even when a later step stops the sample
+        sfx_v2.write_wav(d / "narration.wav", voice)
     words = sd.in_order(atlas_plan.caption_words(clips, starts))
     longest = round(voiced + sd.tail(starts, voiced), 3)    # the most film the last piece may ask for after the voice
     fixes = _fixes(d)
