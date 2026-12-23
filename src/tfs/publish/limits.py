@@ -22,6 +22,10 @@ MENTION = re.compile(r"(?<!\w)@\w+")
 YOUTUBE_LINE = "Full explainers are on our YouTube (link in bio)."      # the owner's wording, 2026-12-23
 OLD_YOUTUBE_LINE = re.compile(r"\b(?:The\s+)?full\s+explainer\s+is\s+on\s+our\s+YouTube\s*\(link\s+in\s+bio\)\.?", re.I)
 
+YOUTUBE_POINTER = re.compile(r"[^\n.!?]*\bYouTube\b[^\n.!?]*\blink in bio\b\)?\.?", re.I)      # that line in any wording
+LAST_TAGS = re.compile(r"(?:\s*(?<!\w)#\w+)+\s*\Z")
+REELS = ("instagram_reel", "facebook_reel", "tiktok")
+
 
 def _no_angle(text: str) -> str:
     return (text or "").replace("<", "‹").replace(">", "›")
@@ -87,6 +91,21 @@ def instagram_caption(text: str) -> str:
     t = _keep_first(HASHTAG, t, IG_HASHTAGS)
     t = _keep_first(MENTION, t, IG_MENTIONS)
     return _cut_chars(t, IG_CAPTION)[:IG_CAPTION]
+
+
+def reel_caption(platform: str, caption: str) -> str:
+    """The caption as it is posted: every Reel (Instagram, Facebook, TikTok) carries the owner's YouTube line once,
+    above its closing hashtags (owner, 2026-12-23: "add that line to all reels"). Other posts are left alone."""
+    if platform not in REELS:
+        return caption
+    text = YOUTUBE_POINTER.sub("", caption or "")
+    tags = LAST_TAGS.search(text)
+    body, tail = (text[:tags.start()], tags.group().strip()) if tags else (text, "")
+    end = f"{YOUTUBE_LINE}\n\n{tail}" if tail else YOUTUBE_LINE
+    body = re.sub(r"\n{3,}", "\n\n", "\n".join(line.rstrip() for line in body.splitlines())).strip()
+    room = min(IG_CAPTION, TIKTOK_CAPTION) - len(end) - 2
+    body = _cut_chars(body, room)[:room]
+    return f"{body}\n\n{end}" if body else end
 
 
 def tiktok_caption(text: str) -> str:

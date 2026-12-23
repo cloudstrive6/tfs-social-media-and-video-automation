@@ -836,3 +836,31 @@ def test_a_reel_caption_carries_the_owners_youtube_line_even_when_it_was_written
     assert limits.instagram_caption("No such line. #a") == "No such line. #a"
     prompt = (Path(__file__).parents[1] / "prompts" / "v2" / "seo_writer.md").read_text(encoding="utf-8")
     assert new in prompt and "full explainer is" not in prompt.lower()
+
+
+def test_every_reel_is_posted_with_the_youtube_line_once_and_nothing_else_is():
+    from tfs.publish import limits
+    line = "Full explainers are on our YouTube (link in bio)."
+    for p in ("instagram_reel", "facebook_reel", "tiktok"):
+        assert limits.reel_caption(p, "Bakit?\n\nAno sa tingin mo?\n\n#a #b") == f"Bakit?\n\nAno sa tingin mo?\n\n{line}\n\n#a #b"
+        assert limits.reel_caption(p, "Bakit? #a #b") == f"Bakit?\n\n{line}\n\n#a #b"
+        assert limits.reel_caption(p, "Bakit may #baha?") == f"Bakit may #baha?\n\n{line}"
+        assert limits.reel_caption(p, "") == line
+        for said in (line, "The full explainer is on our YouTube (link in bio).", "Watch it on our YouTube, link in bio"):
+            got = limits.reel_caption(p, f"Bakit?\n\n{said}\n\nAno sa tingin mo?\n\n#a")
+            assert got == f"Bakit?\n\nAno sa tingin mo?\n\n{line}\n\n#a"
+            assert limits.reel_caption(p, got) == got
+        long = limits.reel_caption(p, "salita " * 400 + "#a #b")
+        assert len(long) <= 2200 and long.endswith(f"{line}\n\n#a #b")
+    for p in ("youtube", "youtube_shorts", "facebook_video", "facebook_post", "instagram_carousel", "tiktok_carousel",
+              "threads_carousel"):
+        assert limits.reel_caption(p, "Bakit? #a") == "Bakit? #a"
+
+
+def test_the_posting_step_puts_the_line_on_each_reel():
+    import inspect
+
+    from tfs import pipeline
+    source = inspect.getsource(pipeline._publish_one)
+    assert source.index("limits.reel_caption(platform, caption)") < source.index("postforme.create_post(")
+    assert source.index("limits.reel_caption(platform, caption)") < source.index("meta.ig_reel(")

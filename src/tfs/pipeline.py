@@ -1259,6 +1259,7 @@ def _publish_one(post: dict) -> tuple[str, str]:
                "facebook_video": seo.facebook_caption,
                "tiktok": seo.tiktok_caption, "tiktok_carousel": seo.tiktok_caption,
                "threads_carousel": limits.threads_text(seo.instagram_caption)}[platform]
+    caption = limits.reel_caption(platform, caption)
     title = (data["title"] if platform in ("youtube", "facebook_video") else limits.tiktok_photo_title(data.get("title") or "")
              if platform == "tiktok_carousel" else seo.shorts_title)
 
