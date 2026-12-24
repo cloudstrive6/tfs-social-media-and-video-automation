@@ -494,7 +494,7 @@ def test_a_long_video_is_drawn_piece_by_piece_and_joined(tmp_path, monkeypatch):
     assert shots[0]["card_title"] == "hook template" and shots[6]["card_title"] == "cards template"
     assert starts == json.loads(json.dumps(starts)) and len(starts) == 24
     assert json.loads((d / "sound_report.json").read_text(encoding="utf-8"))["format"] == "scenes"
-    assert (d / "captions.srt").exists() and (d / "video.mp4").exists()
+    assert (d / "captions.srt").exists() and (d / "work" / "video.mp4").exists()
 
     # a second run designs nothing and draws only a piece that is missing or whose plan changed
     drawn.clear()

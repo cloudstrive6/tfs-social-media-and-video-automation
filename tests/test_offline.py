@@ -390,7 +390,8 @@ def test_review_fix_clears_the_render_and_a_flagged_thumbnail(data_dir):
     report = ReviewReport(passed=False, redo_images={"1": "wrong year on the card", "thumbnail": "text cut"},
                           redo_audio={}, warnings=[], appeal=6, hook_frame=6, summary="")
     pipeline._apply_video_fixes(d, report)
-    assert not any((d / f).exists() for f in ("video.mp4", "starts.json", "thumb_art.png", "thumbnail.jpg"))
+    assert not any((d / f).exists() for f in ("thumb_art.png", "thumbnail.jpg"))
+    assert (d / "video.mp4").exists() and not pipeline._film_ready(d)      # kept, and drawn anew at the next build
     assert not (d / "work").exists()
 
 

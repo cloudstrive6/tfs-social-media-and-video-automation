@@ -3444,3 +3444,51 @@ def test_a_quote_that_ends_at_its_full_stop_before_the_closing_mark_is_whole():
             ("> \"He asked the chamber 'Is the President guilty?' before any vote was taken.\"",
              "He asked the chamber 'Is the President guilty?")):
         assert middle in sd._quote_problem(short, [passage]), short
+
+
+
+@pytest.mark.parametrize("rule, refused", [
+    ("THE LIST WAS SENT TO THE BANKS ON AUGUST 10, 2024", True),
+    ("THE LIST WAS SENT TO THE BANKS ON AUGUST 9, 2024", False),        # the source's own day
+    ("THE LIST WILL BE SENT ON AUGUST 10, 2024", False)])
+def test_a_source_dated_before_the_event_cannot_carry_it(rule, refused):
+    dossier = DOSSIER + f"- {rule.capitalize()}. [S2]\n"                # S2 is dated 9 August 2024
+    found = [p for p in all_of(card(rule), dossier) if "dated" in p]
+    assert bool(found) is refused
+    if refused:
+        assert "tells of 2024-08-10 as done, and its source is dated 2024-08-09" in found[0]
+
+
+BEFORE = "[S7] Palace to submit budget on Aug 11, Example Bulletin, 2026-04-10, https://example.org/2026/12/12/list"
+
+
+@pytest.mark.parametrize("text", [
+    "FOR THE 2027 CYCLE THE SUBMISSION WAS MADE ON AUGUST 11, 2026", "THE LIST WAS SUBMITTED BY THE OFFICE ON AUGUST 11, 2026",
+    "THE HOUSE RECEIVED THE LIST FROM THE PALACE ON AUGUST 11, 2026", "THE PROPOSED BUDGET WAS SUBMITTED ON AUGUST 11, 2026",
+    "THE LIST WAS SENT ON MAY 11, 2026", "THE LIST WAS SENT ON AUG. 11, 2026", "THE LIST WAS SENT ON TUESDAY, AUGUST 11, 2026"])
+def test_an_event_told_as_done_needs_a_source_of_its_day_or_later(text):
+    assert sd._too_early(text, BEFORE)
+    assert sd._too_early(text, BEFORE.replace("Aug 11", "Aug 11, 2026"))                 # the title names the event's day
+    assert sd._too_early(text, BEFORE.replace(", https", ", accessed 2026-12-20, https"))
+    assert not sd._too_early(text, BEFORE.replace("2026-04-10", "2026-08-11"))
+    assert not sd._too_early(text, "[S1] A manual with no date")
+
+
+@pytest.mark.parametrize("text", [
+    "THE BARANGAY ELECTIONS WERE MOVED TO NOVEMBER 2, 2026", "BARANGAY ELECTIONS POSTPONED TO NOVEMBER 2, 2026",
+    "DECEMBER 24, 2026 WAS DECLARED A SPECIAL NON-WORKING DAY", "THE LAW TAKES EFFECT ON JANUARY 1, 2027 FOR COVERED BANKS",
+    "THE LAW SIGNED LAST YEAR TAKES EFFECT ON JANUARY 1, 2027", "REDUCED RATES APPLY ON JANUARY 1, 2027",
+    "THE TERM OF ELECTED OFFICIALS ENDS ON JUNE 30, 2028", "UNUSED FUNDS LAPSE ON DECEMBER 31, 2026",
+    "THE FILING PERIOD WAS EXTENDED TO APRIL 30, 2027", "AGENCIES ARE REQUIRED TO SUBMIT ON AUGUST 11, 2026",
+    "BANKS NEED TO POST THE LIST ON AUGUST 10, 2026", "REPORTS MUST BE FILED ON AUGUST 11, 2026", "ELECTIONS ARE HELD ON NOVEMBER 2, 2026",
+    "BANKS MUST POST THE LIST BY AUGUST 10, 2026", "THE LIST WAS SENT IN AUGUST 2026", "AUGUST 11, 2026: LIST OF FEES",
+    "FUNDS RELEASED ARE VALID UNTIL DECEMBER 31, 2027", "REPORTS FILED ON AUGUST 11, 2026 ARE LATE",
+    "REPORTS MUST BE SIGNED AND SUBMITTED TO THE HOUSE ON AUGUST 11, 2026", "RETURNS SHALL BE DULY FILED WITH COMELEC ON AUGUST 11, 2026",
+    "THE BUDGET MUST BE FORMALLY SUBMITTED TO CONGRESS ON AUGUST 11, 2026", "THE ELECTIONS ARE HELD NATIONWIDE ON NOVEMBER 2, 2026",
+    "GOVERNMENT OFFICES ARE CLOSED NATIONWIDE ON DECEMBER 24, 2026", "THE BUDGET IS TRANSMITTED TO CONGRESS ON AUGUST 11, 2026",
+    "THE BILL APPROVED BY THE HOUSE GOES TO THE SENATE ON AUGUST 12, 2026", "THE LAW PASSED LAST YEAR KICKS IN ON JANUARY 1, 2027",
+    "THE LAW WAS PASSED LAST YEAR AND TAKES EFFECT ON JANUARY 1, 2027",
+    "BALLOTS WERE DELIVERED FOR THE ELECTIONS ON NOVEMBER 2, 2026", "THE BUDGET WAS APPROVED FOR RELEASE ON JANUARY 1, 2027",
+    "THE HOUSE PASSED A BILL TO HOLD ELECTIONS ON NOVEMBER 2, 2026"])
+def test_a_plan_a_limit_or_a_start_date_is_fine_under_an_earlier_source(text):
+    assert not sd._too_early(text, BEFORE)

@@ -196,7 +196,7 @@ def install(item_id: str, scene: int) -> str:
 def requeue(item_id: str, what: str, hours: float = 5.0) -> str:
     """Drop the cut and cached reviews (here and in R2) and plan the piece again; held posts go when it is done."""
     d = item_dir(item_id)
-    _drop([d / "video.mp4", d / "starts.json", *d.glob("qa_r*.json"), d / "qa_polish.json"])
+    _drop([d / "video.mp4", d / "starts.json", d / "film.json", *d.glob("qa_r*.json"), d / "qa_polish.json"])
     shutil.rmtree(d / "work", ignore_errors=True)
     posts = db.posts_for_item(item_id)
     held = {p["platform"]: p["remote_id"] for p in posts if p["status"] == "skipped" and p.get("remote_id")}

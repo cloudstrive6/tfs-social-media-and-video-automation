@@ -2,12 +2,13 @@
 exists, so a crashed or approval-paused item resumes exactly where it stopped."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import shutil
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, TypeVar
 
@@ -152,6 +153,66 @@ def _fixes(d: Path) -> dict:
     f = d / "qa_fixes.json"
     fixes = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
     return {"images": {}, "audio": {}, "attempts": {}, "drop": [], **fixes}
+
+
+FILM = "film.json"
+# {"asked": fix rounds asked for, "built": how many of them the finished film holds, "refused": {file: shas the review
+# turned down}, "seen": {review file: sha of the film it judged}}. video.mp4 is only ever replaced by a finished film (work/video.mp4 until then), so a round that
+# stops leaves the film before it. Nothing here depends on a file being gone: the state bucket never forgets one.
+
+
+def _film(d: Path) -> dict:
+    f = d / FILM
+    saved = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    return {"asked": 0, "built": 0, "refused": {}, "seen": {}, **saved}
+
+
+def _save_film(d: Path, film: dict) -> None:
+    part = d / "film.part.json"
+    part.write_text(json.dumps(film), encoding="utf-8")
+    part.replace(d / FILM)                             # whole or not at all
+
+
+def _film_ready(d: Path) -> bool:
+    """True when video.mp4 is finished and holds every correction asked for so far."""
+    film = _film(d)
+    return (d / "video.mp4").exists() and (d / "starts.json").exists() and film["built"] == film["asked"]
+
+
+def _film_done(d: Path, starts: list[float]) -> None:
+    """The new film is finished: it takes the place of the one before."""
+    new = d / "work" / "video.mp4"
+    if new.exists():
+        new.replace(d / "video.mp4")
+    (d / "starts.json").write_text(json.dumps(starts))
+    film = _film(d)
+    _save_film(d, film | {"built": film["asked"]})
+
+
+def _sha(f: Path) -> str:
+    with f.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
+def _refuse(d: Path, film: dict, name: str) -> None:
+    """Deletes a file the review turned down and remembers what it held, every version of it."""
+    f = d / name
+    if f.exists():
+        shas = film["refused"].setdefault(name, [])
+        if (sha := _sha(f)) not in shas:
+            shas.append(sha)
+        f.unlink()
+
+
+def _drop_refused(d: Path) -> None:
+    """A take or thumbnail the review turned down is made again, also when a later run finds an old one back in the
+    folder."""
+    for name, shas in _film(d)["refused"].items():
+        f = d / name
+        if f.exists() and _sha(f) in shas:
+            f.unlink()
+            if f.suffix == ".mp3":
+                f.with_suffix(".json").unlink(missing_ok=True)
 
 
 def _voice_who(item: dict) -> dict:
@@ -324,6 +385,7 @@ def _build_video(item: dict, d: Path, script: Script, hook: HookReview) -> tuple
     """Voice, picture and mix, and (long form) thumbnail; every step cached, so a fix only redoes what it touched.
     Mixed and scenes run only when format.json (or a channel switch / sample override) says so. No look stands in
     for the scene look: a Short whose scene plan is refused or faulty fails, and nothing is posted for it."""
+    _drop_refused(d)
     if _use_scenes(item, d):
         from .agents.scene_designer import DesignError
         try:
@@ -458,14 +520,16 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     if pending:
         if (d / "atlas.json").exists():
             old_plan = AtlasPlan.model_validate_json((d / "atlas.json").read_text(encoding="utf-8"))
-        (d / "atlas.json").unlink(missing_ok=True)
+        plan = packaging.atlas_plan(item, script, _dossier(d), vertical, notes=notes)
+        if old_plan is not None:                     # fix rounds converge: scenes that passed keep their plan
+            plan = atlas_plan.merge_plans(old_plan, plan, {int(k) for k in pending})
+        (d / "atlas.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
+        # carried out only now: a planner that stops (usage limit) leaves the notes for the next run
         done.update({k: fixes["attempts"][k] for k in pending})
         (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
-    plan = cached(d / "atlas.json", AtlasPlan,
-                  lambda: packaging.atlas_plan(item, script, _dossier(d), vertical, notes=notes))
-    if old_plan is not None:                         # fix rounds converge: scenes that passed keep their plan
-        plan = atlas_plan.merge_plans(old_plan, plan, {int(k) for k in pending})
-        (d / "atlas.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
+    else:
+        plan = cached(d / "atlas.json", AtlasPlan,
+                      lambda: packaging.atlas_plan(item, script, _dossier(d), vertical, notes=notes))
     hook = hook_text if kind == "vertical" else ""
     # plan QC (2026-11-25): scene families (no run over MAX_FAMILY_RUN s), charts that agree with their own figures,
     # every spoken number on a card or chart on its word, and no scene repeating the previous card-over-map layout.
@@ -476,15 +540,13 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     probs = atlas_plan.plan_problems(dry, atlas_plan.caption_words(clips, starts), starts, script.scenes)
     if probs and not fixes.get("plan_replanned"):
         log.warning("atlas %s: plan QC failed, re-planning scenes %s once: %s", item["id"], sorted(probs), probs)
-        fixes["plan_replanned"] = {str(k): v for k, v in probs.items()}
-        (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
         prev = plan
-        (d / "atlas.json").unlink(missing_ok=True)
         pnotes = notes + "".join(f"\n- scene {sid}: {p}" for sid, ps in sorted(probs.items()) for p in ps)
-        fresh = cached(d / "atlas.json", AtlasPlan,
-                       lambda: packaging.atlas_plan(item, script, _dossier(d), vertical, notes=pnotes))
+        fresh = packaging.atlas_plan(item, script, _dossier(d), vertical, notes=pnotes)
         plan = atlas_plan.merge_plans(prev, fresh, set(probs))
         (d / "atlas.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
+        fixes["plan_replanned"] = {str(k): v for k, v in probs.items()}
+        (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
     picker = broll_pick.Picker(d, item["id"])
     hero = {"k": "broll", "kind": "video", "src": "assets/hero.mp4", "credit": ""} if kind == "long_form" else None
     shots = sorted(atlas_plan.to_shots(plan, script.scenes, clips, starts, total, kind, picker, hero, hook=hook)
@@ -531,7 +593,7 @@ def _atlas_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     (d / "sound_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str),
                                          encoding="utf-8")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(picture), "-i", str(mastered), "-map", "0:v",
-                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "video.mp4")],
+                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "work" / "video.mp4")],
                    check=True)
     render.srt(clips, starts, d / "captions.srt")
     log.info("atlas %s: %d shots, %d photos, %.1f LUFS, peak %.1f, sfx p10 %.1f dB", item["id"], len(shots),
@@ -546,9 +608,9 @@ def _build_atlas(item: dict, d: Path, script: Script, hook: HookReview) -> tuple
     vcfg = channel()["video"]["long_form" if kind == "long_form" else "vertical"]
     size = (vcfg["width"], vcfg["height"])
     video, starts_file, shots_file = d / "video.mp4", d / "starts.json", d / "atlas_shots.json"
-    if not video.exists():
+    if not _film_ready(d):
         starts, _ = _atlas_video(item, d, script, size, hook.on_screen_hook_text)
-        starts_file.write_text(json.dumps(starts))
+        _film_done(d, starts)
     starts = json.loads(starts_file.read_text())
     thumb_path, thumb_moment = None, "(no custom thumbnail)"
     if kind == "long_form":
@@ -604,11 +666,12 @@ def _mixed_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     if pending:
         for name in ("mixed.json", "mixed_approved.txt"):
             (d / name).unlink(missing_ok=True)
-        done.update({k: fixes["attempts"][k] for k in pending})
-        (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
     plan = md.design(item, script, _dossier(d), words, starts, total, size,
                      catalogue=library.catalogue(), recent=[], cards=chapter_cards, hook_text=hook_text,
                      work=work, saved=d / "mixed_design.json", notes=notes, days=relative_day.judged(d))
+    if pending:                                      # carried out only now: a designer that stops leaves the notes
+        done.update({k: fixes["attempts"][k] for k in pending})
+        (d / "qa_fixes.json").write_text(json.dumps(fixes, ensure_ascii=False, indent=1), encoding="utf-8")
     artist = L.library_artist(work)
     laid, layout_errs = L.direct(plan, script, words, starts, total, size, item["id"], artist, chapter_cards, [])
     if layout_errs:
@@ -637,7 +700,7 @@ def _mixed_video(item: dict, d: Path, script: Script, size: tuple[int, int], hoo
     (d / "sound_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str),
                                          encoding="utf-8")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(picture), "-i", str(mastered), "-map", "0:v",
-                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "video.mp4")],
+                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "work" / "video.mp4")],
                    check=True)
     render.srt(clips, starts, d / "captions.srt")
     log.info("mixed %s: %d pages, %d cues, %.1f LUFS, peak %.1f", item["id"], len(laid.scenes), len(cues), lufs, peak)
@@ -649,9 +712,9 @@ def _build_mixed(item: dict, d: Path, script: Script, hook: HookReview) -> tuple
     vcfg = channel()["video"]["long_form" if kind == "long_form" else "vertical"]
     size = (vcfg["width"], vcfg["height"])
     video, starts_file = d / "video.mp4", d / "starts.json"
-    if not video.exists():
+    if not _film_ready(d):
         starts, _ = _mixed_video(item, d, script, size, hook.on_screen_hook_text)
-        starts_file.write_text(json.dumps(starts))
+        _film_done(d, starts)
     starts = json.loads(starts_file.read_text())
     thumb_path, thumb_moment = None, "(no custom thumbnail)"
     if kind == "long_form":
@@ -728,7 +791,7 @@ def _scenes_video(item: dict, d: Path, script: Script, hook_text: str = "") -> l
     (d / "sound_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str),
                                          encoding="utf-8")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(picture), "-i", str(mastered), "-map", "0:v",
-                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "video.mp4")],
+                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "work" / "video.mp4")],
                    check=True)
     render.srt(clips, starts, d / "captions.srt")
     log.info("scenes %s: %d scenes, %.1f s, %.1f LUFS, peak %.1f", item["id"], len(plan["scenes"]), total, lufs, peak)
@@ -880,7 +943,7 @@ def _scenes_long_video(item: dict, d: Path, script: Script, hook_text: str = "")
     (d / "sound_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str),
                                          encoding="utf-8")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(picture), "-i", str(mastered), "-map", "0:v",
-                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "video.mp4")],
+                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "work" / "video.mp4")],
                    check=True)
     render.srt(clips, starts, d / "captions.srt")
     log.info("scenes %s: %d pieces (%d fallbacks), %.1f s, %.1f LUFS, peak %.1f", item["id"], len(pieces),
@@ -901,9 +964,9 @@ def _hook_moment(saved: dict) -> float:
 def _build_scenes(item: dict, d: Path, script: Script, hook: HookReview) -> tuple[Path, list[float], Path | None, str]:
     video, starts_file = d / "video.mp4", d / "starts.json"
     long = item.get("kind") == "long_form"
-    if not video.exists():
+    if not _film_ready(d):
         make = _scenes_long_video if long else _scenes_video
-        starts_file.write_text(json.dumps(make(item, d, script, hook.on_screen_hook_text)))
+        _film_done(d, make(item, d, script, hook.on_screen_hook_text))
     starts = json.loads(starts_file.read_text())
     if not long:
         return video, starts, None, "(no custom thumbnail)"
@@ -945,21 +1008,59 @@ def _save_fixes(d: Path, report: ReviewReport) -> list[str]:
     return regenerate
 
 
-def _apply_video_fixes(d: Path, report: ReviewReport) -> None:
-    import shutil
+def _long_fixes(item: dict, report: ReviewReport) -> ReviewReport:
+    """The corrections a fix round carries out. In a long video only the lines with a major problem are voiced again:
+    the small ones never start a round there (see _reviewed), so they must not ride along and spend the day's voice
+    requests."""
+    if item.get("kind") != "long_form":
+        return report
+    return report.model_copy(update={"redo_audio": {k: v for k, v in report.redo_audio.items()
+                                                    if k in set(report.major_scenes)}})
 
+
+def _voice_room(item: dict, report: ReviewReport) -> None:
+    """A long video's fix round starts only when the day's voice requests cover every line it voices again. Raises
+    RoundDeferred before anything is touched; reads the ledger and reserves nothing (the voice step does that)."""
+    if item.get("kind") != "long_form" or not report.redo_audio:
+        return
+    if (channel().get("tts", {}) or {}).get("provider", "voxcpm") != "gemini":
+        return
+    from .media import tts_gemini, voice_requests, voice_units
+    ledger = voice_requests.from_config()
+    if ledger is None:                                 # a machine that does not count: nothing to ask
+        return
+    takes, ids = max(1, int(tts_gemini._cfg().get("takes", tts_gemini.TAKES))), {int(k) for k in report.redo_audio}
+    # lines next to each other may be voiced as one merged take first, and singly when that take cannot be cut
+    beside = sum(1 for i in ids if {i - 1, i + 1} & ids) if voice_units.on("long_form") else 0
+    need = (len(ids) + beside) * takes
+    try:
+        n = ledger.room(voice_requests.who(item["id"], **_voice_who(item)), datetime.now(timezone.utc))
+    except voice_requests.LedgerError as e:
+        raise RoundDeferred(f"{item['id']}: the next fix round waits: the voice request ledger cannot be read ({e})") from e
+    need = min(need, n["limit"] - n["set_aside"])      # more than any day holds: a full day is enough to start
+    if n["exhausted"] or need > n["left"]:
+        raise RoundDeferred(f"{item['id']}: the next fix round waits for the voice: it needs up to {need} requests and "
+                            f"{0 if n['exhausted'] else n['left']} are left today (the day ends {n['ends']})")
+
+
+def _apply_video_fixes(d: Path, report: ReviewReport) -> None:
+    film, ready = _film(d), _film_ready(d)
     for key in _save_fixes(d, report):
         if key == "thumbnail":
-            for t in (d / "thumb_art.png", d / "thumbnail.jpg"):
-                t.unlink(missing_ok=True)
+            for t in ("thumb_art.png", "thumbnail.jpg"):
+                _refuse(d, film, t)
             shutil.rmtree(d / "work_thumb", ignore_errors=True)
     for key in report.redo_audio:
-        for ext in (".mp3", ".json"):
-            (d / "audio" / f"{int(key):03d}{ext}").unlink(missing_ok=True)
+        _refuse(d, film, f"audio/{int(key):03d}.mp3")
+        (d / "audio" / f"{int(key):03d}.json").unlink(missing_ok=True)
+    film["asked"] += 1                                 # one more round carried out: the film before it is kept, not used
     if any(k != "thumbnail" for k in report.redo_images) or report.redo_audio:
-        for f in (d / "video.mp4", d / "starts.json", d / "mixed.json", d / "mixed_approved.txt"):
+        for f in (d / "mixed.json", d / "mixed_approved.txt"):
             f.unlink(missing_ok=True)
         shutil.rmtree(d / "work", ignore_errors=True)
+    elif ready:                                        # only the thumbnail: the film itself is as asked
+        film["built"] = film["asked"]
+    _save_film(d, film)
 
 
 def _reviewed(item: dict, d: Path, build: Callable[[], T], review: Callable[[T], ReviewReport],
@@ -974,7 +1075,13 @@ def _reviewed(item: dict, d: Path, build: Callable[[], T], review: Callable[[T],
     def timed(name: str) -> tuple[T, ReviewReport]:
         t0 = time.monotonic()
         b = build()
+        film, sha = _film(d), _sha(d / "video.mp4") if (d / "video.mp4").exists() else ""
+        # a saved review counts only for the film it judged; one from before `seen` only while nothing was fixed
+        if sha and film["seen"].get(name, "" if film["asked"] else sha) != sha:
+            (d / name).unlink(missing_ok=True)
         r = cached(d / name, ReviewReport, lambda: qa.safe(review, b))
+        if sha:
+            _save_film(d, _film(d) | {"seen": _film(d)["seen"] | {name: sha}})
         _round_secs(d, time.monotonic() - t0)
         return b, r
 
@@ -988,9 +1095,23 @@ def _reviewed(item: dict, d: Path, build: Callable[[], T], review: Callable[[T],
             return True
         raise RoundDeferred(f"{item['id']}: the next fix round resumes on the next run ({left})")
 
+    def fixed_before(n: int) -> ReviewReport | None:
+        """The saved review of round `n` when an earlier run already carried out its corrections: the film has moved
+        on, so that round is neither built, reviewed nor fixed a second time."""
+        f = d / f"qa_r{n}.json"
+        if _film(d)["asked"] <= n or not f.exists():
+            return None
+        old = ReviewReport.model_validate_json(f.read_text(encoding="utf-8"))
+        return None if old.passed else old             # it passed: what came after it was only the polish pass
+
+    built = None
     for rnd in range(rounds + 1):
         if not qa.enabled():
             return build(), None
+        if old := fixed_before(rnd):
+            history.append(old)
+            report = old
+            continue
         built, report = timed(f"qa_r{rnd}.json")
         history.append(report)
         log.info("review r%d %s: %s", rnd, item["id"], report.summary)
@@ -1006,8 +1127,13 @@ def _reviewed(item: dict, d: Path, build: Callable[[], T], review: Callable[[T],
     extra = rnd
     while repeated_major() and not report.redo_images and extra < rounds + AUDIO_EXTRA_ROUNDS:
         extra += 1                         # visuals are fine; the same line keeps failing: another take
-        no_time(report)                    # a major problem never gets accepted for lack of time: it raises
-        fix(report)
+        if not fixed_before(extra - 1):
+            no_time(report)                # a major problem never gets accepted for lack of time: it raises
+            fix(report)
+        elif old := fixed_before(extra):
+            history.append(old)
+            report = old
+            continue
         built, report = timed(f"qa_r{extra}.json")
         history.append(report)
         log.info("review r%d (voice only) %s: %s", extra, item["id"], report.summary)
@@ -1051,6 +1177,9 @@ def _polish(item: dict, d: Path, build: Callable[[], T], review: Callable[[T], R
     log.info("polish %s: appeal %d -> %d/10, %s", item["id"], report.appeal, after.appeal,
              "kept" if keep else "reverted to the reviewed version")
     if keep:
+        if (d / "video.mp4").exists():                 # the reviews on file stand for the polished film from here on
+            film = _film(d)
+            _save_film(d, film | {"seen": dict.fromkeys(film["seen"], _sha(d / "video.mp4"))})
         shutil.rmtree(snapshot, ignore_errors=True)
         return polished, after
     _restore(d, snapshot)
@@ -1075,6 +1204,8 @@ def _restore(d: Path, snap: Path) -> None:
             dst = d / src.relative_to(snap)
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
+    if not (snap / FILM).exists():                     # the reviewed film had no correction asked for yet
+        _save_film(d, {})
     shutil.rmtree(snap, ignore_errors=True)
 
 
@@ -1111,8 +1242,12 @@ def _produce_video(item: dict, d: Path, dossier: str) -> None:
         return qa.review_video(kind, d, _voiced_script(script, d), shots, starts, video, thumb,
                                hook.on_screen_hook_text, reused)
 
-    done = _reviewed(item, d, lambda: _build_video(item, d, script, hook), review,
-                     lambda report: _apply_video_fixes(d, report))
+    def fix(report: ReviewReport) -> None:
+        report = _long_fixes(item, report)
+        _voice_room(item, report)
+        _apply_video_fixes(d, report)
+
+    done = _reviewed(item, d, lambda: _build_video(item, d, script, hook), review, fix)
     if not done:
         return
     (video, starts, thumb_path, thumb_moment), report = done
@@ -1373,6 +1508,16 @@ def _no_trial_scene(item: dict, plan: dict) -> None:
                           [f"the `{k}` template is switched off for this Short and may not be used" for k in held])
 
 
+WAITS = "waits.txt"             # beside a waiting item: why its last run stopped. The item itself is left as it is
+
+
+def _note_wait(d: Path, why: Exception) -> None:
+    try:
+        (d / WAITS).write_text(str(why)[:600], encoding="utf-8")
+    except OSError:
+        log.warning("%s: could not write down why it waits", d.name)
+
+
 def produce(item_id: str) -> bool:
     """Returns False when the item is waiting (local narration, paused kind), so the run moves on to the next one."""
     item = db.get_item(item_id)
@@ -1381,6 +1526,8 @@ def produce(item_id: str) -> bool:
         log.info("%s: %s production is paused; left as it is", item_id, item["kind"])
         return False
     d = item_dir(item_id)
+    if (d / WAITS).exists():                          # an old reason never outlives this run
+        (d / WAITS).write_text("", encoding="utf-8")
     try:
         dossier = cached_text(d / "dossier.md", lambda: writers.research(item))
         if item["kind"] == "carousel":                # no style v2 carousel design yet (paused_kinds covers this)
@@ -1388,6 +1535,7 @@ def produce(item_id: str) -> bool:
             return False
         _produce_video(item, d, dossier)
     except VoiceDeferred as e:                       # the local GPU worker has the narration; try again next run
+        _note_wait(d, e)
         log.info("waiting for narration: %s", e)
         from .media.tts import VoiceQuotaWait, VoiceRateLimited
         if isinstance(e, VoiceQuotaWait):            # the day's requests do not cover it: its own alert, with numbers
@@ -1403,8 +1551,10 @@ def produce(item_id: str) -> bool:
         return False
     except RoundDeferred as e:                       # the work so far is saved with the item; the next run goes on
         log.warning("%s", e)
+        _note_wait(d, e)
         return False
     except UsageLimitError as e:
+        _note_wait(d, e)
         log.warning("usage limit reached; %s will retry on the next run (%s)", item_id, e)
         _alert_once("limit", f"⏸️ Production paused: {str(e)[:300]}\n"
                     "Items are kept and retried every run; nothing broken is posted. "

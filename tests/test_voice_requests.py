@@ -1294,3 +1294,12 @@ def test_a_job_that_gets_part_of_what_it_asked_for_knows_how_much(caplog):
     assert [r.getMessage().split(". voice requests")[0] for r in caplog.records if r.levelname == "WARNING"] == [
         "voice requests: long-a (long_form) gets 4 of 6 more: needs 6 more voice requests in the worst case; 4 are "
         f"left for it today (used 76 of 100, reserved 2, set aside for the Short 18); the day ends {ENDS}"]
+
+
+def test_the_room_an_item_has_counts_its_own_leftover_reserve_as_free():
+    led, bucket = ledger()
+    before = led.room(LONG, at())["left"]
+    led.reserve(LONG, 4, at())
+    writes = bucket.writes
+    assert led.room(LONG, at())["left"] == before and led.room(SAMPLE, at())["left"] == before - 4
+    assert bucket.writes == writes                          # it only looks

@@ -399,6 +399,15 @@ class Ledger:
         """Read-only: used, reserved, set_aside, left, by_kind and the exhausted mark of today. Writes nothing."""
         return self._change(now, lambda cfg, doc: (_numbers(cfg, doc, now), False))
 
+    def room(self, w: Who, now: datetime) -> dict:
+        """Read-only, like `summary`, as `reserve` would see it for this item: what the item itself still holds from
+        an earlier sitting counts as free."""
+        def look(cfg: _Config, doc: dict):
+            others = {**doc, "holds": [h for h in doc["holds"] if h["item"] != w.item]}
+            return _numbers(cfg, others, now), False
+
+        return self._change(now, look)
+
     def line(self, now: datetime) -> str:
         """One line for a log. Never raises."""
         try:

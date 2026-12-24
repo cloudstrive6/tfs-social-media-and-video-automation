@@ -1359,6 +1359,48 @@ def _ending_problems(design: Design, hook_text: str, dossier: str) -> list[str]:
     return out
 
 
+# A line that tells of a dated event as done: `was submitted ... on <date>`, or `received the list ... on <date>`. A
+# duty, a plan or a yearly event may name a later day under an earlier source, so a line is left alone when `must`,
+# `shall`, `be`, `is` and the like stand before the verb, or when another verb stands between it and the date.
+_DONE = ("submitted|resubmitted|transmitted|forwarded|sent|delivered|received|turned over|filed|signed|vetoed|approved|"
+         "passed|ratified|enacted|certified|issued|released|published|made|held|voted|arrested|launched|opened|closed|"
+         "paid|won|killed")
+_OPEN = re.compile(r"\b(?:must|shall|should|will|would|may|can|to|be|being|is|are|if|once|when|any|every|each)\b", re.I)
+_NEXT = (r"(?:for|ahead|before|who|to hold|effect|effective|will|shall|must|is|are|and|but|which|that|goes|comes|kicks|takes|begins?|starts?|ends?|"
+         r"deadline|appl(?:y|ies)|lapses?|expires?|due|valid|scheduled|set|moved|postponed|extended)")
+_WORDS = rf"(?:\s+(?!{_NEXT}\b)[^\s.;:]+)"
+TOLD_AS_DONE = re.compile(rf"(?:\b(?:was|were|had been|has been|have been)(?:\s+[a-z]+ly)?\s+(?:{_DONE})\b{_WORDS}{{0,10}}"
+                          rf"|\b(?:{_DONE})\s+(?:the|a|an|its|his|her|their)\b{_WORDS}{{1,10}})"
+                          r"\s+on\s+(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s+)?$", re.I)
+SEEN_ON = re.compile(rf"\b(?:accessed|retrieved|viewed|checked)\b[ :]*(?:on )?(?:{TIME.pattern})", re.I)
+MONTH_STOP = re.compile(rf"\b({'|'.join(m[:3] for m in MONTH_NAMES)}|Sept)\.", re.I)
+
+
+def _days_in(text: str) -> list[tuple[tuple[int, int, int], str]]:
+    """Every full date (year, month and day) a text writes, each with the words before it."""
+    said = " ".join(w.capitalize() for w in MONTH_STOP.sub(lambda m: m.group(1)[:3], plain(text)).split())
+    found = [(_when(m.group(0)), said[:m.start()]) for m in TIME.finditer(said)]
+    return [(w[0], before) for w, before in found if w and w[1] == "day"]
+
+
+def _too_early(text: str, line: str) -> str:
+    """Why a source cannot carry a line, by its own date, or "". A report dated the day before an event cannot say
+    that it happened. The source's own date is the last full one in its line (a title may name the event's day, and a
+    day it was looked up on is not its date). Judged only when both dates are full."""
+    printed = _days_in(SEEN_ON.sub(" ", " ".join(w.capitalize() for w in plain(URL.sub(" ", line)).split())))
+    if not printed:
+        return ""
+    own = printed[-1][0]
+    for day, before in _days_in(text):
+        clause = re.split(r"[.;:]\s", before)[-1]
+        m = TOLD_AS_DONE.search(clause)
+        if day > own and m and not _OPEN.search(clause[:m.start()]):
+            late, was = ("{0}-{1:02d}-{2:02d}".format(*x) for x in (day, own))
+            return (f"the line tells of {late} as done, and its source is dated {was}, before it. Show it under a "
+                    f"source dated {late} or later, or show what this source itself says")
+    return ""
+
+
 def fact_problems(design: Design, script: Script, dossier: str, hook_text: str = "",
                   kinds_off: tuple[str, ...] = (), days: bool = True) -> list[str]:
     """Anything on screen that the fact-checked material does not back. An empty list means code found nothing made
@@ -1438,7 +1480,7 @@ def fact_problems(design: Design, script: Script, dossier: str, hook_text: str =
                             f"sentence of a dossier entry tagged [{sid}]. Copy that source's own words, in order, "
                             "with any `not`, `without` or `unless` that belongs to them"
                             + copy_from(text, _copyable(tagged)))
-        elif why := _mark_problem(text, mark):
+        elif why := _mark_problem(text, mark) or _too_early(text, lines[sid]):
             problems.append(f"{where} ({text!r}): {why}")
 
     problems += _hook_problems(design, hook_text or "") + _ending_problems(design, hook_text or "", dossier)

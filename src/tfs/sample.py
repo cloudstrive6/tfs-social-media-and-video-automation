@@ -63,9 +63,12 @@ def _run(kind: str) -> Path:
     out.mkdir(exist_ok=True)
     rejected = item["status"] != "sample"
     if rejected:                       # keep what was made, so the review itself can be judged
-        why = ("out of job time before the next fix round: this is the last reviewed version"
-               if item["status"] == "planned" else item.get("error") or "")
+        why = item.get("error") or ""
+        if item["status"] == "planned":
+            note = d / pipeline.WAITS
+            why = (note.read_text(encoding="utf-8") if note.exists() else "") or "stopped early; the job log says why"
         (out / "REJECTED.txt").write_text(f"{item['status']}: {why}", encoding="utf-8")
+        # video.mp4 is always a finished film: a fix round that stopped leaves the one before it
         files = [d / "video.mp4"] if (d / "video.mp4").exists() else sorted((d / "slides").glob("slide*.jpg"))
     else:
         files = [Path(data["video"])] if data.get("video") else [Path(p) for p in data.get("slides", [])]

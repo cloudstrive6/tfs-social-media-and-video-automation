@@ -72,7 +72,7 @@ def test_atlas_long_form_end_to_end(tmp_path, monkeypatch):
     assert abs(rep["lufs"] + 14) <= 1.0 and rep["peak"] < -1.0
     assert rep["reveals"] and rep["voice_over_sfx_db_p10"] >= 15
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
-                            str(d / "video.mp4")], capture_output=True, text=True).stdout.split()
+                            str(d / "work" / "video.mp4")], capture_output=True, text=True).stdout.split()
     assert sorted(probe) == ["audio", "video"] and (d / "captions.srt").exists()
     from tfs.models import ShotList
     review = ShotList.model_validate_json((d / "shots.json").read_text(encoding="utf-8"))   # the review team's view
