@@ -141,3 +141,67 @@ def test_the_look_is_for_samples_only(tmp_path, monkeypatch):
     assert not pipeline._use_city({"id": "v-1", "kind": "vertical"}, tmp_path)
     assert not pipeline._use_city({"id": "sample-1", "kind": "long_form"}, tmp_path)
     assert "city" not in getattr(pipeline, "SHORT_LOOKS", ())
+
+
+def test_words_refused_again_and_again_come_off_the_screen_and_the_rest_is_checked_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(cd, "look", lambda *a: [])
+    words, starts, total = timing()
+    asked, seen = [], []
+
+    def check(user):
+        body = json.loads(user)
+        seen.append(body)
+        return sd.PlanCheck(verdicts=[sd.Verdict(where=ln["where"], ok="lines" not in ln["where"], why="it drops the condition") for ln in body["lines"]])
+
+    def call(user):
+        asked.append(json.loads(user))
+        return copy.deepcopy(good())
+
+    plan, made = cd.design({"id": "sample-city"}, script(), DOSSIER, words, starts, total, HOOK, tmp_path, call=call, check=check, judge=None, build=None)
+    assert len(asked) == cd.DROP + 1 and len(seen) == cd.DROP + 2                # the plan that is left was checked once more
+    assert seen[-1]["removed"] == ["shot 3 object 1 (document) lines"] and "removed" not in seen[0]
+    assert made.shots[2].things[0].lines == "" and made.shots[2].things[0].text == "MEMO" and plan["shots"][2]["objects"][0]["lines"] == []
+    assert len([p for p in asked[2]["problems_with_your_last_plan"] if p.startswith("try 1")]) == 1    # earlier refusals are remembered
+
+
+def test_nothing_but_a_line_a_label_or_a_stamp_is_ever_taken_off():
+    d = good()
+    d.shots[4].things[0] = cd.Thing(kind="padlock", action="stamp", stamp="VALID", label="ID")
+    made, gone = cd.without_refused(d, ["shot 5 object 1 (padlock) stamp ('VALID'): no", "shot 5 object 1 (padlock) label ('ID'): no"])
+    assert (made.shots[4].things[0].stamp, made.shots[4].things[0].action, made.shots[4].things[0].label) == ("", "land", "") and len(gone) == 2
+    for other in ("shot 3 ('the picture'): it misleads", "shot 3 object 1 (document) text ('MEMO'): no", "shot 3 lasts 9 s", "label for S1 ('x'): no"):
+        assert cd.without_refused(d, ["shot 5 object 1 (padlock) label ('ID'): no", other]) is None
+
+
+def test_small_slips_are_put_right_without_a_new_plan():
+    d = good()
+    d.labels[0].label = "Memorandum No. 2025-012, s. 1999, 6 April 2025"
+    d.shots[7].things[0].action = "walk"                                        # a phone cannot walk
+    made = cd.tidy(d, script(), DOSSIER, {})
+    assert made.labels[0].label == "Memorandum No. 2025-012, 6 April 2025" and made.shots[7].things[0].action == "land"
+    assert cd.shape_problems(made, script(), {}) == [] and cd.fact_problems(made, script(), DOSSIER, HOOK) == []
+
+
+def test_a_busy_computer_does_not_cost_the_builder_a_try(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "data_dir", lambda: tmp_path / "data")
+    asked, drawn = [], []
+
+    def draw(plan, project, times, out):
+        drawn.append(1)
+        if len(drawn) == 1:
+            raise page.PageSlow("not in time")
+        return [tmp_path / "a.jpg"], []
+
+    assert cb.build(_new(), tmp_path / "x", lambda u: asked.append(u) or cb.Built(code=CONE), lambda u, i: cb.Verdict(ok=True), draw)
+    assert len(asked) == 1 and len(drawn) == 2
+
+
+def test_a_list_of_colours_is_fine_and_a_property_read_by_name_is_not():
+    code = "(k, o) => { const g = new k.T.Group(), c = ['#fff', '#000']; g.add(k.box(1, 1, 1, k.mat(c[0]))); return g; }"
+    assert cb.code_problems(code, "object") == []
+    assert cb.code_problems(code.replace("k.mat(", "k['ma' + 't']("), "object") and cb.code_problems(code.replace("k.mat(", "k [ 'mat' ]("), "object")
+
+
+def test_the_page_may_not_run_text_as_code_or_reach_the_network():
+    said = (page.RUNTIME / "page.html").read_text(encoding="utf-8")
+    assert "connect-src 'none'" in said and "unsafe-eval" not in said

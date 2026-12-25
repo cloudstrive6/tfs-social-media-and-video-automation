@@ -24,7 +24,7 @@ BANNED = re.compile(r"\b(import|export|require|eval|Function|constructor|prototy
                     r"location|fetch|XMLHttpRequest|WebSocket|EventSource|Worker|postMessage|localStorage|sessionStorage|indexedDB|setTimeout|"
                     r"setInterval|requestAnimationFrame|performance|Date|Math\s*\.\s*random|crypto|async|await|while|do|debugger|"
                     r"CanvasTexture|TextureLoader|FileLoader|ImageLoader|ObjectLoader|ImageBitmapLoader|DataTexture|VideoTexture|\w+Loader|Audio\w*|"
-                    r"SpotLight|DirectionalLight|HemisphereLight|AmbientLight)\b|[`\\@#]\s*\{|\\u|\\x|//|/\*|data:|https?:|\[\s*['\"]")
+                    r"SpotLight|DirectionalLight|HemisphereLight|AmbientLight)\b|[`\\@#]\s*\{|\\u|\\x|//|/\*|data:|https?:|(?<=[\w)\]])\s*\[\s*['\"]")
 
 
 class Built(BaseModel):
@@ -89,7 +89,11 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
             last, problems = made.code, code_problems(made.code, new.type, new.has_text)
             if not problems:
                 plan, times = _spec({**item, "code": made.code})
-                pictures, found = draw(plan, work / f"try{n + 1}", times, work / f"try{n + 1}" / "stills")
+                at = (plan, work / f"try{n + 1}", times, work / f"try{n + 1}" / "stills")
+                try:
+                    pictures, found = draw(*at)
+                except page.PageSlow:                        # a busy computer is no fault of the code: drawn once more
+                    pictures, found = draw(*at)
                 problems = [x for f in found for x in f["found"]]
                 if not problems:
                     said = judge(json.dumps(body | {"pictures": [p.name for p in pictures]}, ensure_ascii=False, indent=1), pictures)

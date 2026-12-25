@@ -27,19 +27,23 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const address = `http://127.0.0.1:${server.address().port}/index.html?${job.query ?? ''}`;
 
-async function open() {
-  const b = await puppeteer.launch({executablePath: browser, headless: true, protocolTimeout: 240000, args: ['--no-sandbox', '--use-gl=angle',
+// a browser sometimes never finishes loading the page: give it one minute, then a fresh one, three times at most
+async function open() { for (let n = 1; ; n++) try { return await openOnce(); } catch (e) { if (n >= 3 || !/timeout|timed out/i.test(String(e?.message))) throw e; console.error(`opened again: ${e.message}`); } }
+async function openOnce() {
+  const b = await puppeteer.launch({executablePath: browser, headless: true, protocolTimeout: 100000, args: ['--no-sandbox', '--use-gl=angle',
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio', '--disable-dev-shm-usage']});
   try {
     const p = await b.newPage(), faults = [];
     p.on('pageerror', e => faults.push(e.message)); p.on('requestfailed', r => faults.push('missing ' + r.url()));
     await p.setRequestInterception(true); const own = new URL(address).origin + '/'; p.on('request', r => r.url().startsWith(own) || /^(data|blob):/.test(r.url()) ? r.continue() : r.abort());   // nothing outside this folder
-    await p.setViewport({width: W, height: H}); await p.goto(address);
+    await p.setViewport({width: W, height: H}); await p.goto(address, {timeout: 60000});
     for (let i = 0; i < 600 && !faults.length; i++) { if (await p.evaluate('window.ready===true')) break; await new Promise(r => setTimeout(r, 200)); }
     if (faults.length || !(await p.evaluate('window.ready===true'))) throw Error('the page could not be built: ' + (faults.join('; ') || 'not ready in time'));
     p.faults = faults; return {b, p};
-  } catch (e) { await b.close(); throw e; }
+  } catch (e) { await shut(b); throw e; }
 }
+// closes a browser, and ends its process when it no longer answers
+async function shut(b) { await Promise.race([b.close().catch(() => {}), new Promise(r => setTimeout(r, 8000))]); try { b.process()?.kill('SIGKILL'); } catch {} }
 async function shot(p, t, quality) {
   await p.evaluate(t => window.renderAt(t), t);
   if (p.faults.length) throw Error(`at ${t.toFixed(2)} s: ${p.faults[0]}`);
@@ -64,9 +68,9 @@ async function share(work, run) {
         const w = again.pop() ?? work[next++]; if (!w) break;
         w.tries = (w.tries ?? 0) + 1;
         try { page ??= await open(); await run(page.p, w); }
-        catch (e) { await page?.b.close().catch(() => {}); page = null; if (w.tries >= TRIES) throw e; again.push(w); console.error(`drawn again: ${e.message}`); }
+        catch (e) { if (page) await shut(page.b); page = null; if (w.tries >= TRIES) throw e; again.push(w); console.error(`drawn again: ${e.message}`); }
       }
-    } finally { await page?.b.close().catch(() => {}); }
+    } finally { if (page) await shut(page.b); }
   }));
 }
 let said, code = 0;

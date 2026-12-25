@@ -14,6 +14,9 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
 - `k.person('barong' | 'terno' | 'staff')` is a faceless figure 3.7 tall; `k.flag()`; `k.palm(height)`.
 - `k.plate(width, height, o.text)` is a sign with the words the plan passes. Objects only, always with `o.text`, never with
   words of your own: anything you write yourself has not been fact-checked. Use it only when the thing really carries words.
+- `k.water(width, depth, y, colour)` is a sheet of standing water with ripples and light on it, already moving; `colour` is a mid tone, such as
+  `#3b3026` for a flood or `#2f6f8f` for a sea. `k.wake(radius, y)` is the pale ring where water meets a post, a wall or a leg. The story's object gets its
+  rings by itself. Always use these for water: a flat plane of your own reads as dirt. The story's object and the people stand in it on the ground below, not on top.
 - `k.C` holds colours: ink, navy, cream, stone, amber, red, green, wood, brass. `k.rng(seed)` gives repeatable chance;
   `k.lerp`, `k.clamp`, `k.ss(from, to, x)` (a smooth step).
 
@@ -28,7 +31,7 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
   sky, trees and passers-by are already there. Lit windows are `k.T.MeshBasicMaterial` in a warm colour such as `#e0b070`.
   In your coordinates the open square in front runs from z = 10 to z = 35 and x = -32 to 32, flat at y = 0.18, and the story's object
   stands on it at x = 0, z = 25. When the ground itself is the point (flood water, sand, a field, a pier) you must cover that
-  whole square with it, from y = 0.2 up to at most y = 0.7, or the close shots will not show it. This ground may be wider and deeper than the
+  whole square with it, from y = 0.2 up to at most y = 0.7 (water: y = 0.9 to 1.2, which is knee height, 90 wide and 46 deep, centred on z = 14), or the close shots will not show it. This ground may be wider and deeper than the
   building limits. The object stands on whatever solid ground is under it. Leave z = 16 to 35 free of anything taller than that, except falling
   rain or snow, kept away from x = -6 to 6. Many small pieces of one kind (rain, waves) go in one `k.T.InstancedMesh`.
 - Place, indoors: the furniture and fittings at the back of a room, up to 40 wide, 18 tall and 10 deep. Floor, wall and light
@@ -38,7 +41,7 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
 - Movement, when it helps: `g.act = (q, t) => { ... }` with q from 0 to 1 at its moment, and `g.idle = t => { ... }` for a
   small steady movement (`moves` stays false for that one). Both must depend only on what they are given.
 - No real person, no real brand, company, agency, seal, logo, banknote or ID design, no weapon pointed at anyone, no blood.
-- One function, no comments, no backticks, no loaders, no lights, no canvas, no `while`, no chance but `k.rng`. At most 9000
+- One function, no comments, no backticks, no loaders, no lights, no canvas, no `while`, no property read by a text name (`x['y']`), no chance but `k.rng`. At most 9000
   characters.
 
 Example, a traffic cone: `(k, o) => { const g = new k.T.Group(), m = k.mat('#e0662c'); g.add(k.box(4.6, .5, 4.6, m, [0, .25, 0], undefined, .2),

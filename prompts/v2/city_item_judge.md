@@ -11,5 +11,7 @@ Pass it (`ok` true) only when all of these hold:
 - It shows no real person, brand, agency, seal, banknote or ID design, no words other than the plate that says SAMPLE, and
   nothing that would insult or mislead.
 
-Do not refuse for small matters of taste. When you refuse, give at most four `problems`, each saying what is wrong and what to
+The camera, the framing, the dark bands at the top and foot of the picture (kept for captions), the passers-by and the glowing road
+are not the builder's: say nothing about them. Judge it as a small painted model, not as a photo: ask whether it is known at once and whether anything is broken. A better finish, more detail or
+richer light is not a reason to refuse. Do not refuse for small matters of taste. When you refuse, give at most four `problems`, each saying what is wrong and what to
 change in shapes, sizes, colours or places, so the builder can fix it without seeing the pictures.

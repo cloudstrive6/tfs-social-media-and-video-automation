@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -29,6 +30,10 @@ HIDDEN = ("window, self, globalThis, top, parent, frames, opener, document, loca
 
 class PageError(RuntimeError):
     """The page could not be drawn."""
+
+
+class PageSlow(PageError):
+    """The computer was too busy to draw it in time. The page itself may be fine."""
 
 
 def country(names: list[str]) -> dict:
@@ -72,7 +77,7 @@ def _run(project: Path, job: dict, limit: float) -> dict:
             subprocess.run([shutil.which("node") or "node", str(RUNTIME / "render.mjs"), str(tools.chrome()), str(project.resolve()),
                             str((project / "job.json").resolve())], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, timeout=limit)
         except subprocess.TimeoutExpired:
-            raise PageError(f"the page was not drawn within {limit:.0f} s") from None
+            raise PageSlow(f"the page was not drawn within {limit:.0f} s") from None
         out.seek(0)
         printed = out.read().decode("utf-8", "replace")
     try:
@@ -80,7 +85,8 @@ def _run(project: Path, job: dict, limit: float) -> dict:
     except (IndexError, ValueError):
         raise PageError(f"the page could not be drawn: {printed[-600:]}") from None
     if said.get("ok") is not True:
-        raise PageError(f"the page could not be drawn: {said.get('error')}")
+        kind = PageSlow if re.search(r"time(d )?out", str(said.get("error")), re.I) else PageError
+        raise kind(f"the page could not be drawn: {said.get('error')}")
     return said
 
 
@@ -95,7 +101,7 @@ def stills(plan: dict, project: Path, times: list[float], out: Path) -> tuple[li
     build(plan, project)
     for old in out.glob("still-*.jpg") if out.is_dir() else ():
         old.unlink()
-    said = _run(project, {"mode": "stills", "at": times, "workers": workers(), "out": str(out.resolve())}, 120 + 25 * len(times))
+    said = _run(project, {"mode": "stills", "at": times, "workers": workers(), "out": str(out.resolve())}, 420 + 25 * len(times))
     return sorted(out.glob("still-*.jpg")), said["layout"]
 
 

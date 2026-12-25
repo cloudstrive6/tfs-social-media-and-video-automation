@@ -23,7 +23,7 @@ OBJECTS: dict[str, tuple[str, tuple[str, ...]]] = {           # what it is, and 
     "document": ("a sheet of paper; `text` is its heading, `lines` its words copied from the source, large", ()), "book": ("a law book with `text` on its cover", ()),
     "receipt": ("a receipt with `text` as its heading", ()), "id_card": ("a made-up ID card with `text` as its heading", ()), "envelope": ("a sealed letter, `text` optional", ()),
     "phone": ("a phone showing `text`", ()), "calendar": ("a desk calendar; `text` is its heading (DAY, YEAR), counts from `start` to `end`", ("count",)),
-    "coins": ("three stacks of coins", ("count",)), "cash": ("a bundle of money, no real note", ()), "clock": ("a clock whose hands turn", ("count",)),
+    "coins": ("three stacks of coins", ("count",)), "cash": ("a bundle of money, no real note", ()), "clock": ("a clock whose hands turn; `start` is the hour it shows, 1 to 12, when an hour is said", ("count",)),
     "padlock": ("a padlock", ("open", "close")), "scale": ("a balance scale", ("tip_left", "tip_right", "balance")), "gate": ("a gate with `text` over it", ("open", "close")),
     "gavel": ("a judge's gavel that comes down", ("count",)), "ballot": ("a ballot box with `text` on it; a ballot drops in", ("count",)), "key": ("a key", ()), "house": ("a small house", ()),
     "jeepney": ("a jeepney", ()), "medkit": ("a first aid case", ()), "megaphone": ("a megaphone", ()), "hardhat": ("a worker's hard hat", ()), "rice": ("a sack of rice", ()),

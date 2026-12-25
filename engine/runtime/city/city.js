@@ -19,12 +19,12 @@ const LEFT = 90, RIGHT = 888, TOP = 480, BOTTOM = 1420, SOURCE = 1476;
 const {islands, deg} = P;
 // items built for this script by the builder agent (see city_builder.py): plain functions that get the kit and nothing else
 const made = {}; for (const m of S.made ?? []) made[m.name] = {...m, build: (await import(new URL(`made_${m.name}.js`, location.href).href)).default};
-const kit = Object.freeze({T, C: K.C, mat: K.mat, glow: K.glow, box: K.box, cyl: K.cyl, mesh: K.mesh, person: K.person, flag: K.flag, palm: B.palm, hip: B.hip, plate: (w, h, text) => P.sign(w, h, String(text ?? '')), rng: K.rng, clamp: K.clamp, lerp: K.lerp, ss: K.ss});
+const kit = Object.freeze({T, C: K.C, mat: K.mat, glow: K.glow, box: K.box, cyl: K.cyl, mesh: K.mesh, person: K.person, flag: K.flag, palm: B.palm, hip: B.hip, plate: (w, h, text) => P.sign(w, h, String(text ?? '')), water: K.water, wake: K.wake, rng: K.rng, clamp: K.clamp, lerp: K.lerp, ss: K.ss});
 function madePlace(m) {
   if (!m.indoors) {                                     // the story's object stands on whatever ground the place lays there
     let own; const p = P.outdoors(() => own = m.build(kit), {seed: 31}); p.scene.updateMatrixWorld(true);
-    const hit = new T.Raycaster(new T.Vector3(0, 1.4, p.at[2]), new T.Vector3(0, -1, 0)).intersectObject(own, true).find(h => h.object.isMesh && !h.object.isInstancedMesh);
-    p.at[1] = Math.max(p.at[1], hit?.point.y ?? 0); const tick = p.tick; p.tick = t => { tick(t); own.idle?.(t); }; return p;
+    const hit = new T.Raycaster(new T.Vector3(0, 1.4, p.at[2]), new T.Vector3(0, -1, 0)).intersectObject(own, true).find(h => h.object.isMesh && !h.object.isInstancedMesh && !h.object.userData.water);
+    p.at[1] = Math.max(p.at[1], hit?.point.y ?? 0); const tick = p.tick; const flows = []; own.traverse(o => o.flow && flows.push(o)); p.tick = t => { tick(t); own.idle?.(t); flows.forEach(o => o.flow(t)); }; p.water = flows[0]?.level; return p;
   }
   const s = P.room({wall: '#5f6f86', floor: '#4b4f5c', windows: []}), g = m.build(kit); g.position.z -= 8; s.add(g); const b = new T.Box3().setFromObject(g); return {scene: s, at: [0, 0, 6], size: 1.05, box: b, tick: t => g.idle?.(t)};
 }
@@ -35,6 +35,7 @@ const shots = S.shots.map((s, i) => {
   s.objects.forEach(o => { const g = made[o.kind] ? made[o.kind].build(kit, o) : PROPS[o.kind](o), h = new T.Group(); h.add(g); const b = new T.Box3().setFromObject(g); g.act?.(1, 0); wide.push(b.max.x - b.min.x); things.push({o, g, h, b}); root.add(h); });
   let x = -(wide.reduce((a, b) => a + b, 0) - (n - 1) * lap) / 2; things.forEach((q, j) => { q.x = x + wide[j] / 2 - (q.b.max.x + q.b.min.x) / 2; q.h.position.x = q.x; x += wide[j] - lap; q.h.position.z = q.z = j % 2 && !words ? 1.5 : 0;
     if (q.g.flat) q.h.rotation.set(-m[3] * deg * .55, m[1] * deg * .8, 0); if (['stamp', 'tick', 'cross'].includes(q.o.action)) { q.k = mark(q.o.action, q.o.mark ?? '', q.o.colour); const z = q.b.max.z + .25, y = q.o.action == 'stamp' ? (q.b.max.y - q.b.min.y) * .3 + .4 : q.b.max.y + .1; q.k.position.set(q.o.action == 'stamp' ? 0 : q.b.max.x + .1, y, z); q.h.add(q.k); } });
+  if (p.water) things.forEach((q, j) => { const w = K.wake(Math.max(.8, Math.min(3.2, wide[j] * .5)), (p.water - p.at[1]) / p.size); w.position.x = q.x + (q.b.max.x + q.b.min.x) / 2; root.add(w); });   // rings where the object meets the water
   root.updateMatrixWorld(true);
   let frame = p.box.clone(); if (p.view == 'map') { if (s.pins?.length) { frame = new T.Box3(); s.pins.forEach(k => frame.expandByPoint(new T.Vector3(...p.pins[k]))); frame.expandByVector(new T.Vector3(3.6, .5, 3.6)); } } else if (n) { frame = new T.Box3(); things.forEach(q => { const b = q.b.clone().applyMatrix4(q.h.matrixWorld); frame.union(b); }); }
   root.visible = false; return {...s, p, root, things, frame, m};
@@ -52,19 +53,26 @@ for (const c of S.captions) c.size = fitCap(c.lines);
 const esc = x => x.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 window.renderAt = t0 => {
   const t = clamp(t0, 0, S.duration - 1e-4); let n = shots.findIndex(s => t < s.t1); if (n < 0) n = shots.length - 1; const s = shots[n], u = clamp((t - s.t0) / (s.t1 - s.t0)), k = 1 - Math.pow(1 - u, 1.8);
-  shots.forEach(x => x.root.visible = x === s); const named = !s.things.some(q => q.o.label || q.o.text || q.o.action == 'stamp'); (s.p.signs ??= (() => { const a = []; s.p.scene.traverse(o => o.userData.sign && a.push(o)); return a.filter(o => !shots.some(x => x.p === s.p && x.root.getObjectById(o.id))); })()).forEach(o => o.visible = named); s.p.tick(t); s.p.show?.(t, s.place == 'map' ? S.map.names.map((_, i) => { const j = (s.pins ?? []).indexOf(i); return j < 0 ? 1e6 : s.pins_t[j]; }) : s.lit_t ?? 1e6, s.lit ?? 0);
+  shots.forEach(x => x.root.visible = x === s); const named = !s.things.length;             // a building's own sign would sit half hidden behind the object
+  (s.p.signs ??= (() => { const a = []; s.p.scene.traverse(o => o.userData.sign && a.push(o)); return a.filter(o => !shots.some(x => x.p === s.p && x.root.getObjectById(o.id))); })()).forEach(o => o.visible = named); s.p.tick(t); s.p.show?.(t, s.place == 'map' ? S.map.names.map((_, i) => { const j = (s.pins ?? []).indexOf(i); return j < 0 ? 1e6 : s.pins_t[j]; }) : s.lit_t ?? 1e6, s.lit ?? 0);
   s.things.forEach(q => { const a = clamp((t - q.o.in_t) / .38), up = pop(q.o.in_t, t); q.h.visible = a > 0 || q.o.in_t <= s.t0 + .001; q.h.scale.setScalar(Math.max(.001, q.o.in_t <= s.t0 + .001 ? 1 : up)); q.h.position.y = (1 - (q.o.in_t <= s.t0 + .001 ? 1 : ss(0, 1, a))) * 2.4;
     const long = ['calendar', 'coins', 'clock', 'bars'].includes(q.o.kind) ? Math.min(1.6, Math.max(.6, s.t1 - q.o.act_t - .35)) : ['walk'].includes(q.o.action) ? 1.1 : .55, f = clamp((t - q.o.act_t) / long), does = q.g.does?.[q.o.action]; does ? does(ss(0, 1, f), t) : q.g.act?.(f, t); q.g.idle?.(t); q.k?.at(clamp((t - q.o.act_t) / .18)); });
-  aim(s, k); rp.scene = s.p.scene; comp.render();
+  passers(s, t); aim(s, k); rp.scene = s.p.scene; comp.render();
   // the words: two lines with fixed places, so nothing moves when a line wraps or a word is highlighted
   let c = null; for (const x of S.captions) if (t >= x.on - .05) c = x; $('#cap').innerHTML = c ? c.lines.map((l, i) => `<div style="top:${i * 88}px;font-size:${c.size}px">` + l.map(w => `<span class="${w.key ? 'key' : ''}" style="${t < w.t - .05 ? 'visibility:hidden' : ''}">${esc(w.w)}</span>`).join('') + '</div>').join('') : '';
   $('#src').textContent = s.source ? 'Source: ' + s.source : ''; const b = band(s); let L = '', D = ''; const put = (text, v, on) => { if (t < on) return; const p = v.clone().project(cam), X = (p.x + 1) * W / 2, Y = (1 - p.y) * H / 2, q = clamp((t - on) / .25), half = Math.min(400, text.length * 13.5 + 28), x = clamp(X, 62 + half, 916 - half), y = Math.max(b.top - 32, Math.min(Y - 60, b.bottom - 100)); D += `<div class="lab" style="left:${x}px;top:${y}px;opacity:${q}">${esc(text)}</div>`; L += `<line x1="${x}" y1="${y}" x2="${lerp(x, X, q)}" y2="${lerp(y, Y, q)}" stroke="#ffab3d" stroke-width="4"/><circle cx="${X}" cy="${Y}" r="${9 * q}" fill="#ffab3d"/>`; };
   s.things.forEach(q => q.o.label && put(q.o.label, new T.Vector3(q.g.tip?.[0] ?? 0, q.g.tip?.[1] ?? q.b.max.y, (q.b.max.z + q.b.min.z) / 2).applyMatrix4(q.h.matrixWorld), q.o.in_t + .15)); (s.pins ?? []).forEach((j, i) => put(S.map.names[j], new T.Vector3(...s.p.pins[j]), s.pins_t[i] + .1)); $('#labs').innerHTML = D; $('#lines').innerHTML = L;
-  const big = $('#big'); if (s.card && t >= s.card.t) { big.innerHTML = `<b>${esc(s.card.big)}</b><small>${esc(s.card.small ?? '')}</small>`; big.style.opacity = clamp((t - s.card.t) / .2); const w = big.firstChild; w.style.fontSize = Math.min(210, 1180 / Math.max(4, s.card.big.length) ) + 'px'; } else big.innerHTML = '';
+  const big = $('#big'); if (s.card && t >= s.card.t) { big.innerHTML = `<b>${esc(s.card.big)}</b><small>${esc(s.card.small ?? '')}</small>`; big.style.opacity = clamp((t - s.card.t) / .2); const w = big.firstChild; w.style.fontSize = Math.min(210, 1180 / Math.max(4, s.card.big.length) ) + 'px'; const l = big.lastChild; l.style.fontSize = Math.min(46, 1330 / Math.max(1, (s.card.small ?? '').length)) + 'px'; } else big.innerHTML = '';
   const hk = $('#hook'); hk.style.opacity = S.hook && t < S.hook_until ? 1 : 0; if (S.hook && !hk.textContent) { hk.textContent = S.hook; let z = 92; do { hk.style.fontSize = z + 'px'; z -= 4; } while (hk.scrollHeight > 300 && z > 44); }
   if (S.hook && s.card && t < S.hook_until) big.innerHTML = '';
   now = s;
 };
+// a passer-by who would show behind, inside or beside the shot's object is left out of that whole shot
+function passers(s, t) {
+  const all = s.p.walkers ??= (() => { const a = []; s.p.scene.traverse(o => o.userData.walker && a.push(o)); return a; })(); if (!all.length) return;
+  if (!s.out) { s.out = new Set(); if (s.things.length) for (const u of [0, .25, .5, .75, 1]) { s.p.tick(lerp(s.t0, s.t1, u)); aim(s, 1 - Math.pow(1 - u, 1.8)); s.p.scene.updateMatrixWorld(true); const xs = corners(s.frame).map(v => v.project(cam).x), a = Math.min(...xs) - .1, b = Math.max(...xs) + .1; all.forEach((w, i) => { const x = w.getWorldPosition(new T.Vector3()).project(cam).x; if (x > a && x < b) s.out.add(i); }); } s.p.tick(t); }
+  all.forEach((w, i) => w.visible = !s.out.has(i));
+}
 let now = null;
 // what the page can say about its own frame: words outside their bands, labels on each other, an object cut off
 window.layoutCheck = () => {

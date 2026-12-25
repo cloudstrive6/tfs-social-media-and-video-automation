@@ -24,7 +24,8 @@ from . import scene_designer as sd
 
 log = logging.getLogger(__name__)
 AGENT, CHECKER, LOOKER = "city_designer", "city_plan_checker", "city_shot_judge"
-ATTEMPTS, LOOKS, NEW = 6, 3, 2                                # planner calls, looks at the stills, new items for one video
+ATTEMPTS, LOOKS, NEW = 8, 3, 2                                # planner calls, looks at the stills, new items for one video
+DROP = 2                                                      # from the third plan on, words that are still refused are taken off the screen
 SHORT, LONG, THINGS, CARDS = 0.9, 4.6, 3, 2
 MOST = {"text": 26, "label": 22, "stamp": 14, "card_big": 9, "card_small": 34, "line": 110}
 MOVE = ((-50, 50), (-50, 50), (3, 60), (3, 60), (1, 2.2), (1, 1.6))   # limits of a camera move of the planner's own
@@ -283,7 +284,7 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
             if i == 0 and lands > t0 + 0.5:
                 lands = t0                                   # a shot never opens on an empty place
             acts = max(when(o.action_cue, f"object {i + 1} action", lands + 0.55), min(lands + 0.3, last))
-            things.append({"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": o.text,
+            things.append({"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": f"{o.start}:00" if o.kind == "clock" and 1 <= o.start <= 12 and o.end == o.start and o.start > 1 else o.text,
                            "lines": [o.lines] if o.lines else [], "mark": o.stamp if o.action == "stamp" else o.mark, "colour": o.colour,
                            "from": o.start, "to": o.end, "look": o.look})
         shot = {"place": s.place, "camera": s.camera, "t0": t0, "t1": t1, "objects": things, "source": labels.get(s.source, ""),
@@ -319,6 +320,42 @@ def without_new(d: CityDesign, failed: dict[str, str]) -> CityDesign:
     return made
 
 
+def tidy(d: CityDesign, script: Script, dossier: str, extra: dict[str, dict]) -> CityDesign:
+    """Small slips that need no new plan: a part of a source label that is not in that source's own line goes, and an
+    object told to do what it cannot simply lands. Everything is checked afterwards as usual."""
+    made, lines = d.model_copy(deep=True), sd.source_lines(script, dossier)
+    for lab in made.labels:
+        bits = [b.strip() for b in lab.label.split(",") if b.strip()]
+        kept = [b for b in bits if lab.source in lines and not sd._copied(b, [lines[lab.source]], guard=False)]
+        if kept and len(kept) < len(bits):
+            lab.label = ", ".join(kept)
+    book, new = library.catalogue(extra)["objects"], {n.name for n in made.new}
+    for s in made.shots:
+        for o in s.things:
+            if o.kind in book and o.kind not in new and o.action not in library.ACTIONS and o.action not in book[o.kind]["own_actions"]:
+                o.action, o.action_cue, o.stamp = "land", "", ""
+    return made
+
+
+def without_refused(d: CityDesign, problems: list[str]) -> tuple[CityDesign, list[str]] | None:
+    """The same design with each refused line, label or stamp taken off its object, and the names of what went. None when
+    anything else is wrong. It only ever takes words away, and what is left goes through every check again."""
+    made, gone = d.model_copy(deep=True), []
+    for p in problems:
+        m = re.match(r"shot (\d+) object (\d+) \(\w+\) (lines|label|stamp) \(", p)
+        if not m:
+            return None
+        o, name = made.shots[int(m[1]) - 1].things[int(m[2]) - 1], m[3]
+        if name == "lines":
+            o.lines = o.mark = ""
+        elif name == "label":
+            o.label = ""
+        else:
+            o.stamp, o.action, o.action_cue = "", "land", ""
+        gone.append(m.group()[:-2])
+    return made, list(dict.fromkeys(gone))
+
+
 # ---------------------------------------------------------------- the calls
 def _ask(script, dossier, starts, total, hook_text, extra, told, notes, last) -> str:
     ends = [*starts[1:], total]
@@ -334,9 +371,9 @@ def _ask(script, dossier, starts, total, hook_text, extra, told, notes, last) ->
     return json.dumps(body, ensure_ascii=False, indent=1)
 
 
-def _checker_ask(d: CityDesign, script: Script, dossier: str, hook_text: str) -> str:
+def _checker_ask(d: CityDesign, script: Script, dossier: str, hook_text: str, removed: list[str] = ()) -> str:
     dark, names = shadow(d)
-    body = json.loads(sd.check_ask(dark, script, dossier, hook_text))
+    body = json.loads(sd.check_ask(dark, script, dossier, hook_text, removed))
     for ln in body["lines"]:
         ln["where"] = _named(ln["where"], names)
         n = re.match(r"shot (\d+)", ln["where"])
@@ -406,14 +443,24 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
             last, extra = None, dict(library.built())
     told: list[str] = []
     looks = 0
-    for n in range(ATTEMPTS):
-        made = call(_ask(script, dossier, starts, total, hook_text, extra, told, notes, last))
+
+    def words_checked(made: CityDesign, removed: list[str] = ()) -> tuple[dict, list[str]]:
         plan, problems = {}, shape_problems(made, script, extra)
         if not problems:
             plan, problems = make_plan(made, script, words, starts, total, item["id"], hook_text, extra)
             problems += fact_problems(made, script, dossier, hook_text, days)
-        if not problems:
-            problems = _checked(made, check(_checker_ask(made, script, dossier, hook_text)))
+        return plan, problems or _checked(made, check(_checker_ask(made, script, dossier, hook_text, removed)))
+
+    for n in range(ATTEMPTS):
+        made = call(_ask(script, dossier, starts, total, hook_text, extra, told, notes, last))
+        made = tidy(made, script, dossier, extra)
+        plan, problems = words_checked(made)
+        # words refused in try after try come off the picture, and the plan that is left is checked again from the start
+        if problems and n >= DROP and (less := without_refused(made, problems)):
+            log.warning("city %s: taken off the screen: %s", item["id"], "; ".join(less[1]))
+            tries.append({"design": made.model_dump(), "problems": problems})
+            made = less[0]
+            plan, problems = words_checked(made, less[1])
         if not problems:
             failed = {}
             for new in made.new:
@@ -443,7 +490,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
                                             ensure_ascii=False, indent=1), encoding="utf-8")
             return plan, made
         log.warning("city %s: plan refused (%d problems): %s", item["id"], len(problems), "; ".join(problems[:6]))
-        last, told = made, [f"try {n + 1}: {p}" for p in problems]
+        last, told = made, [t[:400] for t in told][-10:] + [f"try {n + 1}: {p}" for p in problems]
     raise sd.DesignError(f"{item['id']}: no shot plan passed the checks after {ATTEMPTS} tries", problems)
 
 
