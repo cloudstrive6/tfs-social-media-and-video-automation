@@ -141,6 +141,17 @@ def grab(video: Path, t: float, out: Path) -> Path:
     return out
 
 
+def grab_two(video: Path, early: float, late: float, out: Path) -> Path:
+    """Two moments of one shot side by side: a picture can say the opposite of its line until a mark lands."""
+    shot = ["-frames:v", "1", "-vf", "scale=540:-2"]
+    two = [out.with_name(f"{out.stem}_{k}.png") for k in ("a", "b")]
+    for t, f in zip((early, late), two):
+        ff(["-ss", f"{max(t, 0):.2f}", "-i", str(video.resolve()), *shot, f.name], cwd=out.parent)
+    ff(["-i", two[0].name, "-i", two[1].name, "-filter_complex", "hstack=2", "-frames:v", "1", "-q:v", "3", out.name],
+       cwd=out.parent)
+    return out
+
+
 def _look(frames: list[tuple[str, Path, dict]], context: str) -> tuple[list, int, int, list[str]]:
     """Visual QA over frames in batches. Returns (verdicts, appeal, hook score, notes)."""
     per_call = cfg().get("frames_per_call", 12)
@@ -171,6 +182,22 @@ def look_line(d: Path) -> str:
     return {"scenes": " Look: scene templates.", "city": " Look: night city diorama."}.get(look, "")
 
 
+def city_frames(d: Path) -> list[tuple[int, int, tuple[float, float], dict]]:
+    """Night City Diorama: (script scene, shot number, two moments, what it shows) for every shot. A scene holds several shots
+    and a mark lands on its spoken word, so one frame from the middle of a scene can miss both (2026-12-26: a cross that
+    was on screen was refused as missing). Each shot is judged a third of the way in and again just before its cut."""
+    try:
+        shots = json.loads((d / "city.json").read_text(encoding="utf-8"))["shots"]
+    except (OSError, ValueError, KeyError):
+        return []
+    out = []
+    for n, s in enumerate(shots, 1):
+        things = [", ".join(x for x in (f"{o['kind']} ({o['action']})", o["text"], o["label"]) if x) for o in s["objects"]]
+        out.append((s["script_scene"], n, (s["t0"] + (s["t1"] - s["t0"]) / 3, max((s["t0"] + s["t1"]) / 2, s["t1"] - 0.15)),
+                    {"type": "diorama shot", "meant_to_show": f"{s['place']}: {'; '.join(things) or 'the place itself'}"[:350]}))
+    return out
+
+
 def review_video(kind: str, d: Path, script: Script, shots: ShotList, starts: list[float], video: Path,
                  thumbnail: Path | None, hook_text: str, reused: set[int] | None = None) -> ReviewReport:
     frame_dir = d / "qa_frames"
@@ -192,7 +219,12 @@ def review_video(kind: str, d: Path, script: Script, shots: ShotList, starts: li
     if kind == "vertical":
         frames.append(("hook", grab(video, 0.4, frame_dir / "hook.jpg"),
                        {"meant_to_show": f"opening frame with the on-screen hook: {hook_text}"}))
-    for i in picks:
+    city = city_frames(d) if "night city" in look_line(d) else []
+    lines = {s.id: clean(s.text, False)[:220] for s in script.scenes}
+    for scene_id, n, t, info in city:
+        frames.append((f"scene {scene_id} shot {n}", grab_two(video, *t, frame_dir / f"shot{n:03d}.jpg"),
+                       {"line": lines.get(scene_id, "")} | info))
+    for i in [] if city else picks:
         scene = script.scenes[i]
         shot = by_scene.get(scene.id)
         info = {"line": clean(scene.text, False)[:220]}

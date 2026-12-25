@@ -42,6 +42,11 @@ and no question card, by design: never ask for them. The objects, papers, cards 
 cannot be told at a glance, or when words are cut or covered. Score `hook_frame` on whether the hook's words and its object are clear at
 second 0. Every other rule above applies unchanged.
 
+Each `scene N shot M` file is one shot at two moments side by side: left, a third of the way in; right, just before its cut.
+A cross, tick, stamp or label may land between them, so never call one missing when the right side shows it. Do block a shot
+whose left side plainly says the opposite of the line (a raised signal under "no signal") even when a mark puts it right later:
+many people watch without sound. The two sides are the same shot, so never call them a repeat.
+
 ## When the format line says `Look: scene templates`
 These frames were drawn by the scene templates, not the atlas engine. What that look has: flat backgrounds (teal,
 cream, cork) and a drawn 3D town under the opening and the ending; source cards, document sheets and a recap board

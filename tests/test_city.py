@@ -213,3 +213,15 @@ def test_a_clock_shows_the_hour_it_was_given_whatever_else_the_plan_says():
         d.shots[7].things[0] = d.shots[7].things[0].model_copy(update={"kind": "clock", "action": "land", "start": 5, "end": end, "text": ""})
         plan, _ = _plan(d)
         assert plan["shots"][7]["objects"][0]["text"] == "5:00"
+
+
+def test_the_film_review_sees_every_shot_once_its_marks_have_landed(tmp_path):
+    from tfs import qa
+    thing = {"kind": "gate", "in_t": 2.0, "act_t": 4.6, "action": "cross", "label": "", "text": "SCHOOL"}
+    shots = [{"place": "school", "t0": 0.0, "t1": 2.0, "script_scene": 1, "objects": []},
+             {"place": "school", "t0": 2.0, "t1": 5.0, "script_scene": 1, "objects": [thing]}]
+    (tmp_path / "city.json").write_text(json.dumps({"shots": shots}), encoding="utf-8")
+    seen = qa.city_frames(tmp_path)
+    assert [(a, b) for a, b, _, _ in seen] == [(1, 1), (1, 2)]
+    assert seen[1][2] == (3.0, 4.85) and "gate (cross), SCHOOL" in seen[1][3]["meant_to_show"]
+    assert qa.city_frames(tmp_path / "none") == []
