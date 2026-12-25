@@ -67,6 +67,7 @@ class NewItem(BaseModel):
     name: str
     type: str                     # object or place
     indoors: bool = False
+    has_text: bool = False        # an object that carries words the plan gives it
     about: str                    # one line: what it is
     brief: str                    # what it must look like and do
     stand_in: str                 # the library item used if it cannot be built
@@ -180,7 +181,8 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict]) -> lis
                 out.append(f"{it} cannot do {o.action!r}")
             if (o.action == "stamp") != bool(o.stamp):
                 out.append(f"{it}: `stamp` holds the word for the action `stamp`, and is empty otherwise")
-            if o.text and o.kind not in library.WITH_TEXT:
+            made = o.kind in new and new[o.kind].has_text or (extra.get(o.kind) or {}).get("has_text")
+            if o.text and o.kind not in library.WITH_TEXT and not made:
                 out.append(f"{it} has no room for `text`: use `label`")
             if o.lines and (o.kind != "document" or (o.mark and o.mark not in o.lines)):
                 out.append(f"{it}: `lines` are for a document only, and `mark` is a part of them, letter for letter")
@@ -234,9 +236,9 @@ def captions(words: list[dict], keys: list[str], total: float) -> list[dict]:
     out = []
     for n, g in enumerate(groups):
         lit = 0
-        for w in (w for ln in g for w in ln):                # at most three highlighted words in one phrase
+        for w in (w for ln in g for w in ln):                # at most two highlighted words in one phrase
             lit += w["key"]
-            w["key"] = w["key"] and lit <= 3
+            w["key"] = w["key"] and lit <= 2
         on = 0.0 if n == 0 else g[0][0]["t"]
         out.append({"on": on, "off": groups[n + 1][0][0]["t"] if n + 1 < len(groups) else total, "lines": g})
     if out:                                                  # the first word is up on the very first frame

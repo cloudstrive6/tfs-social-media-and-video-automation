@@ -67,5 +67,5 @@ def catalogue(extra: dict[str, dict] | None = None) -> dict:
     more = {**built(), **(extra or {})}
     places = {**PLACES, **{n: m["about"] for n, m in more.items() if m["type"] == "place"}}
     objects = {n: {"about": about, "own_actions": list(own)} for n, (about, own) in OBJECTS.items()}
-    objects |= {n: {"about": m["about"], "own_actions": ["count"] if m.get("moves") else []} for n, m in more.items() if m["type"] == "object"}
+    objects |= {n: {"about": m["about"], "own_actions": ["count"] if m.get("moves") else [], "carries_text": bool(m.get("has_text"))} for n, m in more.items() if m["type"] == "object"}
     return {"places": places, "objects": objects, "actions_for_any_object": list(ACTIONS), "cameras": CAMERAS}

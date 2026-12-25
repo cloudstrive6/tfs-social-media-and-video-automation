@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 AGENT, JUDGE = "city_builder", "city_item_judge"
 TRIES, LONGEST = 3, 9000
 # what a drawing function never needs: ways out of the page, other code, the clock, chance, and text or pictures of its own
-BANNED = re.compile(r"\b(import|export|require|eval|Function|constructor|prototype|__proto__|window|self|globalThis|top|parent|frames|document|navigator|"
+BANNED = re.compile(r"\b(import|export|require|eval|Function|constructor|prototype|__proto__|window|globalThis|document|navigator|"
                     r"location|fetch|XMLHttpRequest|WebSocket|EventSource|Worker|postMessage|localStorage|sessionStorage|indexedDB|setTimeout|"
                     r"setInterval|requestAnimationFrame|performance|Date|Math\s*\.\s*random|crypto|async|await|while|do|debugger|"
                     r"CanvasTexture|TextureLoader|FileLoader|ImageLoader|ObjectLoader|ImageBitmapLoader|DataTexture|VideoTexture|\w+Loader|Audio\w*|"
@@ -37,7 +37,7 @@ class Verdict(BaseModel):
     problems: list[str] = []
 
 
-def code_problems(code: str, kind: str) -> list[str]:
+def code_problems(code: str, kind: str, has_text: bool = False) -> list[str]:
     """Why this code may not be run. Read before anything is drawn."""
     out = []
     body = code.strip()
@@ -50,6 +50,8 @@ def code_problems(code: str, kind: str) -> list[str]:
     for call in re.finditer(r"\bplate\s*\(([^;]*?)\)", body):
         if kind != "object" or not re.search(r",\s*o\.text\s*$", call.group(1)):
             out.append("plate() shows words, and the only words allowed are the ones the plan passes: plate(w, h, o.text), on an object")
+    if kind == "object" and has_text and "o.text" not in body:
+        out.append("the plan gives this object words: show them with k.plate(w, h, o.text)")
     for n in re.findall(r"<=?\s*(\d{3,})", body):
         if int(n) > 400:
             out.append(f"a loop to {n} is too long: at most 400 pieces")
@@ -59,7 +61,7 @@ def code_problems(code: str, kind: str) -> list[str]:
 def _spec(item: dict) -> tuple[dict, list[float]]:
     """A little film that shows the item alone, near and far, and in use, for the judge."""
     name, shots = item["name"], []
-    thing = lambda kind, t: {"kind": kind, "in_t": t, "act_t": t + 0.4, "action": "count", "label": "", "text": "SAMPLE" if kind == name else "", "lines": [],  # noqa: E731
+    thing = lambda kind, t: {"kind": kind, "in_t": t, "act_t": t + 0.4, "action": "count", "label": "", "text": "SAMPLE" if kind == name and item["has_text"] else "", "lines": [],  # noqa: E731
                              "mark": "", "colour": "red", "from": 1, "to": 9, "look": "staff"}
     views = ([("rooftop", "orbit", [name]), ("desk", "push", [name]), ("street", "slide", ["person", name])] if item["type"] == "object"
              else [(name, "wide", []), (name, "push", ["person"]), (name, "slide", ["clock"])])
@@ -75,7 +77,7 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
     call = call or (lambda user: llm.structured(AGENT, user, Built))
     judge = judge or (lambda user, images: llm.structured_with_images(JUDGE, user, images, Verdict))
     draw = draw or page.stills
-    item = {"name": new.name, "type": new.type, "indoors": new.indoors, "about": new.about}
+    item = {"name": new.name, "type": new.type, "indoors": new.indoors, "about": new.about, "has_text": new.has_text}
     problems: list[str] = []
     last, tries = "", []
     for n in range(TRIES):
@@ -84,7 +86,7 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
             body |= {"your_last_code": last, "problems": problems}
         try:
             made = call(json.dumps(body, ensure_ascii=False, indent=1))
-            last, problems = made.code, code_problems(made.code, new.type)
+            last, problems = made.code, code_problems(made.code, new.type, new.has_text)
             if not problems:
                 plan, times = _spec({**item, "code": made.code})
                 pictures, found = draw(plan, work / f"try{n + 1}", times, work / f"try{n + 1}" / "stills")

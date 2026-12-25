@@ -21,6 +21,10 @@ from ..scenes import geo
 
 RUNTIME = atlas.ENGINE / "runtime" / "city"
 FPS = 60
+# an item built for a script sees none of these: inside it each is an empty name (city_builder also refuses most by name)
+HIDDEN = ("window, self, globalThis, top, parent, frames, opener, document, location, navigator, history, fetch, XMLHttpRequest, WebSocket, "
+          "EventSource, Worker, postMessage, localStorage, sessionStorage, indexedDB, setTimeout, setInterval, requestAnimationFrame, performance, "
+          "Date, crypto, Function, Image, open, close, alert")
 
 
 class PageError(RuntimeError):
@@ -52,7 +56,7 @@ def build(plan: dict, project: Path) -> Path:
     for old in project.glob("made_*.js"):
         old.unlink()
     for m in plan.get("made") or []:
-        (project / f"made_{m['name']}.js").write_text("export default " + m["code"].strip().rstrip(";") + ";\n", encoding="utf-8", newline="\n")
+        (project / f"made_{m['name']}.js").write_text(f"export default (({HIDDEN}) => {m['code'].strip().rstrip(';')})();\n", encoding="utf-8", newline="\n")
     plan["made"] = [{k: v for k, v in m.items() if k != "code"} for m in plan.get("made") or []]
     text = json.dumps(plan, ensure_ascii=False).replace("<", "\\u003c")
     page = project / "index.html"

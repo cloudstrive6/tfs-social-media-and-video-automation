@@ -18,34 +18,44 @@ ask for, and keep the rest letter for letter. `review_notes` are faults seen in 
 - The turn (pero, kaso, hindi) gets the strongest action: a stamp, a cross, a gate that closes, a scale that tips.
 - The last shot goes back to the object of the first shot, changed by what was learned.
 
+## What the actions mean to a viewer
+- `cross` says "no, this is not so" and `tick` says "yes, this is so" about the words on that object. When crossed words could also be read as
+  "cancelled" or "forbidden", choose another way to show it. `stamp` shows its word. `open` and `close` start from the other state: a gate with
+  `close` starts open and shuts, a padlock with `open` starts locked.
+- An object that closes, is stamped or is crossed while the question is still being asked would answer it: keep that for the answer.
+
 ## What you return
 - `labels`: one for every source you use: `source` is its id (`S1`), `label` its short name, at most 60 characters, made of runs of words
   copied in order from that source's own line in `sources`, joined by commas. Never a web address.
 - `shots`, in script order. Every script scene has at least one, and its shots stand together.
-  - `script_scene`: its id. `cue`: two to four words the narrator says in that scene, copied exactly, at which this shot begins.
+  - `script_scene`: its id. `cue`: two to four words the narrator says in that scene, copied exactly and one after the other, at which this shot begins.
     Empty only for the first shot of a scene.
-  - `place`, `camera`, and `things` (1 to 3 objects, most often 1). The first object is there when the shot opens. A place with no
+  - `place`, `camera`, and `things` (1 to 3 objects, most often 1). Every added object makes all of them smaller on a phone: use two only when the
+    picture is about both, and never add a sign just to name what a `label` or the words on the main object can say. The first object is there when the shot opens. A place with no
     object needs the camera `wide`: use it at most twice, to show where we are.
   - Never the same place and camera twice running. No place in more than a third of the shots.
   - `move`: normally empty. For a camera move of your own, six numbers: turn from and to (-50 to 50 degrees), height from and to (3 to 60
     degrees), distance from and to (1 = fills the screen; 1 to 2.2, then 1 to 1.6).
-  - `map_places`: only for the place `map`, 1 to 3 provinces, regions or cities the material names. `lit`: only for `chamber`.
+  - `map_places`: only for the place `map`, 1 to 3 provinces, regions or cities the material names; when it names none, do not use the map. `lit`: only for `chamber`.
   - `card_big` (at most 9 characters) with `card_small` (at most 34): one number that matters, on at most 2 shots. `card_cue`: when it comes.
   - `source`: the id of the source behind what is said. Every shot has one. For the viewer's own situation or the closing question, name the
     source of the rule it is about.
 - Each object: `kind`; `cue`, the words at which it lands (empty = with the shot); `action` with `action_cue`, the words at which it acts;
-  `stamp` and `colour` for the action `stamp`; `label` (at most 22 characters, at most 2 in a shot); `text` for things that carry words (at
+  `stamp` (at most 14 characters) for the action `stamp`, with `colour` red, green or amber; `label` (at most 22 characters, at most 2 in a shot); `text` for things that carry words (at
   most 26); `start` and `end` for a calendar; `look` for a person.
 - A document needs `text` as its heading. `lines` are words copied from the dossier entries of the shot's source, exactly and in order, at most
   110 characters, with any `not`, `unless` or `without` that belongs to them, and `mark` is the part to highlight. Use it when the exact words
-  matter, on 1 or 2 shots; other papers show only a heading.
+  matter, on 1 or 2 shots of 2.5 seconds or more, and keep them to about 12 words when the sense allows; other papers show only a heading.
 - `keys`: 6 to 14 single spoken words to highlight in the captions: the numbers, the turn, the rule.
 - `new`: at most `most_new_items` things the library does not have, only when the story is plainly weaker without them: the thing the whole
-  Short is about, or a place people know at once. Give `name` (small letters and underscores), `type`, `indoors`, `about` in one line, a `brief`
+  Short is about, or a place people know at once. Give `name` (small letters and underscores), `type` (object or place), `indoors`, `has_text` (true for an object that must carry
+  words of the plan, given as its `text`), `about` in one line, a `brief`
   of 40 to 90 words (shape, colours, the two or three features that make it known at a glance, what moves), and `stand_in`, the nearest library
   item. Use the name in your shots like any other. An item already in `library` is not new.
 
 ## Words on screen
 English, in capitals, short, no dashes, no percent or peso signs (write PERCENT, PESOS). Only words and numbers the script, the hook or the
-dossier use, each number beside the same word as there. A label names the thing; it never judges anyone. No name or likeness of a living
+dossier use, each number beside the same word as there. Check each word: code
+refuses any that none of them holds, also `NO`, `NOT` or `ALWAYS`, and a `no` or `not` must stand beside the same word as there. When the
+material has no words for it, let the object and its action say it. A label names the thing; it never judges anyone. No name or likeness of a living
 person, no party colours, no real ID, note, seal or brand. When a word is not needed to understand the picture, leave it out.
