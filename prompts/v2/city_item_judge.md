@@ -12,6 +12,7 @@ Pass it (`ok` true) only when all of these hold:
   nothing that would insult or mislead.
 
 The camera, the framing, the dark bands at the top and foot of the picture (kept for captions), the passers-by and the glowing road
-are not the builder's: say nothing about them. Judge it as a small painted model, not as a photo: ask whether it is known at once and whether anything is broken. A better finish, more detail or
+are not the builder's: say nothing about them. Flood water is painted blue-grey in this look, never brown, and thin pale
+rings mark where things stand in it: that is right as it is. Judge it as a small painted model, not as a photo: ask whether it is known at once and whether anything is broken. A better finish, more detail or
 richer light is not a reason to refuse. Do not refuse for small matters of taste. When you refuse, give at most four `problems`, each saying what is wrong and what to
 change in shapes, sizes, colours or places, so the builder can fix it without seeing the pictures.

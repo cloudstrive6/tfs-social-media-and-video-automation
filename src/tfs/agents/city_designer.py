@@ -284,7 +284,7 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
             if i == 0 and lands > t0 + 0.5:
                 lands = t0                                   # a shot never opens on an empty place
             acts = max(when(o.action_cue, f"object {i + 1} action", lands + 0.55), min(lands + 0.3, last))
-            things.append({"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": f"{o.start}:00" if o.kind == "clock" and 1 <= o.start <= 12 and o.end == o.start and o.start > 1 else o.text,
+            things.append({"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": f"{o.start}:00" if o.kind == "clock" and 1 < o.start <= 12 else o.text,
                            "lines": [o.lines] if o.lines else [], "mark": o.stamp if o.action == "stamp" else o.mark, "colour": o.colour,
                            "from": o.start, "to": o.end, "look": o.look})
         shot = {"place": s.place, "camera": s.camera, "t0": t0, "t1": t1, "objects": things, "source": labels.get(s.source, ""),
@@ -404,7 +404,11 @@ def _checked(d: CityDesign, answer) -> list[str]:
 def look(plan: dict, script: Script, words: list[dict], work: Path, judge) -> list[str]:
     """Draws two frames of every shot and has the page and a model that did not write the plan look at them."""
     times = [t for s in plan["shots"] for t in (s["t0"] + 0.45 * (s["t1"] - s["t0"]), s["t1"] - 0.06)]
-    frames, layout = page.stills(plan, work, [round(t, 3) for t in times], work / "stills")
+    at = (plan, work, [round(t, 3) for t in times], work / "stills")
+    try:
+        frames, layout = page.stills(*at)
+    except page.PageSlow:                                    # a busy computer is no fault of the plan: drawn once more
+        frames, layout = page.stills(*at)
     out = [f"shot {times.index(min(times, key=lambda x: abs(x - f['t']))) // 2 + 1}: {x}" for f in layout for x in f["found"]]
     shots = [{"shot": n + 1, "image": frames[2 * n + 1].name, "said": " ".join(w["w"] for w in words if s["t0"] - 0.05 <= w["t0"] < s["t1"]),
               "place": s["place"], "objects": [{k: o[k] for k in ("kind", "action", "text", "label", "mark") if o[k]} for o in s["objects"]]}

@@ -205,3 +205,11 @@ def test_a_list_of_colours_is_fine_and_a_property_read_by_name_is_not():
 def test_the_page_may_not_run_text_as_code_or_reach_the_network():
     said = (page.RUNTIME / "page.html").read_text(encoding="utf-8")
     assert "connect-src 'none'" in said and "unsafe-eval" not in said
+
+
+def test_a_clock_shows_the_hour_it_was_given_whatever_else_the_plan_says():
+    for end in (1, 5, 12):
+        d = good()
+        d.shots[7].things[0] = d.shots[7].things[0].model_copy(update={"kind": "clock", "action": "land", "start": 5, "end": end, "text": ""})
+        plan, _ = _plan(d)
+        assert plan["shots"][7]["objects"][0]["text"] == "5:00"

@@ -14,8 +14,9 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
 - `k.person('barong' | 'terno' | 'staff')` is a faceless figure 3.7 tall; `k.flag()`; `k.palm(height)`.
 - `k.plate(width, height, o.text)` is a sign with the words the plan passes. Objects only, always with `o.text`, never with
   words of your own: anything you write yourself has not been fact-checked. Use it only when the thing really carries words.
-- `k.water(width, depth, y, colour)` is a sheet of standing water with ripples and light on it, already moving; `colour` is a mid tone, such as
-  `#3b3026` for a flood or `#2f6f8f` for a sea. `k.wake(radius, y)` is the pale ring where water meets a post, a wall or a leg. The story's object gets its
+- `k.water(width, depth, y, colour)` is a sheet of standing water with ripples and light on it, already moving; `colour` is a mid tone:
+  `#3c4c60` for a flood at night, `#2f6f8f` for a sea. Water that is brown, tan or black reads as a dirt road in this night light, so a
+  muddy flood is blue-grey here too, whatever the brief calls it. `k.wake(radius, y)` is the pale ring where water meets a post, a wall or a leg. The story's object gets its
   rings by itself. Always use these for water: a flat plane of your own reads as dirt. The story's object and the people stand in it on the ground below, not on top.
 - `k.C` holds colours: ink, navy, cream, stone, amber, red, green, wood, brass. `k.rng(seed)` gives repeatable chance;
   `k.lerp`, `k.clamp`, `k.ss(from, to, x)` (a smooth step).

@@ -6,7 +6,6 @@
 // Prints one JSON line at the end. The page must set window.ready, window.DUR and window.renderAt(seconds): the same
 // time always gives the same picture, so a part that fails is simply drawn again.
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -18,14 +17,15 @@ const here = path.dirname(fileURLToPath(import.meta.url)), modules = path.resolv
 const root = path.resolve(project), W = job.width ?? 1080, H = job.height ?? 1920, fps = job.fps ?? 60, PART = 120, TRIES = 2;
 const TYPES = {'.js': 'text/javascript', '.html': 'text/html', '.ttf': 'font/ttf', '.json': 'application/json', '.png': 'image/png', '.css': 'text/css'};
 const ROOTS = {'/nm/': modules, '/city/': here, '/': root};
-const server = http.createServer((req, res) => {
-  const url = decodeURIComponent(req.url.split('?')[0]), at = Object.keys(ROOTS).find(k => url.startsWith(k));
-  const file = path.resolve(ROOTS[at], url.slice(at.length));
-  if (!file.startsWith(ROOTS[at] + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); return res.end(); }
-  res.writeHead(200, {'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream'}); fs.createReadStream(file).pipe(res);
-});
-await new Promise(r => server.listen(0, '127.0.0.1', r));
-const address = `http://127.0.0.1:${server.address().port}/index.html?${job.query ?? ''}`;
+// the files are handed to the browser straight from the disk: no server and no network in between
+const own = 'http://127.0.0.1/', address = `${own}index.html?${job.query ?? ''}`;
+function give(r) {
+  if (/^(data|blob):/.test(r.url())) return r.continue();
+  if (!r.url().startsWith(own)) return r.abort();                                                                   // nothing outside this folder
+  const url = decodeURIComponent(new URL(r.url()).pathname), at = Object.keys(ROOTS).find(k => url.startsWith(k)), file = path.resolve(ROOTS[at], url.slice(at.length));
+  if (!file.startsWith(ROOTS[at] + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return r.respond({status: 404, body: ''});
+  return r.respond({status: 200, contentType: TYPES[path.extname(file)] ?? 'application/octet-stream', body: fs.readFileSync(file)});
+}
 
 // a browser sometimes never finishes loading the page: give it one minute, then a fresh one, three times at most
 async function open() { for (let n = 1; ; n++) try { return await openOnce(); } catch (e) { if (n >= 3 || !/timeout|timed out/i.test(String(e?.message))) throw e; console.error(`opened again: ${e.message}`); } }
@@ -34,8 +34,8 @@ async function openOnce() {
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio', '--disable-dev-shm-usage']});
   try {
     const p = await b.newPage(), faults = [];
-    p.on('pageerror', e => faults.push(e.message)); p.on('requestfailed', r => faults.push('missing ' + r.url()));
-    await p.setRequestInterception(true); const own = new URL(address).origin + '/'; p.on('request', r => r.url().startsWith(own) || /^(data|blob):/.test(r.url()) ? r.continue() : r.abort());   // nothing outside this folder
+    p.on('pageerror', e => faults.push(e.message)); p.on('requestfailed', r => faults.push('missing ' + r.url())); p.on('response', r => r.status() >= 400 && faults.push('missing ' + r.url()));
+    await p.setRequestInterception(true); p.on('request', r => { give(r).catch(() => {}); });
     await p.setViewport({width: W, height: H}); await p.goto(address, {timeout: 60000});
     for (let i = 0; i < 600 && !faults.length; i++) { if (await p.evaluate('window.ready===true')) break; await new Promise(r => setTimeout(r, 200)); }
     if (faults.length || !(await p.evaluate('window.ready===true'))) throw Error('the page could not be built: ' + (faults.join('; ') || 'not ready in time'));
@@ -105,4 +105,4 @@ try {
     }
   }
 } catch (e) { said = {ok: false, error: String(e?.message ?? e).slice(0, 900)}; code = 1; }
-server.close(); console.log(JSON.stringify(said)); process.exit(code);
+console.log(JSON.stringify(said)); process.exit(code);
