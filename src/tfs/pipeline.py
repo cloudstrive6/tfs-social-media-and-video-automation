@@ -286,6 +286,18 @@ def _use_scenes(item: dict, d: Path) -> bool:
     return True
 
 
+def _use_city(item: dict, d: Path) -> bool:
+    """The Night City Diorama look, on trial: samples only (TFS_SAMPLE_FORMAT=city), whatever the settings say."""
+    if not _is_sample(item) or item.get("kind") != "vertical":
+        return False
+    if _look(item["id"], d):
+        return _look(item["id"], d) == "city"
+    if (env("TFS_SAMPLE_FORMAT") or "").strip().lower() != "city":
+        return False
+    _lock_look(item, d, "city")
+    return True
+
+
 class LookError(RuntimeError):
     """A Short that is not in one of the looks Shorts are made and posted in (_short_looks)."""
 
@@ -314,6 +326,11 @@ def _build_video(item: dict, d: Path, script: Script, hook: HookReview) -> tuple
     """Voice, picture and mix, and (long form) thumbnail; every step cached, so a fix only redoes what it touched.
     Mixed and scenes run only when format.json (or a channel switch / sample override) says so. No look stands in
     for the scene look: a Short whose scene plan is refused or faulty fails, and nothing is posted for it."""
+    if _use_city(item, d):
+        video, starts_file = d / "video.mp4", d / "starts.json"
+        if not video.exists():
+            starts_file.write_text(json.dumps(_city_video(item, d, script, hook.on_screen_hook_text)))
+        return video, json.loads(starts_file.read_text()), None, "(no custom thumbnail)"
     if _use_scenes(item, d):
         from .agents.scene_designer import DesignError
         try:
@@ -722,6 +739,51 @@ def _scenes_video(item: dict, d: Path, script: Script, hook_text: str = "") -> l
                    check=True)
     render.srt(clips, starts, d / "captions.srt")
     log.info("scenes %s: %d scenes, %.1f s, %.1f LUFS, peak %.1f", item["id"], len(plan["scenes"]), total, lufs, peak)
+    return starts
+
+
+def _city_video(item: dict, d: Path, script: Script, hook_text: str = "") -> list[float]:
+    """Night City Diorama: narrator -> shot planner, new places and objects, checks -> picture -> effects and music ->
+    master -> mux. Returns the scene starts. Its drawn shots are kept outside `work`, so a fix redraws only what changed."""
+    import subprocess
+
+    import numpy as np
+
+    from .agents import city_designer as cd
+    from .agents import scene_designer as sd
+    from .media import atlas_plan, sfx_v2
+    from .media.city import page as city_page
+
+    work, drawn = d / "work", d / "work_city"
+    work.mkdir(parents=True, exist_ok=True)
+    clips = tts.synthesize(_voiced(script, d), d / "audio", item=item["id"], deadline=now())
+    _check_names(item, d)
+    voice, starts, voiced, _ = atlas_plan.assemble(clips, script.scenes, "vertical")
+    words = sorted(sd.in_order(atlas_plan.caption_words(clips, starts)), key=lambda w: w["t0"])
+    total = round(voiced + 0.6, 3)
+    notes = "".join(f"\n- script scene {k}: {n}" for k, n in sorted(_fixes(d)["images"].items()))
+    plan, _ = cd.design(item, script, _dossier(d), words, starts, total, hook_text, drawn, saved=d / "city_design.json",
+                        notes=notes, days=relative_day.judged(d))
+    total = plan["duration"]
+    voice = np.pad(voice.astype(np.float32), (0, max(0, int(total * atlas_plan.SR) - len(voice))))
+    (d / "city.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    picture = work / "picture.mp4"
+    said = city_page.render(plan, drawn / "film", picture)
+    (d / "shots.json").write_text(cd.shotlist(plan, script, starts).model_dump_json(indent=1), encoding="utf-8")
+    mixed, report = sfx_v2.mix(voice, cd.cues(plan), total,
+                               music_text=" ".join(str((item.get("data") or {}).get(k) or "")
+                                                  for k in ("title", "working_title", "angle", "topic")),
+                               music_seed=str(item["id"]))
+    raw, mastered = work / "mix_raw.wav", work / "mix.wav"
+    sfx_v2.write_wav(raw, mixed)
+    lufs, peak = sfx_v2.master(raw, mastered)
+    report.update(lufs=lufs, peak=peak, format="city", drawing=said)
+    (d / "sound_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(picture), "-i", str(mastered), "-map", "0:v",
+                    "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(d / "video.mp4")],
+                   check=True)
+    render.srt(clips, starts, d / "captions.srt")
+    log.info("city %s: %d shots, %.1f s, %.1f LUFS, drawn %s", item["id"], len(plan["shots"]), total, lufs, said)
     return starts
 
 

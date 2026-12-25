@@ -1,0 +1,469 @@
+"""Shot planner for the Night City Diorama look: turns a finished, fact-checked and voiced script into a shot list.
+
+The planner (a model) chooses a place, objects, what they do and a camera move for each stretch of the script, and may ask
+for at most NEW items the library does not have. Code does the rest and trusts none of it:
+- every time comes from the narrator's own words;
+- every word on screen goes through scene_designer.fact_problems, the live look's own fact rules, by being laid out as one
+  of its designs: words on an object, a label or a card are free lines, words on a document are copied from its source;
+- the shot rules below (a source on every shot, no place twice in a row with the same camera, no place over a third);
+- a second model that did not write the plan reads every line; a third looks at a picture of every shot before the film.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import re
+from pathlib import Path
+
+from pydantic import BaseModel, model_validator
+
+from ..media.city import library, page
+from ..models import Script, Shot as ReviewShot, ShotList
+from . import scene_designer as sd
+
+log = logging.getLogger(__name__)
+AGENT, CHECKER, LOOKER = "city_designer", "city_plan_checker", "city_shot_judge"
+ATTEMPTS, LOOKS, NEW = 6, 3, 2                                # planner calls, looks at the stills, new items for one video
+SHORT, LONG, THINGS, CARDS = 0.9, 4.6, 3, 2
+MOST = {"text": 26, "label": 22, "stamp": 14, "card_big": 9, "card_small": 34, "line": 110}
+MOVE = ((-50, 50), (-50, 50), (3, 60), (3, 60), (1, 2.2), (1, 1.6))   # limits of a camera move of the planner's own
+LOOK = {"barong", "terno", "staff"}
+HOOK_FOR = 2.8                                                # seconds the approved hook stays up, at most
+
+
+class Thing(BaseModel):
+    kind: str
+    cue: str = ""                 # the narrator's words at which it lands; "" = with the shot
+    label: str = ""
+    text: str = ""
+    lines: str = ""               # document: words copied from the shot's source
+    mark: str = ""                # the part of `lines` to highlight
+    action: str = "land"
+    action_cue: str = ""
+    stamp: str = ""
+    colour: str = "red"
+    start: int = 1
+    end: int = 1
+    look: str = "staff"
+
+
+class CityShot(BaseModel):
+    script_scene: int
+    cue: str = ""                 # the narrator's words at which this shot begins; "" only for the first of a scene
+    place: str
+    camera: str = "push"
+    move: list[float] = []        # a camera move of its own: turn, height and distance, from and to
+    things: list[Thing] = []
+    map_places: list[str] = []
+    lit: int = 0
+    card_big: str = ""
+    card_small: str = ""
+    card_cue: str = ""
+    source: str                   # the source id behind what this shot says
+
+
+class NewItem(BaseModel):
+    name: str
+    type: str                     # object or place
+    indoors: bool = False
+    about: str                    # one line: what it is
+    brief: str                    # what it must look like and do
+    stand_in: str                 # the library item used if it cannot be built
+
+
+class CityDesign(BaseModel):
+    labels: list[sd.Label]
+    shots: list[CityShot]
+    keys: list[str] = []          # spoken words to highlight in the captions
+    new: list[NewItem] = []
+
+    @model_validator(mode="after")
+    def _plain_ids(self):
+        for held in (*self.labels, *self.shots):
+            held.source = sd.bare(held.source)
+        return self
+
+
+class Seen(BaseModel):
+    shot: int
+    ok: bool
+    problem: str = ""
+
+
+class Look(BaseModel):
+    shots: list[Seen]
+
+
+# ---------------------------------------------------------------- what is on screen, as the live look's own rules read it
+def shadow(design: CityDesign) -> tuple[sd.Design, dict[int, str]]:
+    """The words of the plan laid out as a scene_designer.Design, one part for each, and the name of what each part is."""
+    parts: list[sd.Part] = []
+    names: dict[int, str] = {}
+
+    def add(where: str, **k) -> None:
+        parts.append(sd.Part(script_scenes=[], **k))
+        names[len(parts)] = where
+
+    for n, s in enumerate(design.shots):
+        at = f"shot {n + 1}"
+        for i, o in enumerate(s.things):
+            it = f"{at} object {i + 1} ({o.kind})"
+            for name, text in (("text", o.text), ("label", o.label), ("stamp", o.stamp if o.action == "stamp" else "")):
+                if text:
+                    add(f"{it} {name}", kind="question", lines=[text])
+            if o.kind == "calendar" and o.end != o.start:
+                add(f"{it} last number", kind="question", lines=[str(o.end)])
+            if o.lines:
+                add(f"{it} lines", kind="cards", cards=[sd.Card(source=s.source, rules=[o.lines], mark=o.mark)])
+        if s.card_big or s.card_small:
+            add(f"{at} card", kind="question", lines=[f"{s.card_big} {s.card_small}".strip()])
+        if s.place == "map" and s.map_places:
+            add(f"{at} map", kind="map", source=s.source, places=[sd.Place(name=p) for p in s.map_places])
+    return sd.Design(labels=design.labels, parts=parts, end_bubble=[]), names
+
+
+def _named(text: str, names: dict[int, str]) -> str:
+    return re.sub(r"part (\d+) \(\w+\)(?: question| card \d+ rule \d+)?", lambda m: names.get(int(m.group(1)), m.group()), text)
+
+
+def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict]) -> list[str]:
+    """The shot rules, with nothing about facts or times."""
+    out: list[str] = []
+    book = library.catalogue(extra)
+    new = {n.name: n for n in d.new}
+    if len(d.new) > NEW:
+        out.append(f"{len(d.new)} new items are asked for, and at most {NEW} can be built for one video")
+    for n in d.new:
+        if not library.NAME.fullmatch(n.name) or n.name in book["places"] or n.name in book["objects"]:
+            out.append(f"new item {n.name!r}: its name must be 3 to 25 small letters or underscores and not one the library has")
+        if n.type not in ("object", "place") or n.stand_in not in book["places" if n.type == "place" else "objects"]:
+            out.append(f"new item {n.name!r}: `type` is object or place, and `stand_in` names a library item of that type")
+        if not any(n.name in (s.place, *(o.kind for o in s.things)) for s in d.shots):
+            out.append(f"new item {n.name!r} is not used by any shot")
+    ids = [sc.id for sc in script.scenes]
+    if [i for n, i in enumerate(s.script_scene for s in d.shots) if n == 0 or i != d.shots[n - 1].script_scene] != ids:
+        return out + [f"the shots must cover every script scene in order ({ids}), each scene's shots together"]
+    used: dict[str, int] = {}
+    for n, s in enumerate(d.shots):
+        at = f"shot {n + 1}"
+        used[s.place] = used.get(s.place, 0) + 1
+        if s.place not in book["places"] and not (s.place in new and new[s.place].type == "place"):
+            out.append(f"{at}: {s.place!r} is not a place in the library")
+        if s.camera not in library.CAMERAS:
+            out.append(f"{at}: {s.camera!r} is not a camera move")
+        if s.move and (len(s.move) != 6 or any(not a <= v <= b for v, (a, b) in zip(s.move, MOVE))):
+            out.append(f"{at}: `move` is six numbers inside {MOVE}")
+        if n and s.place == d.shots[n - 1].place and s.camera == d.shots[n - 1].camera:
+            out.append(f"{at} has the same place and camera as the shot before it: change one")
+        if not s.cue and n and d.shots[n - 1].script_scene == s.script_scene:
+            out.append(f"{at} needs a `cue`: only the first shot of a script scene starts with the scene")
+        if len(s.things) > THINGS or sum(bool(o.label) for o in s.things) > 2:
+            out.append(f"{at}: at most {THINGS} objects, and at most 2 of them labelled")
+        if (s.place == "map") != bool(s.map_places) or len(s.map_places) > 3 or (s.place == "map" and s.things):
+            out.append(f"{at}: a map shot, and only a map shot, names 1 to 3 `map_places`, and it holds no objects")
+        if s.lit and (s.place != "chamber" or not 0 < s.lit <= 24):
+            out.append(f"{at}: `lit` is for the chamber only, 1 to 24")
+        if s.camera == "wide" and s.things:
+            out.append(f"{at}: `wide` shows the place alone. Use another camera, or take the objects out")
+        if not s.things and s.camera != "wide" and s.place not in ("map", "chamber"):
+            out.append(f"{at} shows a place with no object: use the camera `wide`, or land an object")
+        for name, text in (("card_big", s.card_big), ("card_small", s.card_small)):
+            if len(text) > MOST[name]:
+                out.append(f"{at} {name} is {len(text)} characters, and at most {MOST[name]} fit")
+        for i, o in enumerate(s.things):
+            it = f"{at} object {i + 1} ({o.kind})"
+            own = book["objects"].get(o.kind)
+            if own is None and not (o.kind in new and new[o.kind].type == "object"):
+                out.append(f"{it} is not an object in the library")
+            if o.action not in library.ACTIONS and o.action not in (own["own_actions"] if own else ["count"]):
+                out.append(f"{it} cannot do {o.action!r}")
+            if (o.action == "stamp") != bool(o.stamp):
+                out.append(f"{it}: `stamp` holds the word for the action `stamp`, and is empty otherwise")
+            if o.text and o.kind not in library.WITH_TEXT:
+                out.append(f"{it} has no room for `text`: use `label`")
+            if o.lines and (o.kind != "document" or (o.mark and o.mark not in o.lines)):
+                out.append(f"{it}: `lines` are for a document only, and `mark` is a part of them, letter for letter")
+            if o.kind == "document" and not o.text:
+                out.append(f"{it} needs `text` as its heading")
+            if o.look not in LOOK or not 0 <= o.start <= o.end <= 9999 or o.colour not in ("red", "green", "amber"):
+                out.append(f"{it}: `look` is one of {sorted(LOOK)}, `colour` red, green or amber, and `start` to `end` counts up")
+            for name, text in (("text", o.text), ("label", o.label), ("stamp", o.stamp), ("line", o.lines)):
+                if len(text) > MOST[name]:
+                    out.append(f"{it} {name} is {len(text)} characters, and at most {MOST[name]} fit")
+    most = max(2, math.ceil(len(d.shots) / 3))
+    out += [f"{p!r} is the place of {k} of {len(d.shots)} shots, and at most {most} may share one" for p, k in used.items() if k > most]
+    if (k := sum(bool(s.card_big) for s in d.shots)) > CARDS:
+        out.append(f"{k} shots have a number card, and at most {CARDS} may: show the others with objects")
+    return out
+
+
+def fact_problems(d: CityDesign, script: Script, dossier: str, hook_text: str, days: bool = True) -> list[str]:
+    dark, names = shadow(d)
+    out = [_named(p, names) for p in sd.fact_problems(dark, script, dossier, hook_text, (), days)]
+    known = {lab.source for lab in d.labels}
+    out += [f"shot {n + 1}: its source {s.source!r} has no label" for n, s in enumerate(d.shots) if s.source not in known]
+    out += [f"label for {lab.source} is {len(lab.label)} characters, and at most 60 fit" for lab in d.labels if len(lab.label) > 60]
+    return out
+
+
+# ---------------------------------------------------------------- times and words
+def captions(words: list[dict], keys: list[str], total: float) -> list[dict]:
+    """The narrator's words in phrases of at most two short lines. Every word has its own time and keeps its place."""
+    want = {sd._word(k) for k in keys if sd._word(k)}
+    groups: list[list[list[dict]]] = []
+    lines: list[list[dict]] = [[]]
+    for i, w in enumerate(words):
+        text = "".join(ch for ch in sd.TAGLISH.sub("yung", str(w["w"])) if ch.isprintable()).strip()
+        if not text:
+            continue
+        one = {"w": text, "t": round(float(w["t0"]), 3), "key": sd._word(text) in want}
+        if lines[-1] and len(" ".join(x["w"] for x in lines[-1])) + 1 + len(text) > 21:
+            if len(lines) == 2:
+                groups.append(lines)
+                lines = [[]]
+            else:
+                lines.append([])
+        lines[-1].append(one)
+        long = sum(len(ln) for ln in lines)
+        if text[-1] in ".?!" and not re.fullmatch(r"(?:No|Art|Sec|Secs)\.", text) or (text[-1] in ",;:" and long >= 4):
+            groups.append(lines)
+            lines = [[]]
+    if lines[0]:
+        groups.append(lines)
+    out = []
+    for n, g in enumerate(groups):
+        lit = 0
+        for w in (w for ln in g for w in ln):                # at most three highlighted words in one phrase
+            lit += w["key"]
+            w["key"] = w["key"] and lit <= 3
+        on = 0.0 if n == 0 else g[0][0]["t"]
+        out.append({"on": on, "off": groups[n + 1][0][0]["t"] if n + 1 < len(groups) else total, "lines": g})
+    if out:                                                  # the first word is up on the very first frame
+        out[0]["lines"][0][0]["t"] = 0.0
+    return out
+
+
+def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[float], total: float, item_id: str, hook_text: str,
+              extra: dict[str, dict]) -> tuple[dict, list[str]]:
+    """(plan, problems): the shot list with every time set from the narrator's words."""
+    begin = dict(zip([sc.id for sc in script.scenes], starts))
+    ends = dict(zip([sc.id for sc in script.scenes], [*starts[1:], total]))
+    labels = {lab.source: lab.label for lab in d.labels}
+    problems, cuts = [], []
+    for n, s in enumerate(d.shots):
+        lo, hi = begin[s.script_scene], ends[s.script_scene]
+        at = sd.find(s.cue, words, lo - 0.05, hi) if s.cue else lo
+        if at is None:
+            problems.append(f"shot {n + 1}: the narrator does not say {s.cue!r} in script scene {s.script_scene}")
+            at = lo
+        cuts.append(0.0 if n == 0 else round((max(0.0, at - 0.1)) * page.FPS) / page.FPS)
+    cuts.append(round(total * page.FPS) / page.FPS)
+    names = list(dict.fromkeys(p for s in d.shots for p in s.map_places))
+    shots = []
+    for n, s in enumerate(d.shots):
+        t0, t1 = cuts[n], cuts[n + 1]
+        at, last = f"shot {n + 1}", t1 - 0.35
+        if t1 - t0 < SHORT:
+            problems.append(f"{at} lasts {t1 - t0:.2f} s, and needs {SHORT} s: join it to another shot or move its cue")
+        if t1 - t0 > LONG:
+            problems.append(f"{at} lasts {t1 - t0:.1f} s, and at most {LONG} s may pass before a cut: split it at another cue")
+
+        def when(cue: str, what: str, usual: float) -> float:
+            found = sd.find(cue, words, t0 - 0.05, t1 + 0.12) if cue else None
+            if cue and found is None:
+                problems.append(f"{at} {what}: the narrator does not say {cue!r} while this shot is on")
+            return round(max(t0, min(usual if found is None else found - 0.05, last)), 3)
+
+        things = []
+        for i, o in enumerate(s.things):
+            lands = when(o.cue, f"object {i + 1}", t0 + 0.28 * i)
+            if i == 0 and lands > t0 + 0.5:
+                lands = t0                                   # a shot never opens on an empty place
+            acts = max(when(o.action_cue, f"object {i + 1} action", lands + 0.55), min(lands + 0.3, last))
+            things.append({"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": o.text,
+                           "lines": [o.lines] if o.lines else [], "mark": o.stamp if o.action == "stamp" else o.mark, "colour": o.colour,
+                           "from": o.start, "to": o.end, "look": o.look})
+        shot = {"place": s.place, "camera": s.camera, "t0": t0, "t1": t1, "objects": things, "source": labels.get(s.source, ""),
+                "script_scene": s.script_scene}
+        if s.move:
+            shot["move"] = s.move
+        if s.lit:
+            shot |= {"lit": s.lit, "lit_t": when(s.card_cue, "card", t0 + 0.3)}
+        if s.card_big:
+            shot["card"] = {"big": s.card_big, "small": s.card_small, "t": when(s.card_cue, "card", t0 + 0.25)}
+        if s.map_places:
+            shot |= {"pins": [names.index(p) for p in s.map_places],
+                     "pins_t": [when(p if sd.find(p, words, t0, t1) is not None else "", "place", t0 + 0.3 + 0.4 * i) for i, p in enumerate(s.map_places)]}
+        shots.append(shot)
+    used = {s.place for s in d.shots} | {o.kind for s in d.shots for o in s.things}
+    plan = {"id": re.sub(r"[^A-Za-z0-9_-]", "-", item_id)[:64], "duration": cuts[-1], "shots": shots, "captions": captions(words, d.keys, cuts[-1]),
+            "hook": hook_text.strip(), "hook_until": round(min(HOOK_FOR, shots[0]["t1"]), 3), "map_names": names,
+            "made": [{"name": n, "type": m["type"], "indoors": bool(m.get("indoors")), "code": m["code"]} for n, m in extra.items() if n in used]}
+    return plan, problems
+
+
+def without_new(d: CityDesign, failed: dict[str, str]) -> CityDesign:
+    """The same design with each item that could not be built replaced by its stand-in."""
+    made = d.model_copy(deep=True)
+    for s in made.shots:
+        s.place = failed.get(s.place, s.place)
+        for o in s.things:
+            if o.kind in failed:
+                o.kind = failed[o.kind]
+                if o.action not in library.ACTIONS and o.action not in library.OBJECTS.get(o.kind, ("", ()))[1]:
+                    o.action = "land"
+    made.new = [n for n in made.new if n.name not in failed]
+    return made
+
+
+# ---------------------------------------------------------------- the calls
+def _ask(script, dossier, starts, total, hook_text, extra, told, notes, last) -> str:
+    ends = [*starts[1:], total]
+    body = {"script": [{"id": sc.id, "text": sc.text, "seconds": round(b - a, 2)} for sc, a, b in zip(script.scenes, starts, ends)],
+            "hook_text": hook_text, "library": library.catalogue(extra), "most_new_items": NEW, "dossier": dossier,
+            "sources": [f"[{k}] {v}" for k, v in sd.source_lines(script, dossier).items()]}
+    if notes:
+        body["review_notes"] = notes
+    if told:
+        body["problems_with_your_last_plan"] = told
+    if last is not None:
+        body["your_last_plan"] = last.model_dump()
+    return json.dumps(body, ensure_ascii=False, indent=1)
+
+
+def _checker_ask(d: CityDesign, script: Script, dossier: str, hook_text: str) -> str:
+    dark, names = shadow(d)
+    body = json.loads(sd.check_ask(dark, script, dossier, hook_text))
+    for ln in body["lines"]:
+        ln["where"] = _named(ln["where"], names)
+        n = re.match(r"shot (\d+)", ln["where"])
+        if n and ln["kind"] == "free line":
+            ln["shown_under"] = {lab.source: lab.label for lab in d.labels}.get(d.shots[int(n.group(1)) - 1].source, "")
+    body["pictures"] = [f"shot {n + 1} (script scene {s.script_scene}): {s.place}; " + ", ".join(f"{o.kind} {o.action} {o.stamp}".strip() for o in s.things)
+                        for n, s in enumerate(d.shots)]
+    return json.dumps(body, ensure_ascii=False, indent=1)
+
+
+def _checked(d: CityDesign, answer) -> list[str]:
+    """As scene_designer.check_problems: a line passes only on exactly one verdict, and that verdict ok. A verdict on a
+    picture (`shot 3`) may only refuse."""
+    dark, names = shadow(d)
+    lines = {_named(ln["where"], names): ln["text"] for ln in sd.shown(dark)}
+    if not isinstance(answer, sd.PlanCheck):
+        return ["the plan checker gave no usable answer, so no line was passed"]
+    out, got = [], {}
+    for v in answer.verdicts:
+        got.setdefault(v.where, []).append(v)
+        if v.where not in lines and not re.fullmatch(r"shot \d+", v.where):
+            out.append(f"the plan checker judged {v.where!r}, which is not a line of this plan")
+        elif not v.ok:
+            out.append(f"{v.where} ({lines.get(v.where, 'the picture')!r}): the plan checker refused it: {v.why or 'no reason given'}")
+    return out + [f"{w} ({t!r}): the plan checker gave no single verdict on it" for w, t in lines.items() if len(got.get(w, [])) != 1]
+
+
+def look(plan: dict, script: Script, words: list[dict], work: Path, judge) -> list[str]:
+    """Draws two frames of every shot and has the page and a model that did not write the plan look at them."""
+    times = [t for s in plan["shots"] for t in (s["t0"] + 0.45 * (s["t1"] - s["t0"]), s["t1"] - 0.06)]
+    frames, layout = page.stills(plan, work, [round(t, 3) for t in times], work / "stills")
+    out = [f"shot {times.index(min(times, key=lambda x: abs(x - f['t']))) // 2 + 1}: {x}" for f in layout for x in f["found"]]
+    shots = [{"shot": n + 1, "image": frames[2 * n + 1].name, "said": " ".join(w["w"] for w in words if s["t0"] - 0.05 <= w["t0"] < s["t1"]),
+              "place": s["place"], "objects": [{k: o[k] for k in ("kind", "action", "text", "label", "mark") if o[k]} for o in s["objects"]]}
+             for n, s in enumerate(plan["shots"])]
+    answer = judge(json.dumps({"shots": shots}, ensure_ascii=False, indent=1), frames[1::2])
+    seen = {v.shot: v for v in answer.shots}
+    for n in range(len(shots)):
+        v = seen.get(n + 1)
+        if v is None or not v.ok:
+            out.append(f"shot {n + 1}: " + (f"seen on its picture: {v.problem}" if v else "it was not looked at"))
+    return out
+
+
+def design(item: dict, script: Script, dossier: str, words: list[dict], starts: list[float], total: float, hook_text: str, work: Path,
+           saved: Path | None = None, notes: str = "", call=None, check=None, judge=None, build=None, days: bool = True) -> tuple[dict, CityDesign]:
+    """(plan, design), or DesignError. A design saved for the same script, timings and notes is used again as it is."""
+    if wrong := sd.timing_problems(script, words, starts, total):
+        raise sd.DesignError(f"{item['id']}: the voice timings cannot carry a plan", wrong)
+    from .. import llm
+    from . import city_builder
+    call = call or (lambda user: llm.structured(AGENT, user, CityDesign))
+    check = check or (lambda user: llm.structured(CHECKER, user, sd.PlanCheck))
+    judge = judge or (lambda user, images: llm.structured_with_images(LOOKER, user, images, Look))
+    build = build or city_builder.build
+    key = sd._sha([[sc.id, sc.text] for sc in script.scenes], starts, total, hook_text, notes, dossier)
+    extra, last, tries = dict(library.built()), None, []
+    if saved and saved.exists():
+        try:
+            old = json.loads(saved.read_text(encoding="utf-8"))
+            last, extra = CityDesign.model_validate(old["design"]), {**extra, **old["made"]}
+            if old["key"] == key:
+                plan, wrong = make_plan(last, script, words, starts, total, item["id"], hook_text, extra)
+                if not wrong:
+                    return plan, last
+        except (OSError, ValueError, KeyError, TypeError):
+            last, extra = None, dict(library.built())
+    told: list[str] = []
+    looks = 0
+    for n in range(ATTEMPTS):
+        made = call(_ask(script, dossier, starts, total, hook_text, extra, told, notes, last))
+        plan, problems = {}, shape_problems(made, script, extra)
+        if not problems:
+            plan, problems = make_plan(made, script, words, starts, total, item["id"], hook_text, extra)
+            problems += fact_problems(made, script, dossier, hook_text, days)
+        if not problems:
+            problems = _checked(made, check(_checker_ask(made, script, dossier, hook_text)))
+        if not problems:
+            failed = {}
+            for new in made.new:
+                got = build(new, work / f"new_{new.name}")
+                if got:
+                    extra[new.name] = got
+                else:
+                    failed[new.name] = new.stand_in
+                    log.warning("city %s: %s could not be built; %s stands in", item["id"], new.name, new.stand_in)
+            made = without_new(made, failed)
+            made.new = []
+            plan, problems = make_plan(made, script, words, starts, total, item["id"], hook_text, extra)
+            problems += shape_problems(made, script, extra)
+        if not problems and looks < LOOKS:                    # the last look's notes are passed on to the review of the film
+            looks += 1
+            problems = look(plan, script, words, work / "look", judge)
+            if problems and n == ATTEMPTS - 1:               # the review of the finished film decides on these
+                log.warning("city %s: filmed with notes: %s", item["id"], "; ".join(problems[:6]))
+                problems = []
+        tries.append({"design": made.model_dump(), "problems": problems})
+        if saved:
+            saved.with_name("city_tries.json").write_text(json.dumps(tries, ensure_ascii=False, indent=1), encoding="utf-8")
+        if not problems:
+            if saved:
+                used = {m["name"] for m in plan["made"]}
+                saved.write_text(json.dumps({"key": key, "design": made.model_dump(), "made": {k: v for k, v in extra.items() if k in used}},
+                                            ensure_ascii=False, indent=1), encoding="utf-8")
+            return plan, made
+        log.warning("city %s: plan refused (%d problems): %s", item["id"], len(problems), "; ".join(problems[:6]))
+        last, told = made, [f"try {n + 1}: {p}" for p in problems]
+    raise sd.DesignError(f"{item['id']}: no shot plan passed the checks after {ATTEMPTS} tries", problems)
+
+
+# ---------------------------------------------------------------- sound and the review's list
+def cues(plan: dict) -> list[dict]:
+    """For sfx_v2.mix: a swish on a change of place, a slap when a card, a stamp or a second object lands."""
+    out = []
+    for n, s in enumerate(plan["shots"]):
+        if n and s["place"] != plan["shots"][n - 1]["place"]:
+            out.append({"k": "split", "t0": round(max(0.0, s["t0"] - 0.1), 3), "t1": round(s["t0"] + 0.2, 3)})
+        lands = [o["act_t"] for o in s["objects"] if o["action"] in ("stamp", "tick", "cross")] + ([s["card"]["t"]] if "card" in s else [])
+        out += [{"k": "bigtext", "t0": round(t, 3), "t1": s["t1"]} for t in (lands[:1] or [o["in_t"] for o in s["objects"][1:2]])]
+    return sorted(out, key=lambda c: c["t0"])
+
+
+def shotlist(plan: dict, script: Script, starts: list[float]) -> ShotList:
+    """What the review team should see in the middle of each script scene, which is the frame it looks at."""
+    out = []
+    for sc, a, b in zip(script.scenes, starts, [*starts[1:], plan["duration"]]):
+        s = next((x for x in plan["shots"] if x["t0"] <= (a + b) / 2 < x["t1"]), plan["shots"][-1])
+        lines = [x for o in s["objects"] for x in (f"{o['kind']} ({o['action']})", o["text"], o["label"], *o["lines"]) if x]
+        lines += [s["card"]["big"], s["card"]["small"]] if "card" in s else []
+        out.append(ReviewShot(scene_id=sc.id, kind="card", style="story", image_prompt="", card_type="none", card_title=f"diorama: {s['place']}"[:330],
+                              card_lines=[x for x in lines if x][:8], reuse_of_scene=0, motion="static"))
+    return ShotList(shots=out)

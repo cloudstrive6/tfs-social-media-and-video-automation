@@ -63,11 +63,13 @@ def _run(kind: str) -> Path:
     for f in files:
         shutil.copy2(f, out / f.name)
     for extra in ("seo.json", "titles.json", "dossier.md", "factcheck.json", "script_r0.json", "hook_r0.json", "narration.json", "motion.json", "atlas.json", "atlas_shots.json", "atlas_qc.json",
-                  "format.json", "scenes.json", "scenes_design.json", "scenes_tries.json", "mixed.json", "mixed_design.json", "mixed_signature.json", "mixed_approved.txt",
+                  "format.json", "city.json", "city_design.json", "city_tries.json", "scenes.json", "scenes_design.json", "scenes_tries.json", "mixed.json", "mixed_design.json", "mixed_signature.json", "mixed_approved.txt",
                   "licences.json", "sound_report.json", "captions.srt", "thumbnail.jpg", "critic_r0.json", "critic_r1.json", "qa_timing.json", "qa_r0.json", "qa_r1.json", "qa_r2.json", "qa_r3.json", "qa_r4.json"):   # factcheck.json holds the final script
         src = pipeline.item_dir(unit.id) / extra
         if src.exists():
             shutil.copy2(src, out / extra)
+    if (built := data_dir() / "city_library").is_dir():      # places and objects made for this script
+        shutil.copytree(built, out / "city_library", dirs_exist_ok=True)
     caption = (f"🧪 SAMPLE{' — REJECTED by review' if rejected else ''} (not scheduled): "
                f"{data.get('title') or data.get('working_title')}")
     if data.get("qa"):

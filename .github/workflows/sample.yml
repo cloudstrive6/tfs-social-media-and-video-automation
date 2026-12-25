@@ -15,7 +15,7 @@ on:
       format:
         description: blank = channel default; mixed = force mixed-format renderer for this sample only
         type: choice
-        options: ["", mixed, scenes]
+        options: ["", mixed, scenes, city]
         default: ""
       encrypt_to:
         description: optional base64 PEM public key to attach the result encrypted

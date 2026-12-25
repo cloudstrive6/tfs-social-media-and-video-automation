@@ -165,10 +165,10 @@ def look_line(d: Path) -> str:
     """What the reviewer is told about the look, after the format: a line the prompt has a section for, or nothing.
     Only an item locked to the scene templates (format.json, written by the pipeline) gets one."""
     try:
-        scenes = json.loads((d / "format.json").read_text(encoding="utf-8")).get("format") == "scenes"
+        look = json.loads((d / "format.json").read_text(encoding="utf-8")).get("format")
     except (OSError, ValueError, AttributeError):
-        scenes = False
-    return " Look: scene templates." if scenes else ""
+        look = ""
+    return {"scenes": " Look: scene templates.", "city": " Look: night city diorama."}.get(look, "")
 
 
 def review_video(kind: str, d: Path, script: Script, shots: ShotList, starts: list[float], video: Path,

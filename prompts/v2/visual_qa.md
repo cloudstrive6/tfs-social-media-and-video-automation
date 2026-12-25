@@ -34,6 +34,14 @@ what it was meant to show.
 There are no AI illustrations in this style, so `fix_prompt` stays empty; describe fixes in plain words in
 `problems` for the Atlas Designer to re-plan the scene.
 
+## When the format line says `Look: night city diorama`
+These frames show a low-poly model city at night: painted wooden-looking buildings, rooms, faceless figures and one large object
+that stands for what is said, with captions at the top, a source line at the foot and short labels. It has no atlas map, no photographs
+and no question card, by design: never ask for them. The objects, papers, cards and people are made up and generic on purpose, and a
+`diorama:` line names the place and objects meant to be there. Block a frame when the object is hidden, cut, wrong for the line or
+cannot be told at a glance, or when words are cut or covered. Score `hook_frame` on whether the hook's words and its object are clear at
+second 0. Every other rule above applies unchanged.
+
 ## When the format line says `Look: scene templates`
 These frames were drawn by the scene templates, not the atlas engine. What that look has: flat backgrounds (teal,
 cream, cork) and a drawn 3D town under the opening and the ending; source cards, document sheets and a recap board

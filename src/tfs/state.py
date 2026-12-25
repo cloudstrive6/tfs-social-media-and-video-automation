@@ -21,7 +21,7 @@ from .config import data_dir, env, now, require_env
 log = logging.getLogger(__name__)
 PREFIX = "state/"
 DB = "tfs.sqlite3"
-SKIP_DIRS = {"work", "style_preview"}           # render scratch; never needed by a later run
+SKIP_DIRS = {"work", "work_city", "style_preview"}           # render scratch; never needed by a later run
 SKIP_TOP = {"music"}                             # data/music: the music library cache (its own R2 prefix)
 REQUESTS = "requests/"
 KEEP_MEDIA_DAYS = 10                             # after that only an item's text files stay in R2
@@ -82,7 +82,7 @@ def pull() -> None:
         _download(f"{PREFIX}{DB}")
     for key in keys:                                # notes, schedule override, tokens
         if ("/" not in key[len(PREFIX):] or key.startswith(f"{PREFIX}analyst_notes_v2/")
-                or key.startswith(f"{PREFIX}creative_notes_v2/")):       # standing notes (style v2 only)
+                or key.startswith((f"{PREFIX}creative_notes_v2/", f"{PREFIX}city_library/"))):       # standing notes (style v2 only)
             if key != f"{PREFIX}{DB}":
                 _download(key)
     active = _active_items()

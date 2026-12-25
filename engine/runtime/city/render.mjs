@@ -33,6 +33,7 @@ async function open() {
   try {
     const p = await b.newPage(), faults = [];
     p.on('pageerror', e => faults.push(e.message)); p.on('requestfailed', r => faults.push('missing ' + r.url()));
+    await p.setRequestInterception(true); const own = new URL(address).origin + '/'; p.on('request', r => r.url().startsWith(own) || /^(data|blob):/.test(r.url()) ? r.continue() : r.abort());   // nothing outside this folder
     await p.setViewport({width: W, height: H}); await p.goto(address);
     for (let i = 0; i < 600 && !faults.length; i++) { if (await p.evaluate('window.ready===true')) break; await new Promise(r => setTimeout(r, 200)); }
     if (faults.length || !(await p.evaluate('window.ready===true'))) throw Error('the page could not be built: ' + (faults.join('; ') || 'not ready in time'));
@@ -88,12 +89,15 @@ try {
       said = {ok: true, query: job.query, frames: work.length, workers: job.workers, ms_in_worker: Math.round(sum / work.length), ms_a_frame: Math.round(wall), minutes_for_all: +(wall * frames / 6e4).toFixed(1)};
     } else {
       const dir = path.dirname(path.resolve(job.out)), work = [];
-      for (let n = 0; n < frames; n += PART) work.push({n0: n, n1: Math.min(frames, n + PART), out: path.join(dir, `part-${String(work.length).padStart(3, '0')}.mp4`)});
-      await share(work, (p, w) => part(p, w.n0, w.n1, w.out));
+      // `cuts` gives the frame each part ends on and a key for what it shows. A part whose key is already on disk is not drawn again.
+      let from = 0; for (const c of job.cuts ?? []) { for (let n = from; n < c.end; n += PART) { const n1 = Math.min(c.end, n + PART); work.push({n0: n, n1, out: path.join(dir, `part-${c.key}-${n - from}.mp4`)}); } from = c.end; }
+      for (let n = from; n < frames; n += PART) work.push({n0: n, n1: Math.min(frames, n + PART), out: path.join(dir, `part-end-${n}-${Date.now()}.mp4`)});
+      const todo = work.filter(w => !fs.existsSync(w.out));
+      await share(todo, async (p, w) => { const half = w.out.replace(/\.mp4$/, '.tmp.mp4'); await part(p, w.n0, w.n1, half); fs.renameSync(half, w.out); });
       const list = path.join(dir, 'parts.txt'); fs.writeFileSync(list, work.map(w => `file '${path.basename(w.out)}'`).join('\n') + '\n');
       await new Promise((ok, no) => spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', path.resolve(job.out)], {stdio: ['ignore', 'ignore', 'inherit']}).on('close', c => c ? no(Error('joining the parts failed')) : ok()));
-      for (const w of work) fs.unlinkSync(w.out); fs.unlinkSync(list);
-      said = {ok: true, frames, seconds: Math.round((Date.now() - began) / 1000), ms_a_frame: Math.round((Date.now() - began) / frames)};
+      const keep = new Set(work.map(w => path.basename(w.out))); for (const f of fs.readdirSync(dir)) if (/^part-.*\.mp4$/.test(f) && !keep.has(f)) fs.unlinkSync(path.join(dir, f)); fs.unlinkSync(list);
+      said = {ok: true, frames, parts: work.length, drawn: todo.length, seconds: Math.round((Date.now() - began) / 1000), ms_a_frame: Math.round((Date.now() - began) / frames)};
     }
   }
 } catch (e) { said = {ok: false, error: String(e?.message ?? e).slice(0, 900)}; code = 1; }

@@ -1,0 +1,106 @@
+"""Builds a place or an object the Night City Diorama library does not have, for one script, with nobody watching.
+
+One model writes the item as a small function of the library's own shapes. Code reads it before it runs: only the kit it
+is handed, no words of its own on it, no way to reach the page, the network or the clock. It is drawn in a browser that
+may load nothing but its own folder, code measures it, and a second model that did not write it judges the pictures.
+TRIES tries, then the planner's stand-in is used. What passes is kept for every later script.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from ..media.city import library, page
+
+log = logging.getLogger(__name__)
+AGENT, JUDGE = "city_builder", "city_item_judge"
+TRIES, LONGEST = 3, 9000
+# what a drawing function never needs: ways out of the page, other code, the clock, chance, and text or pictures of its own
+BANNED = re.compile(r"\b(import|export|require|eval|Function|constructor|prototype|__proto__|window|self|globalThis|top|parent|frames|document|navigator|"
+                    r"location|fetch|XMLHttpRequest|WebSocket|EventSource|Worker|postMessage|localStorage|sessionStorage|indexedDB|setTimeout|"
+                    r"setInterval|requestAnimationFrame|performance|Date|Math\s*\.\s*random|crypto|async|await|while|do|debugger|"
+                    r"CanvasTexture|TextureLoader|FileLoader|ImageLoader|ObjectLoader|ImageBitmapLoader|DataTexture|VideoTexture|\w+Loader|Audio\w*|"
+                    r"SpotLight|DirectionalLight|HemisphereLight|AmbientLight)\b|[`\\@#]\s*\{|\\u|\\x|//|/\*|data:|https?:|\[\s*['\"]")
+
+
+class Built(BaseModel):
+    code: str                     # (k, o) => { ...; return group }
+    moves: bool = False           # it does something when its action comes
+
+
+class Verdict(BaseModel):
+    ok: bool
+    problems: list[str] = []
+
+
+def code_problems(code: str, kind: str) -> list[str]:
+    """Why this code may not be run. Read before anything is drawn."""
+    out = []
+    body = code.strip()
+    if len(body) > LONGEST:
+        out.append(f"the code is {len(body)} characters, and at most {LONGEST} may be used")
+    if not re.match(r"\(\s*k\s*(,\s*o\s*)?\)\s*=>\s*\{", body) or not body.rstrip(";").endswith("}"):
+        out.append("the code must be one arrow function: (k, o) => { ... return group; }")
+    if found := BANNED.search(body):
+        out.append(f"{found.group()!r} may not be used: draw with the kit only, with no comments, no loader, no light and no words")
+    for call in re.finditer(r"\bplate\s*\(([^;]*?)\)", body):
+        if kind != "object" or not re.search(r",\s*o\.text\s*$", call.group(1)):
+            out.append("plate() shows words, and the only words allowed are the ones the plan passes: plate(w, h, o.text), on an object")
+    for n in re.findall(r"<=?\s*(\d{3,})", body):
+        if int(n) > 400:
+            out.append(f"a loop to {n} is too long: at most 400 pieces")
+    return out
+
+
+def _spec(item: dict) -> tuple[dict, list[float]]:
+    """A little film that shows the item alone, near and far, and in use, for the judge."""
+    name, shots = item["name"], []
+    thing = lambda kind, t: {"kind": kind, "in_t": t, "act_t": t + 0.4, "action": "count", "label": "", "text": "SAMPLE" if kind == name else "", "lines": [],  # noqa: E731
+                             "mark": "", "colour": "red", "from": 1, "to": 9, "look": "staff"}
+    views = ([("rooftop", "orbit", [name]), ("desk", "push", [name]), ("street", "slide", ["person", name])] if item["type"] == "object"
+             else [(name, "wide", []), (name, "push", ["person"]), (name, "slide", ["clock"])])
+    for n, (place, camera, things) in enumerate(views):
+        shots.append({"place": place, "camera": camera, "t0": n * 2.0, "t1": n * 2.0 + 2, "source": "", "objects": [thing(k, n * 2.0) for k in things]})
+    made = [{"name": name, "type": item["type"], "indoors": item["indoors"], "code": item["code"]}]
+    return {"id": name, "duration": 6.0, "shots": shots, "captions": [], "hook": "", "hook_until": 0, "map_names": [], "made": made}, [1.0, 1.9, 3.0, 3.9, 5.9]
+
+
+def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
+    """The item, passed and kept, or None after TRIES tries. `new` is the planner's NewItem."""
+    from .. import llm
+    call = call or (lambda user: llm.structured(AGENT, user, Built))
+    judge = judge or (lambda user, images: llm.structured_with_images(JUDGE, user, images, Verdict))
+    draw = draw or page.stills
+    item = {"name": new.name, "type": new.type, "indoors": new.indoors, "about": new.about}
+    problems: list[str] = []
+    last, tries = "", []
+    for n in range(TRIES):
+        body = {**item, "brief": new.brief}
+        if last:
+            body |= {"your_last_code": last, "problems": problems}
+        try:
+            made = call(json.dumps(body, ensure_ascii=False, indent=1))
+            last, problems = made.code, code_problems(made.code, new.type)
+            if not problems:
+                plan, times = _spec({**item, "code": made.code})
+                pictures, found = draw(plan, work / f"try{n + 1}", times, work / f"try{n + 1}" / "stills")
+                problems = [x for f in found for x in f["found"]]
+                if not problems:
+                    said = judge(json.dumps(body | {"pictures": [p.name for p in pictures]}, ensure_ascii=False, indent=1), pictures)
+                    problems = [] if said.ok else (said.problems or ["refused, with no reason given"])
+        except page.PageError as e:                          # its code did not run: said back like any other fault
+            problems = [str(e)[:500]]
+        tries.append({"code": last, "problems": problems})
+        work.mkdir(parents=True, exist_ok=True)
+        (work.parent / f"{work.name}_tries.json").write_text(json.dumps(tries, ensure_ascii=False, indent=1), encoding="utf-8")
+        if not problems:
+            item |= {"code": last, "moves": made.moves, "passed": True}
+            library.keep(item)
+            log.info("city: built %s %s on try %d", new.type, new.name, n + 1)
+            return item
+        log.warning("city: %s refused on try %d: %s", new.name, n + 1, "; ".join(problems[:4]))
+    return None

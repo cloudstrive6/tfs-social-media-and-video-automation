@@ -1,0 +1,71 @@
+// Plays a checked plan (window.SPEC) in the Night City Diorama look. Every camera distance is worked out from the object being shown, so
+// it always fills the same part of the screen and is never cropped; captions, labels and the source line each have a band of their own.
+import * as T from 'three';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import * as K from './kit.js';
+import * as P from './places.js';
+import {PROPS, mark} from './props.js';
+import * as B from './buildings.js';
+const S = window.SPEC, W = 1080, H = 1920, {clamp, lerp, ss, pop} = K, $ = s => document.querySelector(s);
+await document.fonts.load('800 60px M');
+const R = new T.WebGLRenderer({antialias: false, preserveDrawingBuffer: true}); R.setSize(W, H); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.25; document.body.prepend(R.domElement);
+const cam = new T.PerspectiveCamera(40, W / H, .1, 600);
+// what each camera move does: turn, height and distance, from its start to its end. Distance 1 = the object fills its band.
+const MOVES = {push: [-14, -5, 13, 10, 1.5, 1.02], orbit: [-30, 16, 15, 12, 1.16, 1.06], low: [12, 3, 4, 6, 1.3, 1.04], top: [8, -2, 46, 38, 1.35, 1.08], crane: [-10, 5, 38, 12, 1.95, 1.06], wide: [20, 8, 17, 13, 1.2, 1.02], slide: [24, -10, 9, 9, 1.18, 1.1], close: [9, 2, 8, 7, 1.1, 1]};
+const LEFT = 90, RIGHT = 888, TOP = 480, BOTTOM = 1420, SOURCE = 1476;
+const {islands, deg} = P;
+// items built for this script by the builder agent (see city_builder.py): plain functions that get the kit and nothing else
+const made = {}; for (const m of S.made ?? []) made[m.name] = {...m, build: (await import(new URL(`made_${m.name}.js`, location.href).href)).default};
+const kit = Object.freeze({T, C: K.C, mat: K.mat, glow: K.glow, box: K.box, cyl: K.cyl, mesh: K.mesh, person: K.person, flag: K.flag, palm: B.palm, hip: B.hip, plate: (w, h, text) => P.sign(w, h, String(text ?? '')), rng: K.rng, clamp: K.clamp, lerp: K.lerp, ss: K.ss});
+function madePlace(m) {
+  if (!m.indoors) return P.outdoors(() => m.build(kit), {seed: 31});
+  const s = P.room({wall: '#5f6f86', floor: '#4b4f5c', windows: []}), g = m.build(kit); g.position.z -= 8; s.add(g); const b = new T.Box3().setFromObject(g); return {scene: s, at: [0, 0, 6], size: 1.05, box: b, tick: t => g.idle?.(t)};
+}
+const places = {}, need = n => places[n] ??= n == 'map' ? islands(S.map) : made[n] ? madePlace(made[n]) : P.PLACES[n]();
+const shots = S.shots.map((s, i) => {
+  const p = need(s.place), root = new T.Group(), things = []; root.position.set(...p.at); root.scale.setScalar(p.size); p.scene.add(root); const m = s.move ?? MOVES[s.camera];
+  const n = s.objects.length, wide = []; s.objects.forEach(o => { const g = made[o.kind] ? made[o.kind].build(kit, o) : PROPS[o.kind](o), h = new T.Group(); h.add(g); const b = new T.Box3().setFromObject(g); g.act?.(1, 0); wide.push(b.max.x - b.min.x); things.push({o, g, h, b}); root.add(h); });
+  let x = -(wide.reduce((a, b) => a + b, 0) + (n - 1) * 1.1) / 2; things.forEach((q, j) => { q.x = x + wide[j] / 2 - (q.b.max.x + q.b.min.x) / 2; q.h.position.x = q.x; x += wide[j] + 1.1;
+    if (q.g.flat) q.h.rotation.set(-m[3] * deg * .55, m[1] * deg * .8, 0); if (['stamp', 'tick', 'cross'].includes(q.o.action)) { q.k = mark(q.o.action, q.o.mark ?? '', q.o.colour); const z = q.b.max.z + .25, y = q.o.action == 'stamp' ? (q.b.max.y - q.b.min.y) * .3 + .4 : q.b.max.y - .5; q.k.position.set(q.o.action == 'stamp' ? 0 : q.b.max.x - .5, y, z); q.h.add(q.k); } });
+  root.updateMatrixWorld(true);
+  let frame = p.box.clone(); if (p.view == 'map') { if (s.pins?.length) { frame = new T.Box3(); s.pins.forEach(k => frame.expandByPoint(new T.Vector3(...p.pins[k]))); frame.expandByVector(new T.Vector3(3.6, .5, 3.6)); } } else if (n) { frame = new T.Box3(); things.forEach(q => { const b = q.b.clone().applyMatrix4(q.h.matrixWorld); frame.union(b); }); }
+  root.visible = false; return {...s, p, root, things, frame, m};
+});
+const corners = b => [0, 1, 2, 3, 4, 5, 6, 7].map(i => new T.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z));
+function band(s) { return {top: TOP + (s.things.some(q => q.o.label) || s.pins?.length ? 120 : 0), bottom: s.card || (s === shots[0] && S.hook) ? 1130 : BOTTOM}; }
+function aim(s, k) {
+  const [a0, a1, e0, e1, d0, d1] = s.m, map = s.p.view == 'map', az = lerp(a0, a1, k) * (map ? .35 : 1) * deg, el = (map ? lerp(66, 58, k) : lerp(e0, e1, k)) * deg, dir = new T.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)), c = s.frame.getCenter(new T.Vector3()), q = band(s), cx = (LEFT + RIGHT) / 2, cy = (q.top + q.bottom) / 2, hw = s.things.length || map ? (RIGHT - LEFT) / 2 : 560, hh = (q.bottom - q.top) / 2, pts = corners(s.frame);
+  if (s.fit == null) { const e = ((map ? 58 : e1)) * deg, a = a1 * (map ? .35 : 1) * deg, d = new T.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)); let lo = 1, hi = 400; for (let i = 0; i < 26; i++) { const r = (lo + hi) / 2; cam.clearViewOffset(); cam.position.copy(c).addScaledVector(d, r); cam.lookAt(c); cam.updateMatrixWorld(); const ok = pts.every(v => { const w = v.clone().project(cam); return w.z < 1 && Math.abs(w.x) * W / 2 <= hw && Math.abs(w.y) * H / 2 <= hh; }); ok ? hi = r : lo = r; } s.fit = hi; }
+  const far = lerp(d0, d1, k) * s.fit; cam.near = Math.max(.1, Math.min(4, far * .05)); const fog = s.p.scene.fog; fog.near = Math.max(90, far * 1.7); fog.far = fog.near + 170; cam.position.copy(c).addScaledVector(dir, far); cam.position.y = Math.max(cam.position.y, .8); cam.lookAt(c); cam.setViewOffset(W, H, W / 2 - cx, H / 2 - cy, W, H); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+}
+const rt = new T.WebGLRenderTarget(W, H, {type: T.HalfFloatType, samples: 4}), comp = new EffectComposer(R, rt), rp = new RenderPass(shots[0].p.scene, cam); comp.addPass(rp); comp.addPass(new UnrealBloomPass(new T.Vector2(W / 2, H / 2), .3, .5, .95)); comp.addPass(new OutputPass);
+const fitCap = (() => { const g = document.createElement('canvas').getContext('2d'); return ls => { g.font = '800 62px M'; const w = Math.max(...ls.map(l => l.reduce((a, x) => a + g.measureText(x.w).width + 16.5, 0))); return Math.min(62, 62 * 850 / w); }; })();
+for (const c of S.captions) c.size = fitCap(c.lines);
+const esc = x => x.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+window.renderAt = t0 => {
+  const t = clamp(t0, 0, S.duration - 1e-4); let n = shots.findIndex(s => t < s.t1); if (n < 0) n = shots.length - 1; const s = shots[n], u = clamp((t - s.t0) / (s.t1 - s.t0)), k = 1 - Math.pow(1 - u, 1.8);
+  shots.forEach(x => x.root.visible = x === s); const named = !s.things.some(q => q.o.label); (s.p.signs ??= (() => { const a = []; s.p.scene.traverse(o => o.userData.sign && a.push(o)); return a.filter(o => !shots.some(x => x.p === s.p && x.root.getObjectById(o.id))); })()).forEach(o => o.visible = named); s.p.tick(t); s.p.show?.(t, s.place == 'map' ? S.map.names.map((_, i) => { const j = (s.pins ?? []).indexOf(i); return j < 0 ? 1e6 : s.pins_t[j]; }) : s.lit_t ?? 1e6, s.lit ?? 0);
+  s.things.forEach(q => { const a = clamp((t - q.o.in_t) / .38), up = pop(q.o.in_t, t); q.h.visible = a > 0 || q.o.in_t <= s.t0 + .001; q.h.scale.setScalar(Math.max(.001, q.o.in_t <= s.t0 + .001 ? 1 : up)); q.h.position.y = (1 - (q.o.in_t <= s.t0 + .001 ? 1 : ss(0, 1, a))) * 2.4;
+    const long = ['calendar', 'coins', 'clock', 'bars'].includes(q.o.kind) ? Math.min(1.6, Math.max(.6, s.t1 - q.o.act_t - .35)) : ['walk'].includes(q.o.action) ? 1.1 : .55, f = clamp((t - q.o.act_t) / long), does = q.g.does?.[q.o.action]; does ? does(ss(0, 1, f), t) : q.g.act?.(f, t); q.g.idle?.(t); q.k?.at(clamp((t - q.o.act_t) / .18)); });
+  aim(s, k); rp.scene = s.p.scene; comp.render();
+  // the words: two lines with fixed places, so nothing moves when a line wraps or a word is highlighted
+  let c = null; for (const x of S.captions) if (t >= x.on - .05) c = x; $('#cap').innerHTML = c ? c.lines.map((l, i) => `<div style="top:${i * 88}px;font-size:${c.size}px">` + l.map(w => `<span class="${w.key ? 'key' : ''}" style="${t < w.t - .05 ? 'visibility:hidden' : ''}">${esc(w.w)}</span>`).join('') + '</div>').join('') : '';
+  $('#src').textContent = s.source ? 'Source: ' + s.source : ''; const b = band(s); let L = '', D = ''; const put = (text, v, on) => { if (t < on) return; const p = v.clone().project(cam), X = (p.x + 1) * W / 2, Y = (1 - p.y) * H / 2, q = clamp((t - on) / .25), half = Math.min(400, text.length * 13.5 + 28), x = clamp(X, 62 + half, 916 - half), y = Math.max(b.top - 32, Math.min(Y - 60, b.bottom - 100)); D += `<div class="lab" style="left:${x}px;top:${y}px;opacity:${q}">${esc(text)}</div>`; L += `<line x1="${x}" y1="${y}" x2="${lerp(x, X, q)}" y2="${lerp(y, Y, q)}" stroke="#ffab3d" stroke-width="4"/><circle cx="${X}" cy="${Y}" r="${9 * q}" fill="#ffab3d"/>`; };
+  s.things.forEach(q => q.o.label && put(q.o.label, new T.Vector3(q.g.tip?.[0] ?? 0, q.g.tip?.[1] ?? q.b.max.y, (q.b.max.z + q.b.min.z) / 2).applyMatrix4(q.h.matrixWorld), q.o.in_t + .15)); (s.pins ?? []).forEach((j, i) => put(S.map.names[j], new T.Vector3(...s.p.pins[j]), s.pins_t[i] + .1)); $('#labs').innerHTML = D; $('#lines').innerHTML = L;
+  const big = $('#big'); if (s.card && t >= s.card.t) { big.innerHTML = `<b>${esc(s.card.big)}</b><small>${esc(s.card.small ?? '')}</small>`; big.style.opacity = clamp((t - s.card.t) / .2); const w = big.firstChild; w.style.fontSize = Math.min(210, 1180 / Math.max(4, s.card.big.length) ) + 'px'; } else big.innerHTML = '';
+  const hk = $('#hook'); hk.style.opacity = S.hook && t < S.hook_until ? 1 : 0; if (S.hook && !hk.textContent) { hk.textContent = S.hook; let z = 92; do { hk.style.fontSize = z + 'px'; z -= 4; } while (hk.scrollHeight > 300 && z > 44); }
+  if (S.hook && s.card && t < S.hook_until) big.innerHTML = '';
+  now = s;
+};
+let now = null;
+// what the page can say about its own frame: words outside their bands, labels on each other, an object cut off
+window.layoutCheck = () => {
+  const out = [], r = e => e.getBoundingClientRect(), labs = [...document.querySelectorAll('.lab')], src = $('#src'); for (const e of document.querySelectorAll('#cap span,.lab,#big b,#big small')) { if (!e.textContent || getComputedStyle(e).visibility == 'hidden') continue; const q = r(e); if (q.left < 50 || q.right > 922 || q.top < 200 || q.bottom > SOURCE) out.push(`outside: ${e.textContent.slice(0, 24)} ${[q.left, q.right, q.top, q.bottom].map(Math.round)}`); }
+  const hk = $('#hook'); if (hk.style.opacity === '1' && (hk.scrollHeight > 306 || hk.scrollWidth > 874)) out.push('the hook does not fit');
+  if (src.textContent && (r(src).right > 922 || r(src).bottom > 1560)) out.push('source line too long'); labs.forEach((a, i) => { const p = r(a); if (p.top < 420) out.push('label on the caption: ' + a.textContent); for (const b of labs.slice(i + 1)) { const q = r(b); if (p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom) out.push(`labels meet: ${a.textContent} / ${b.textContent}`); } });
+  if (now) for (const v of corners(now.frame)) { const p = v.project(cam), x = (p.x + 1) * W / 2, y = (1 - p.y) * H / 2; if (now.camera != 'wide' && now.objects.length && (x < 20 || x > 1000 || y < 420 || y > (now.card ? 1200 : 1480))) { out.push(`object leaves its band ${Math.round(x)},${Math.round(y)}`); break; } } return out;
+};
+window.DUR = S.duration; window.ready = true;
