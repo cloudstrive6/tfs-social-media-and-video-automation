@@ -67,3 +67,14 @@ def test_fact_checker_says_when_a_claim_is_only_about_the_sitting_office_holder(
     from tfs import config
     brief = config.load_prompt("fact_checker")
     assert "Sitting office-holder" in brief and "nakaupong presidente" in brief
+
+
+def test_descriptions_open_on_a_hook_and_stand_with_the_public():
+    """The owner, 2026-12-25: post descriptions follow the hook framework, against the wrong and for the public."""
+    from tfs import config
+    writer, checker = config.load_prompt("seo_writer"), config.load_prompt("packaging_checker")
+    assert "Stand with the public" in writer and "Hook, the first line" in writer
+    for limit in ("The wrong must be in the script as a proven fact", "invent no villain", "never at a whole group", "never for or against a party"):
+        assert limit in " ".join(writer.split()), limit
+    flat = " ".join(checker.split())
+    assert "never soften it into neutral wording" in flat and "Rules 1 to 4 always win" in flat

@@ -22,7 +22,10 @@ For every piece of packaging text:
 3. Never stronger than the script: an estimate stays an estimate, an allegation stays an allegation, a proposal is
    not a law, and every number, date and section matches the script and the dossier.
 4. Nothing that could incite harassment or target a private person, family member, ethnicity, region or religion.
-5. Keep each text's language, length, tone and platform format (hashtags, links, chapter lines and line breaks stay
+5. Descriptions and captions take the public's side against the wrong the script proves. That is our style, not a
+   fault: never soften it into neutral wording when it is accurate. Rules 1 to 4 always win over this one. Do fix a wrong the script does not show, blame put on a whole
+   group instead of those who break the rule, and any push for or against a party or candidate.
+6. Keep each text's language, length, tone and platform format (hashtags, links, chapter lines and line breaks stay
    where they are). Fix only what is wrong; leave correct text exactly as it is. No em-dashes or en-dashes.
 
 Return every field, corrected where needed, plus `issues`: one line per change saying what was wrong. Return an
