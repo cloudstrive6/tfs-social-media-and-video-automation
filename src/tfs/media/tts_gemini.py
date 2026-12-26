@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
@@ -100,7 +101,28 @@ def _audio_from_response(body: dict) -> bytes:
     return base64.b64decode(data) if isinstance(data, str) else bytes(data)
 
 
+BUSY = (500, 502, 503, 504)
+BUSY_WAITS = (15, 45, 120, 240)          # seconds; four more tries, about 7 minutes at most for one line
+
+
 def _call(text: str) -> bytes:
+    """One request. A busy service is asked again a few times; a limit, a bad key or any other refusal is not."""
+    for wait in (*BUSY_WAITS, None):
+        try:
+            return _ask(text)
+        except _Busy as e:
+            if wait is None:
+                raise RuntimeError(str(e)) from None
+            log.warning("%s; asking again in %s s", str(e)[:120], wait)
+            time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
+class _Busy(Exception):
+    pass
+
+
+def _ask(text: str) -> bytes:
     key = _key()
     try:
         r = requests.post(
@@ -119,7 +141,7 @@ def _call(text: str) -> bytes:
         err = (r.text or "")[:400].replace(key, "***")
         if r.status_code in (401, 403) or _LIMIT.search(err):
             raise UsageLimitError(f"Gemini TTS billing or key problem ({r.status_code}): {err[:200]}")
-        raise RuntimeError(f"Gemini TTS HTTP {r.status_code}: {err[:200]}")
+        raise (_Busy if r.status_code in BUSY else RuntimeError)(f"Gemini TTS HTTP {r.status_code}: {err[:200]}")
     try:
         body = r.json()
     except ValueError as e:

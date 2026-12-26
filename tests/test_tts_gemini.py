@@ -127,3 +127,33 @@ def test_missing_key_raises(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
         g._key()
+
+
+def test_a_busy_service_is_asked_again_and_a_limit_is_not(monkeypatch):
+    class Reply:
+        def __init__(self, code, text="busy"):
+            self.status_code, self.text = code, text
+
+        def json(self):
+            return {"output_audio": {"data": "AAAA"}}
+
+    asked, slept = [], []
+    monkeypatch.setattr(g, "_key", lambda: "k")
+    monkeypatch.setattr(g.time, "sleep", slept.append)
+
+    def answers(*codes):
+        left = list(codes)
+        asked.clear(), slept.clear()
+        monkeypatch.setattr(g.requests, "post", lambda *a, **k: (asked.append(1), Reply(left.pop(0)))[1])
+
+    answers(503, 503, 200)
+    assert g._call("x") and len(asked) == 3 and slept == list(g.BUSY_WAITS[:2])
+    answers(*[503] * 9)
+    with pytest.raises(RuntimeError, match="503"):
+        g._call("x")
+    assert len(asked) == len(g.BUSY_WAITS) + 1
+    for code in (429, 400):
+        answers(code)
+        with pytest.raises(Exception):
+            g._call("x")
+        assert len(asked) == 1 and not slept
