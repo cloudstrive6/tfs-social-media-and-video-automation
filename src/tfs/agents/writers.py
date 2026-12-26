@@ -7,8 +7,8 @@ import re
 
 from .. import llm
 from ..amounts import amount_changes, range_problems
-from ..config import channel
-from ..models import FactCheck, HookReview, Script
+from ..config import channel, load_prompt
+from ..models import FactCheck, HookReview, RuleCheck, Script
 from ..taglish_lint import TL_BARE, TL_NUM, TL_ORD, script_problems
 
 log = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 def _brief(item: dict) -> str:
     d = item["data"]
     return json.dumps({k: d.get(k) for k in ("working_title", "pillar", "primary_keyword", "brief", "topic",
-                                           "owner_request") if d.get(k)},
+                                           "owner_request", "look_notes") if d.get(k)},
                       ensure_ascii=False, default=str)
 
 
@@ -116,8 +116,27 @@ def hook_pass(item: dict, script: Script) -> HookReview:
     return review
 
 
-def fact_check(script: Script, dossier: str, kind: str = "", hook_text: str = "") -> FactCheck:
+def with_city_notes(item: dict) -> dict:
+    """The item with the Night City Diorama look's own notes in its brief."""
+    return {**item, "data": {**item["data"], "look_notes": load_prompt("city_script_notes")}}
+
+
+def rule_problems(script: Script, dossier: str, hook_text: str = "") -> list[str]:
+    """Lines a second reader finds untrue in some case the dossier itself describes, each with what must change."""
+    said = llm.structured("rule_checker", f"# Dossier\n{dossier}\n\n# On-screen hook\n{hook_text}\n\n# Script\n"
+                          + "\n".join(f"{s.id}. {s.text}" for s in script.scenes), RuleCheck)
+    if not said.rules:
+        return ["the rule checker listed no rule, so none was checked"]
+    return [f"{r.line!r}: {r.fix or 'not true in every case'} (harm: {r.harm}; dossier: {r.dossier_cases})" for r in said.rules if not r.ok]
+
+
+def fact_check(script: Script, dossier: str, kind: str = "", hook_text: str = "", rules: list[str] = ()) -> FactCheck:
     fmt = f"# Format\n{_length(kind)}\n\n" if kind in ("long_form", "vertical") else ""
+    if rules:
+        fmt += ("# Rules said incompletely (a second reader's findings, oldest first: settle each from the dossier and never go back "
+                "to an earlier fault)\nChange only the lines named and keep the length. The best mend is the shortest true line: narrow it to one plain "
+                "case, say 'halimbawa', or cut the claim. Never add a new rule, level or paper to mend another. A ladder of levels is told "
+                "whole or as one example, never by its ends.\n- " + "\n- ".join(rules) + "\n\n")
     if kind == "carousel":
         fmt = ("# Format\nInstagram/Facebook carousel: each scene is one slide's headline and body, written in "
                "original English. Change wording only where a fact, a name or a legal rule requires it, and keep any "

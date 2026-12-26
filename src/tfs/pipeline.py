@@ -106,8 +106,42 @@ def _gate(item: dict, fc: FactCheck) -> bool:
     return True
 
 
+RULE_FIXES = 4                                      # times a script with an incomplete rule is put right before it is skipped
+
+
+def _whole_rules(item: dict, d: Path, dossier: str, script: Script, hook: HookReview) -> tuple[Script, HookReview] | None:
+    """Night City samples: a second reader tests each rule, as it will be voiced, against every case in the dossier. A line
+    that fails goes back to the fact desk; one that still fails is never voiced."""
+    log_file, rounds, told = d / "rule_check.json", [], []
+    if (kept := d / "narration_whole.json").exists():
+        saved = json.loads(kept.read_text(encoding="utf-8"))
+        return Script.model_validate(saved["script"]), hook.model_copy(update={"on_screen_hook_text": saved["hook"]})
+    for n in range(RULE_FIXES + 1):
+        found = writers.rule_problems(script, dossier, hook.on_screen_hook_text)
+        rounds.append({"script": [s.text for s in script.scenes], "hook": hook.on_screen_hook_text, "problems": found})
+        log_file.write_text(json.dumps(rounds, ensure_ascii=False, indent=1), encoding="utf-8")
+        if not found:
+            kept.write_text(json.dumps({"script": script.model_dump(), "hook": hook.on_screen_hook_text}, ensure_ascii=False,
+                                       indent=1), encoding="utf-8")
+            return script, hook
+        log.warning("%s: rules said incompletely: %s", item["id"], "; ".join(found)[:900])
+        if n == RULE_FIXES:
+            break
+        told += [f"round {n + 1}: {p}" for p in found]           # earlier findings stay in view, so a mend never brings one back
+        fc = writers.fact_check(script, dossier, item["kind"], hook.on_screen_hook_text, told)
+        if not _gate(item, fc):
+            return None
+        hook = hook.model_copy(update={"on_screen_hook_text": fc.on_screen_hook_text.strip() or hook.on_screen_hook_text})
+        script = writers.narration_edit(fc.script)
+    db.set_status(item["id"], "skipped", f"a rule is still said incompletely: {'; '.join(found)}"[:900])
+    notify.send(f"{item['id']} skipped: a rule is still said incompletely after {RULE_FIXES} fixes.")
+    return None
+
+
 def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | None:
     """Writer drafts, Hook Master rewrites; up to MAX_REWRITES rounds to reach the quality bar."""
+    if _use_city(item, d):
+        item = writers.with_city_notes(item)
     q = channel()["quality"]
     issue = db.count_before("long_form", item["id"]) + 1
     feedback, why, days = "", "below quality bar", []
@@ -970,6 +1004,11 @@ def _produce_video(item: dict, d: Path, dossier: str) -> None:
     if fc.on_screen_hook_text.strip():                                     # the checked version goes on screen
         hook = hook.model_copy(update={"on_screen_hook_text": fc.on_screen_hook_text.strip()})
     script = cached(d / "narration.json", Script, lambda: writers.narration_edit(fc.script))  # read-aloud safe
+    if _use_city(item, d):
+        if not (whole := _whole_rules(item, d, dossier, script, hook)):
+            return
+        script, hook = whole
+        (d / "narration.json").write_text(script.model_dump_json(indent=2), encoding="utf-8")    # what is voiced
     # the fact check and the narration edit rewrite after the writer's rounds: what is voiced is checked once more
     if relative_day.judged(d) and (days := relative_day.script_problems(script, hook.on_screen_hook_text)):
         raise ValueError(f"relative day words in the final narration: {'; '.join(days)}"[:1500])

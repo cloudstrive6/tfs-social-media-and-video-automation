@@ -16,6 +16,15 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - Something changes about every 2 seconds. A shot lasts 0.9 to 4.6 seconds: 1.6 to 3 is best. Split longer lines at a `cue`.
 - Follow one object through the story when you can (the same paper, card or person), so the viewer has something to care about.
 - Put the viewer in it: the home, the counter, the street, not only government buildings.
+- A thing the narrator says is absent (`walang signal`, `no permit`) is never raised, landed or shown whole: show the place without it, or a thing with
+  the action `cross` whose `action_cue` is the very word that says it is missing. Code refuses an absent thing that is shown and not crossed.
+- When the words move to another town, office or family, the picture must too: set `elsewhere` true on that shot, which repaints the same kind of
+  place as another town's, or choose a different place. Never the same set for both.
+- A person who only stands there says nothing. Give them the action `raise` or `walk`, or show what they decide (the order, the gate, the stamp).
+  A phone, a paper or a desk with nobody touched by it is a weak opening: when the script opens on a parent, a worker or a child, open on them (`family`, `person`). Their
+  action must be the state the words give them: a child who is not to be woken is asleep (`sleep`), never standing up.
+- When the script gives a rule by levels or a list to check, one shot of 3 seconds or more is a `board`: the picture people save. Its rows are the script's
+  own levels, `WHEN: WHAT`, and nothing the script does not say.
 - The turn (pero, kaso, hindi) gets the strongest action: a stamp, a cross, a gate that closes, a scale that tips.
 - The last shot goes back to the object of the first shot, changed by what was learned.
 
@@ -27,7 +36,8 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 
 ## What you return
 - `labels`: one for every source you use: `source` is its id (`S1`), `label` its short name, at most 60 characters, made of runs of words
-  copied in order from that source's own line in `sources`, joined by commas. Never a web address.
+  copied in order from that source's own line in `sources`, joined by commas. Never a web address. When several sources back a line, use the
+  one that issued the rule or the best known newspaper, never a mirror, a repost or an aggregator, and name the paper, order or law when its line does.
 - `shots`, in script order. Every script scene has at least one, and its shots stand together.
   - `script_scene`: its id. `cue`: two to four words the narrator says in that scene, copied exactly and one after the other, at which this shot begins.
     Empty only for the first shot of a scene.
@@ -43,7 +53,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
     source of the rule it is about.
 - Each object: `kind`; `cue`, the words at which it lands (empty = with the shot); `action` with `action_cue`, the words at which it acts;
   `stamp` (at most 14 characters) for the action `stamp`, with `colour` red, green or amber; `label` (at most 22 characters, at most 2 in a shot); `text` for things that carry words (at
-  most 26); `start` and `end` for a calendar; `look` for a person.
+  most 26); `rows` for a `board` (at most 32 characters each, `WHEN: WHAT`); `start` and `end` for a calendar; `look` for a person.
 - A document needs `text` as its heading. `lines` are words copied from the dossier entries of the shot's source, exactly and in order, at most
   110 characters, with any `not`, `unless` or `without` that belongs to them, and `mark` is the part to highlight. Use it when the exact words
   matter, on 1 or 2 shots of 2.5 seconds or more, and keep them to about 12 words when the sense allows; other papers show only a heading.
@@ -55,8 +65,8 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   about it, ask for it here: a sign or a phone with its name on it is not a picture of it. Ask first for what the whole Short is about, then for a
   place people know at once. Ask for nothing the library already shows well. Give `name` (small letters and underscores), `type` (object or place), `indoors`, `has_text` (true for an object that must carry
   words of the plan, given as its `text`), `about` in one line, a `brief`
-  of 40 to 90 words (shape, colours, the two or three features that make it known at a glance, what moves), and `stand_in`, the nearest library
-  item. Use the name in your shots like any other. An item already in `library` is not new.
+  of 40 to 90 words (shape, colours, the two or three features that make it known at a glance, what moves), and `stand_in`, the library
+  item that would still picture the same words if the new one cannot be built. Use the name in your shots like any other. An item already in `library` is not new.
 
 ## Words on screen
 English, in capitals, short, no dashes, no percent or peso signs (write PERCENT, PESOS). Only words and numbers the script, the hook or the

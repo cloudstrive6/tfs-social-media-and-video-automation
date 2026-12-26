@@ -27,9 +27,13 @@ OBJECTS: dict[str, tuple[str, tuple[str, ...]]] = {           # what it is, and 
     "padlock": ("a padlock", ("open", "close")), "scale": ("a balance scale", ("tip_left", "tip_right", "balance")), "gate": ("a gate with `text` over it", ("open", "close")),
     "gavel": ("a judge's gavel that comes down", ("count",)), "ballot": ("a ballot box with `text` on it; a ballot drops in", ("count",)), "key": ("a key", ()), "house": ("a small house", ()),
     "jeepney": ("a jeepney", ()), "medkit": ("a first aid case", ()), "megaphone": ("a megaphone", ()), "hardhat": ("a worker's hard hat", ()), "rice": ("a sack of rice", ()),
-    "signpost": ("a road sign with `text`", ()), "person": ("one faceless figure; `look` is barong, terno or staff", ("walk",)), "group": ("three faceless people", ()),
+    "signpost": ("a road sign with `text`", ()), "person": ("one faceless figure; `look` is barong, terno or staff; `raise` lifts a hand, to decide or announce", ("walk", "raise")), "group": ("three faceless people", ()),
+    "family": ("a parent and a child with a school bag, under one umbrella outdoors: the viewer's own side of the story; `sleep` is the child asleep in bed with the parent beside it, who reaches out and thinks again", ("walk", "turn_back", "sleep")),
+    "storm": ("a typhoon: a turning wheel of cloud with a dark eye, raining on two houses", ()),
+    "board": ("a standing board with `text` as its heading and 2 to 4 `rows` that light up one after the other: the thing worth saving", ("count",)),
 }
-WITH_TEXT = {"document", "book", "receipt", "id_card", "envelope", "phone", "calendar", "gate", "ballot", "signpost", "rice"}
+WITH_TEXT = {"document", "book", "receipt", "id_card", "envelope", "phone", "calendar", "gate", "ballot", "signpost", "rice", "board"}
+ELSEWHERE = {"courthouse", "school", "hospital", "bank", "city_hall", "workplace", "street", "market"}    # places another town has too
 CAMERAS = {"push": "moves in, the usual one", "orbit": "goes round it", "low": "from low down, makes it stand tall", "top": "from above", "crane": "comes down from high up", "slide": "passes sideways",
            "close": "near and calm", "wide": "shows the whole place, with no object in it"}
 NAME = re.compile(r"[a-z][a-z_]{2,24}")

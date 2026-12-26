@@ -13,7 +13,7 @@ export function stage(key, amb, fog = '#0c1528') {
 }
 const skyMap = () => K.canvasTex(8, 512, (g, w, h) => { const a = g.createLinearGradient(0, 0, 0, h); [[0, '#070c18'], [.42, '#101d38'], [.5, '#33426a'], [.56, '#0f1a30'], [1, '#0a1120']].forEach(([k, c]) => a.addColorStop(k, c)); g.fillStyle = a; g.fillRect(0, 0, w, h); });
 const sky = s => s.add(new T.Mesh(new T.SphereGeometry(280, 32, 24), new T.MeshBasicMaterial({map: skyMap(), side: T.BackSide, fog: false})));
-export const sign = (w, h, text, bg = '#0d1628', fg = '#ffe9c9') => { const d = K.decal(w, h, 900, 900 * h / w, (g, W, H) => { g.fillStyle = bg; g.beginPath(); g.roundRect(8, 8, W - 16, H - 16, 40); g.fill(); g.fillStyle = fg; let z = H * .56; g.font = `800 ${z}px M`; const m = g.measureText(text).width; if (m > W * .86) z *= W * .86 / m; g.font = `800 ${z}px M`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, W / 2, H * .54); }); d.material = new T.MeshBasicMaterial({map: d.material.map, transparent: true}); d.userData.sign = true; return d; };
+export const sign = (w, h, text, bg = '#0d1628', fg = '#ffe9c9') => { let d0 = 0; const d = K.decal(w, h, 900, 900 * h / w, (g, W, H) => { g.fillStyle = bg; g.beginPath(); g.roundRect(8, 8, W - 16, H - 16, 40); g.fill(); g.fillStyle = fg; let z = H * .56; g.font = `800 ${z}px M`; const m = g.measureText(text).width; if (m > W * .86) z *= W * .86 / m; g.font = `800 ${z}px M`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, W / 2, H * .54); d0 = z / H * h * .7; }); d.material = new T.MeshBasicMaterial({map: d.material.map, transparent: true}); d.userData.sign = true; d.userData.letters = d0; return d; };
 const wood = () => new T.MeshStandardMaterial({map: K.canvasTex(1024, 1024, (g, w, h) => { g.fillStyle = '#54291a'; g.fillRect(0, 0, w, h); const r = K.rng(3); for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${r() < .5 ? '22,8,4' : '140,78,44'},${.05 + r() * .1})`; g.fillRect(0, r() * h, w, 1 + r() * 5); } }), roughness: .38});
 const people = (s, n, z, seed = 3, span = 60) => { const r = K.rng(seed), all = []; for (let i = 0; i < n; i++) { const p = K.person(['barong', 'terno', 'staff'][i % 3]); p.scale.setScalar(.95); p.userData.walker = true; s.add(p); all.push([p, r() * span, z + (i % 3) * 1.9, i % 2 ? 1 : -1]); } return t => all.forEach(([p, o, z, d], i) => { p.position.set(d * (((o + t * 2.1) % span) - span / 2), 0, z); p.rotation.y = d * Math.PI / 2; p.walk(t * 7 + i * 2); }); };
 
@@ -26,7 +26,7 @@ export function outdoors(build, {seed = 7, plaza = '#23324e', walkers = 5, box: 
   const r = K.road(s, [[-110, .03, 27], [-40, .03, 26], [0, .03, 27], [40, .03, 26], [110, .03, 27]], 5); K.lamps(s, r.curve, 14, 3.9);
   const tp = []; for (let i = 0; i < 6; i++) tp.push([-29, -8 + i * 5.4], [29, -8 + i * 5.4]); K.trees(s, tp, seed); for (const x of [-24, 24]) { const p = B.palm(8.5); p.position.set(x, 0, 13); s.add(p); }
   const g = build(s), walk = people(s, walkers, -5.6, seed); if (g) { g.position.z -= 18; s.add(g); }
-  return {scene: s, at: [0, .18, 7], size: 1, box: frame ?? new T.Box3(new T.Vector3(-23, 0, -28), new T.Vector3(23, 15, -6)), tick: t => { r.u.t.value = t; walk(t); g?.flag?.wave(t); }};
+  return {scene: s, at: [0, .18, 7], size: 1, own: g, box: frame ?? new T.Box3(new T.Vector3(-23, 0, -28), new T.Vector3(23, 15, -6)), tick: t => { r.u.t.value = t; walk(t); g?.flag?.wave(t); }};
 }
 function hall({w = 40, d = 18, floors = 2, wall = '#d9cfba', roof = '#8e2f27', trim = '#b9ae97', title, columns = 0, awning, cross}) {
   const g = new T.Group(), h = 4.4 * floors, front = d / 2; g.add(box(w + 3, .7, d + 4, mat('#8d8676'), [0, .35, 0]), box(w, h, d, mat(wall), [0, .7 + h / 2, 0]), box(w + 1.2, .6, d + 1.2, mat(trim), [0, h + 1, 0]), B.hip(w + 1.4, d + 1.4, w * .5, 3, 3.4, mat(roof, {flatShading: true}), h + 1.2));
@@ -111,4 +111,9 @@ export const PLACES = {
   courthouse: () => outdoors(() => hall({w: 38, floors: 2, columns: 6, roof: '#4d5d74', title: 'HUKUMAN'}), {seed: 15}), school: () => outdoors(() => hall({w: 44, floors: 2, wall: '#d8c79a', roof: '#3e6a58', title: 'PAARALAN'}), {seed: 17}), hospital: () => outdoors(() => hall({w: 36, floors: 3, wall: '#dfe3e2', roof: '#4d6b86', title: 'OSPITAL', cross: 1}), {seed: 19, box: new T.Box3(new T.Vector3(-20, 0, -28), new T.Vector3(20, 19, -6))}),
   bank: () => outdoors(() => hall({w: 34, floors: 2, wall: '#c9cfd6', roof: '#27406e', title: 'BANGKO', columns: 4}), {seed: 21}), city_hall: () => outdoors(() => hall({w: 42, floors: 2, title: 'MUNISIPYO', columns: 4}), {seed: 23}), workplace: () => outdoors(() => hall({w: 40, floors: 3, wall: '#8fa3b8', roof: '#33425c', title: 'OPISINA'}), {seed: 25}), street: () => outdoors(street, {seed: 27, walkers: 6, box: new T.Box3(new T.Vector3(-20, 0, -18), new T.Vector3(20, 8, -6))}), market: () => outdoors(market, {seed: 29, walkers: 8, box: new T.Box3(new T.Vector3(-19, 0, -24), new T.Vector3(19, 6, -8))}),
 };
+// the same kind of place in another town: other walls, another roof
+export function repaint(p) {
+  const seen = new Set(), skip = new Set(); p.own?.flag?.traverse(o => skip.add(o)); p.own?.traverse(o => { const m = o.material; if (!o.isMesh || skip.has(o) || o.userData.sign || o.userData.water || !m?.isMeshStandardMaterial || m.map || seen.has(m)) return; seen.add(m); const q = m.color.getHSL({}); m.color.setHSL((q.h + .47) % 1, Math.min(1, q.s * 1.15 + .08), q.l * .92); });
+  return p;
+}
 export const deg = rad;

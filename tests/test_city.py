@@ -225,3 +225,90 @@ def test_the_film_review_sees_every_shot_once_its_marks_have_landed(tmp_path):
     assert [(a, b) for a, b, _, _ in seen] == [(1, 1), (1, 2)]
     assert seen[1][2] == (3.0, 4.85) and "gate (cross), SCHOOL" in seen[1][3]["meant_to_show"]
     assert qa.city_frames(tmp_path / "none") == []
+
+
+def _shot(kind="signpost", **k):
+    d = good()
+    d.shots[4].things = [cd.Thing(kind=kind, **k)]
+    return d
+
+
+def test_a_thing_the_narrator_says_is_absent_is_crossed_as_the_word_is_said():
+    said = [{"w": w, "t0": 10 + i * 0.4} for i, w in enumerate("Pero baha lang at walang signal, hindi automatic yon.".split())]
+    board = cd.Thing(kind="signpost", text="SIGNAL", action="cross", action_cue="hindi automatic")
+    assert cd.absent_at(board, said, 10, 14) == said[4]["t0"]
+    assert cd.absent_at(cd.Thing(kind="gate", text="SCHOOL"), said, 10, 14) is None
+    assert cd.absent_at(board, said, 12.3, 14) is None                          # said in another shot
+
+
+def test_an_absent_thing_shown_whole_is_refused_and_a_crossed_one_is_crossed_at_once(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(cd, "absent_at", lambda o, words, t0, t1: t0 + 0.1 if o.kind == "signpost" else None)
+    assert any("not there" in p for p in _plan(_shot(text="ID"))[1])
+    plan, problems = _plan(_shot(text="ID", action="cross"))
+    seen = plan["shots"][4]["objects"][0]
+    assert not any("not there" in p for p in problems) and seen["act_t"] - plan["shots"][4]["t0"] <= 0.1
+
+
+def test_spelled_out_letters_are_joined_in_the_captions():
+    words = [{"w": w, "t0": i * 0.3} for i, w in enumerate("Tanungin mo ang L-G-U mo.".split())]
+    shown = [w["w"] for c in cd.captions(words, [], 3) for ln in c["lines"] for w in ln]
+    assert shown == ["Tanungin", "mo", "ang", "LGU", "mo."]
+
+
+def test_a_board_has_rows_that_are_checked_like_any_other_words():
+    d = _shot("board", text="ID", rows=["ID: 90 DAYS FREE", "MEMO: ID"])
+    assert cd.shape_problems(d, script(), {}) == []
+    assert any("90" in p for p in cd.fact_problems(d, script(), DOSSIER, HOOK))
+    for bad in ({"rows": []}, {"rows": ["ONE"]}, {"rows": ["A: B: C", "D"]}, {"rows": ["X" * 40, "D"]}):
+        assert cd.shape_problems(_shot("board", text="ID", **bad), script(), {})
+    assert cd.shape_problems(_shot("signpost", text="ID", rows=["A", "B"]), script(), {})
+
+
+def test_another_town_is_drawn_as_another_place_and_only_where_that_makes_sense():
+    d = good()
+    d.shots[2].elsewhere = True                                                 # a bank
+    assert cd.shape_problems(d, script(), {}) == [] and _plan(d)[0]["shots"][2]["elsewhere"] is True
+    d.shots[1].elsewhere = True                                                 # a desk
+    assert any("elsewhere" in p for p in cd.shape_problems(d, script(), {}))
+
+
+def test_a_rule_said_incompletely_is_mended_checked_again_and_never_voiced_if_it_stays(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from tfs.agents import writers
+    from tfs.models import HookReview
+    hook = HookReview.model_construct(on_screen_hook_text="OLD")
+    fixed = script().model_copy(deep=True)
+    fixed.scenes[0].text = "Mended."
+    told, status = [], []
+    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules: told.append(rules) or NS(script=fixed, on_screen_hook_text="NEW", verdict="pass"))
+    monkeypatch.setattr(writers, "narration_edit", lambda s: s)
+    monkeypatch.setattr(pipeline, "_gate", lambda item, fc: True)
+    monkeypatch.setattr(pipeline.db, "set_status", lambda *a, **k: status.append(a))
+    monkeypatch.setattr(pipeline.notify, "send", lambda *a, **k: None)
+    monkeypatch.setattr(writers, "rule_problems", lambda s, d, h: [] if s.scenes[0].text == "Mended." else ["leaves out rain warnings"])
+    item = {"id": "sample-1", "kind": "vertical", "data": {}}
+    got, h = pipeline._whole_rules(item, tmp_path, DOSSIER, script(), hook)
+    assert got.scenes[0].text == "Mended." and h.on_screen_hook_text == "NEW" and told == [["round 1: leaves out rain warnings"]]
+    monkeypatch.setattr(writers, "rule_problems", lambda *a: pytest.fail("a script that passed is not checked twice"))
+    assert pipeline._whole_rules(item, tmp_path, DOSSIER, script(), hook)[0].scenes[0].text == "Mended."
+    (tmp_path / "b").mkdir()
+    monkeypatch.setattr(writers, "rule_problems", lambda *a: ["still wrong"])
+    assert pipeline._whole_rules(item, tmp_path / "b", DOSSIER, script(), hook) is None and status[-1][1] == "skipped"
+
+
+def test_a_rule_check_that_lists_nothing_does_not_pass(monkeypatch):
+    from tfs.agents import writers
+    from tfs.models import RuleCheck
+    monkeypatch.setattr(writers.llm, "structured", lambda *a: RuleCheck(rules=[]))
+    assert writers.rule_problems(script(), DOSSIER)
+
+
+def test_every_board_row_can_be_passed():
+    d = _shot("board", text="ID", rows=["ID: 90 DAYS FREE", "MEMO: ID"])
+    dark, names = cd.shadow(d)
+    lines = [cd._named(ln["where"], names) for ln in cd.sd.shown(dark)]
+    assert len(lines) == len(set(lines))
+    verdicts = [cd.sd.Verdict(where=w, ok=True, why="") for w in lines]
+    assert cd._checked(d, cd.sd.PlanCheck(verdicts=verdicts)) == []

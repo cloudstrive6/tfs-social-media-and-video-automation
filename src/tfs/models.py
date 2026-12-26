@@ -78,6 +78,19 @@ class FactCheck(BaseModel):
     on_screen_hook_text: str = ""  # the hook line shown on screen, corrected (numbers/claims must match)
 
 
+class RuleClaim(BaseModel):
+    line: str
+    claim: str                    # what a viewer would believe after it
+    dossier_cases: str            # every trigger, exception and limit in the dossier that bears on it
+    harm: str = ""                # who would do what wrong, and in which case
+    ok: bool
+    fix: str = ""
+
+
+class RuleCheck(BaseModel):
+    rules: list[RuleClaim]
+
+
 # ---------- Packaging ----------
 class ThumbConcept(BaseModel):
     moment: str

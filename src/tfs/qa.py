@@ -192,9 +192,9 @@ def city_frames(d: Path) -> list[tuple[int, int, tuple[float, float], dict]]:
         return []
     out = []
     for n, s in enumerate(shots, 1):
-        things = [", ".join(x for x in (f"{o['kind']} ({o['action']})", o["text"], o["label"]) if x) for o in s["objects"]]
+        things = [", ".join(x for x in (f"{o['kind']} ({o['action']})", o["text"], o["label"], *o.get("rows", [])) if x) for o in s["objects"]]
         out.append((s["script_scene"], n, (s["t0"] + (s["t1"] - s["t0"]) / 3, max((s["t0"] + s["t1"]) / 2, s["t1"] - 0.15)),
-                    {"type": "diorama shot", "meant_to_show": f"{s['place']}: {'; '.join(things) or 'the place itself'}"[:350]}))
+                    {"type": "diorama shot", "meant_to_show": f"{s['place']}{' (another town)' if s.get('elsewhere') else ''}: {'; '.join(things) or 'the place itself'}"[:350]}))
     return out
 
 

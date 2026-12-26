@@ -43,6 +43,7 @@ llm:
     scene_designer:   {model: claude-opus-5, effort: high}
     scene_plan_checker: {model: claude-opus-5, effort: high}
     city_designer:    {model: claude-opus-5, effort: high}        # Night City Diorama look: samples only for now
+    rule_checker:     {model: claude-opus-5, effort: high}        # Night City samples only for now
     city_plan_checker: {model: claude-opus-5, effort: high}
     city_shot_judge:  {model: claude-opus-5, effort: medium}
     city_builder:     {model: claude-opus-5, effort: high}

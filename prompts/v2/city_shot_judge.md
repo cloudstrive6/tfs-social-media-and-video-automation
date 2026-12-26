@@ -7,6 +7,8 @@ Give one verdict for every shot, no more and no fewer. Refuse a shot (`ok` false
 - the picture shows something other than what is said, or suggests a false or one-sided thing about anyone;
 - the main object cannot be told at a glance on a phone, or is hidden, cut off or too small;
 - words on screen are cut, covered, too small or too faint to read;
+- a thing the words say is absent stands there whole, or a thing the words affirm is crossed;
+- another town, office or family is spoken of, and the picture is the same set as an earlier shot with nothing to tell them apart;
 - something is broken: floating, poking through, black, empty.
 Do not refuse for taste, for a picture that is plain but clear, or for captions that come in word by word. A made-up document,
 card or person is meant to be generic. In `problem` say in one sentence what is wrong and what to change (place, object,

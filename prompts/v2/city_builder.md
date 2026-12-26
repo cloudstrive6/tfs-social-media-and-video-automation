@@ -13,7 +13,7 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
 - `k.mat(colour, options)` is matt; `k.glow(colour, strength)` shines, for lamps and lit edges, strength 0.3 to 0.9.
 - `k.person('barong' | 'terno' | 'staff')` is a faceless figure 3.7 tall; `k.flag()`; `k.palm(height)`.
 - `k.plate(width, height, o.text)` is a sign with the words the plan passes. Objects only, always with `o.text`, never with
-  words of your own: anything you write yourself has not been fact-checked. Use it only when the thing really carries words.
+  words of your own. Make it big: at least 2.8 wide and 1.2 tall, and high up, never near the ground: code measures the letters on a phone. Anything you write yourself has not been fact-checked. Use it only when the thing really carries words.
 - `k.water(width, depth, y, colour)` is a sheet of standing water with ripples and light on it, already moving; `colour` is a mid tone:
   `#3c4c60` for a flood at night, `#2f6f8f` for a sea. Water that is brown, tan or black reads as a dirt road in this night light, so a
   muddy flood is blue-grey here too, whatever the brief calls it. `k.wake(radius, y)` is the pale ring where water meets a post, a wall or a leg. The story's object gets its
@@ -41,6 +41,7 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
   unless the brief says it floats (then let rain, a pole or a soft shadow shape tie it to the ground), no two faces in the same plane.
 - Movement, when it helps: `g.act = (q, t) => { ... }` with q from 0 to 1 at its moment, and `g.idle = t => { ... }` for a
   small steady movement (`moves` stays false for that one). Both must depend only on what they are given.
+- What the object is must be seen from its first moment: `g.act` adds a movement to a thing already complete, never brings its main part or its words into view.
 - No real person, no real brand, company, agency, seal, logo, banknote or ID design, no weapon pointed at anyone, no blood.
 - One function, no comments, no backticks, no loaders, no lights, no canvas, no `while`, no property read by a text name (`x['y']`), no chance but `k.rng`. At most 9000
   characters.
