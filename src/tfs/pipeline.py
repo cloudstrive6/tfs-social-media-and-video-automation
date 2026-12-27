@@ -106,6 +106,26 @@ def _gate(item: dict, fc: FactCheck) -> bool:
     return True
 
 
+def _current_rules(item: dict, d: Path, dossier: str) -> str | None:
+    """Night City samples: a second reader looks for a newer rule than the dossier's. When there is one the research is done again, once,
+    on the rule in force; a piece still on an old rule is never written."""
+    kept = d / "rules_current.md"
+    if kept.exists():
+        return dossier
+    for n in range(2):
+        current, found = writers.still_current(item, dossier)
+        (kept if current else d / f"rules_outdated_{n}.md").write_text(found, encoding="utf-8")
+        if current:
+            return dossier
+        log.warning("%s: the research may rest on an old rule: %s", item["id"], found[:900])
+        if n == 0:
+            dossier = writers.research(item, found)
+            (d / "dossier.md").write_text(dossier, encoding="utf-8")
+    db.set_status(item["id"], "skipped", f"the research still rests on a rule that may be replaced: {found}"[:900])
+    notify.send(f"{item['id']} skipped: its rule may no longer be in force.")
+    return None
+
+
 RULE_FIXES = 4                                      # times a script with an incomplete rule is put right before it is skipped
 
 
@@ -117,7 +137,7 @@ def _whole_rules(item: dict, d: Path, dossier: str, script: Script, hook: HookRe
         saved = json.loads(kept.read_text(encoding="utf-8"))
         return Script.model_validate(saved["script"]), hook.model_copy(update={"on_screen_hook_text": saved["hook"]})
     for n in range(RULE_FIXES + 1):
-        found = writers.rule_problems(script, dossier, hook.on_screen_hook_text)
+        found = writers.rule_problems(script, dossier, hook.on_screen_hook_text, told)
         rounds.append({"script": [s.text for s in script.scenes], "hook": hook.on_screen_hook_text, "problems": found})
         log_file.write_text(json.dumps(rounds, ensure_ascii=False, indent=1), encoding="utf-8")
         if not found:
@@ -128,7 +148,8 @@ def _whole_rules(item: dict, d: Path, dossier: str, script: Script, hook: HookRe
         if n == RULE_FIXES:
             break
         told += [f"round {n + 1}: {p}" for p in found]           # earlier findings stay in view, so a mend never brings one back
-        fc = writers.fact_check(script, dossier, item["kind"], hook.on_screen_hook_text, told)
+        last = ["This is the last mend: take the claim named last out of the script, or narrow it to one plain case that is true as it stands."]
+        fc = writers.fact_check(script, dossier, item["kind"], hook.on_screen_hook_text, told + last * (n == RULE_FIXES - 1))
         if not _gate(item, fc):
             return None
         hook = hook.model_copy(update={"on_screen_hook_text": fc.on_screen_hook_text.strip() or hook.on_screen_hook_text})
@@ -1297,6 +1318,8 @@ def produce(item_id: str) -> bool:
         if item["kind"] == "carousel":                # no style v2 carousel design yet (paused_kinds covers this)
             log.info("%s: carousels have no style v2 design yet; left as it is", item_id)
             return False
+        if _use_city(item, d) and (dossier := _current_rules(item, d, dossier)) is None:
+            return True
         _produce_video(item, d, dossier)
     except VoiceDeferred as e:                       # the local GPU worker has the narration; try again next run
         log.info("waiting for narration: %s", e)

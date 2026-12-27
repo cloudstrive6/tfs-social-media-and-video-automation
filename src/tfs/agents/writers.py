@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from datetime import date
 
 from .. import llm
 from ..amounts import amount_changes, range_problems
@@ -60,7 +61,7 @@ def _length(kind: str) -> str:
     return "carousel (no narration)"
 
 
-def research(item: dict) -> str:
+def research(item: dict, newer: str = "") -> str:
     depth = 25 if item["kind"] == "long_form" else 12
     return llm.research(
         "researcher",
@@ -69,9 +70,19 @@ def research(item: dict) -> str:
         "Prefer Official Gazette, LawPhil, DOLE and other .gov.ph primary text. "
         "In The rule, quote the full operative sentences for eligibility, formula and payment deadline "
         "from the statute or IRR, with source URLs. "
-        "For a vertical Short, Another design is optional; do not invent foreign law without a primary source.",
+        "For a vertical Short, Another design is optional; do not invent foreign law without a primary source."
+        + (f"\n\n# An earlier dossier rested on a rule that has been replaced\nBuild this one on the rule in force today. What a second reader "
+           f"found (check it yourself, it is a lead and not a source):\n{newer}" if newer else ""),
         max_searches=depth,
     )
+
+
+def still_current(item: dict, dossier: str) -> tuple[bool, str]:
+    """Whether the rules a dossier rests on are still the rules today, looked up by a reader who did not write it, and what it found.
+    An answer without a verdict, or without one page it read, counts as not checked."""
+    said = llm.research("currency_checker", f"Today is {date.today():%d %B %Y}.\nThe piece:\n{_brief(item)}\n\n# Dossier\n{dossier}", max_searches=12).strip()
+    last = said.splitlines()[-1].strip(" *`.") if said else ""
+    return last == "VERDICT: CURRENT" and "http" in said, said
 
 
 def write_script(item: dict, dossier: str, issue_number: int, feedback: str = "") -> Script:
@@ -121,10 +132,11 @@ def with_city_notes(item: dict) -> dict:
     return {**item, "data": {**item["data"], "look_notes": load_prompt("city_script_notes")}}
 
 
-def rule_problems(script: Script, dossier: str, hook_text: str = "") -> list[str]:
+def rule_problems(script: Script, dossier: str, hook_text: str = "", earlier: list[str] = ()) -> list[str]:
     """Lines a second reader finds untrue in some case the dossier itself describes, each with what must change."""
     said = llm.structured("rule_checker", f"# Dossier\n{dossier}\n\n# On-screen hook\n{hook_text}\n\n# Script\n"
-                          + "\n".join(f"{s.id}. {s.text}" for s in script.scenes), RuleCheck)
+                          + "\n".join(f"{s.id}. {s.text}" for s in script.scenes)
+                          + ("\n\n# Earlier findings, now mended (this is a second reading)\n- " + "\n- ".join(earlier) if earlier else ""), RuleCheck)
     if not said.rules:
         return ["the rule checker listed no rule, so none was checked"]
     return [f"{r.line!r}: {r.fix or 'not true in every case'} (harm: {r.harm}; dossier: {r.dossier_cases})" for r in said.rules if not r.ok]

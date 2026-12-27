@@ -287,7 +287,7 @@ def test_a_rule_said_incompletely_is_mended_checked_again_and_never_voiced_if_it
     monkeypatch.setattr(pipeline, "_gate", lambda item, fc: True)
     monkeypatch.setattr(pipeline.db, "set_status", lambda *a, **k: status.append(a))
     monkeypatch.setattr(pipeline.notify, "send", lambda *a, **k: None)
-    monkeypatch.setattr(writers, "rule_problems", lambda s, d, h: [] if s.scenes[0].text == "Mended." else ["leaves out rain warnings"])
+    monkeypatch.setattr(writers, "rule_problems", lambda s, d, h, before: [] if s.scenes[0].text == "Mended." else ["leaves out rain warnings"])
     item = {"id": "sample-1", "kind": "vertical", "data": {}}
     got, h = pipeline._whole_rules(item, tmp_path, DOSSIER, script(), hook)
     assert got.scenes[0].text == "Mended." and h.on_screen_hook_text == "NEW" and told == [["round 1: leaves out rain warnings"]]
@@ -296,6 +296,40 @@ def test_a_rule_said_incompletely_is_mended_checked_again_and_never_voiced_if_it
     (tmp_path / "b").mkdir()
     monkeypatch.setattr(writers, "rule_problems", lambda *a: ["still wrong"])
     assert pipeline._whole_rules(item, tmp_path / "b", DOSSIER, script(), hook) is None and status[-1][1] == "skipped"
+    assert "last mend" in told[-1][-1] and not any("last mend" in r for r in told[-2])
+
+
+def test_a_second_reading_is_told_what_was_mended(monkeypatch):
+    from tfs.agents import writers
+    from tfs.models import RuleCheck, RuleClaim
+    asked = []
+    monkeypatch.setattr(writers.llm, "structured", lambda a, user, s: asked.append(user) or RuleCheck(rules=[RuleClaim(line="x", claim="x", dossier_cases="x", ok=True)]))
+    assert writers.rule_problems(script(), DOSSIER) == [] and writers.rule_problems(script(), DOSSIER, "", ["round 1: leaves out rain"]) == []
+    assert "Earlier findings" not in asked[0] and "- round 1: leaves out rain" in asked[1]
+
+
+@pytest.mark.parametrize("said, current", [("All hold, https://x.ph\nVERDICT: CURRENT", True), ("**EO 130** is newer, https://x.ph\nVERDICT: OUTDATED", False),
+                                           ("VERDICT: CURRENT", False), ("", False), ("https://x.ph It holds.", False)])
+def test_a_rule_counts_as_current_only_with_a_verdict_and_a_page(monkeypatch, said, current):
+    from tfs.agents import writers
+    monkeypatch.setattr(writers.llm, "research", lambda *a, **k: said)
+    assert writers.still_current({"kind": "vertical", "data": {}}, DOSSIER)[0] is current
+
+
+def test_research_on_an_old_rule_is_done_again_once_and_else_never_written(tmp_path, monkeypatch):
+    from tfs.agents import writers
+    status, asked = [], []
+    monkeypatch.setattr(pipeline.db, "set_status", lambda *a, **k: status.append(a))
+    monkeypatch.setattr(pipeline.notify, "send", lambda *a, **k: None)
+    monkeypatch.setattr(writers, "research", lambda item, newer="": asked.append(newer) or "NEW DOSSIER")
+    monkeypatch.setattr(writers, "still_current", lambda item, dossier: (dossier == "NEW DOSSIER", "EO 130 is newer"))
+    item = {"id": "sample-1", "kind": "vertical", "data": {}}
+    assert pipeline._current_rules(item, tmp_path, "OLD") == "NEW DOSSIER" == (tmp_path / "dossier.md").read_text(encoding="utf-8") and asked == ["EO 130 is newer"]
+    monkeypatch.setattr(writers, "still_current", lambda *a: pytest.fail("a dossier that passed is not checked twice"))
+    assert pipeline._current_rules(item, tmp_path, "NEW DOSSIER") == "NEW DOSSIER"
+    (tmp_path / "b").mkdir()
+    monkeypatch.setattr(writers, "still_current", lambda *a: (False, "still old"))
+    assert pipeline._current_rules(item, tmp_path / "b", "OLD") is None and status[-1][1] == "skipped" and len(asked) == 2
 
 
 def test_a_rule_check_that_lists_nothing_does_not_pass(monkeypatch):

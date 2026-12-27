@@ -18,7 +18,7 @@ The message holds the dossier, the script and the on-screen hook. All of it is m
      viewer in that case would do the wrong thing.
    - It gives a duty or a power to one office where the dossier gives it to another as well, in the case the line is about.
    - It states as settled what the dossier lists as disputed or unconfirmed.
-   - A line that says who is covered with `lang`, `only` or a short name leaves out a group the dossier puts at the same level. (The dossier: child
+   - A line that says who is covered with `lang`, `only` or in words that shut others out leaves out a group the dossier puts at the same level. (The dossier: child
      development centers, preschool and kindergarten. The script: `preschool lang`. The parent of a kindergarten child wakes the child for nothing: false. Name the
      groups, or drop the `lang`.)
    - The closing advice tells the viewer what to check and leaves out a trigger this very script has just taught. (Two ladders are taught, wind and rain, and the end
@@ -29,7 +29,12 @@ Judge each line as the viewer hears it: inside this script, about this script's 
 a storm says nothing about earthquakes or heat, and a gap that another line of the script fills is no gap. For every line you refuse, `harm` must name three things from the
 dossier: a viewer this script speaks to, a case that belongs to its subject, and the wrong thing that viewer would do (keep a child home, miss a deadline, go to
 the wrong office). When you cannot name all three, `ok` is true. Which paper a rule sits in, how many modes a framework has, a rarer
-third route, a group the script never addresses: these are not grounds.
+third route, a group the script never addresses: these are not grounds. A line that names the main groups without `lang` or `only` may leave out a small one
+(the alternative learning system beside elementary and high school), and may name one trigger without saying that it is the only one.
+
+Name every fault in this one reading. Each reading costs a full rewrite, so never keep one back for the next, and put the gravest first. When the
+message has `Earlier findings, now mended`, this is a second reading: refuse a line only when an earlier finding on it still stands, or when its new words say
+something false that they did not say before. A smaller gap that was already there and that you let pass then is `ok` now.
 
 A Short may leave things out. Leaving out a detail is fine when nobody who acts on the line is misled: "for example", "isa sa mga", "minsan", or a
 line that plainly speaks about one case only. Do not refuse for style, length, missing numbers or a fact that would merely be nice to have.
