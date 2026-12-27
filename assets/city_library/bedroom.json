@@ -1,0 +1,10 @@
+{
+ "name": "bedroom",
+ "type": "place",
+ "indoors": true,
+ "has_text": false,
+ "levels": 0,
+ "moves": false,
+ "about": "a child's bedroom at night: rain on the window, a lamp, a chair with a school uniform; the place for `family` with `sleep`",
+ "passed": true
+}

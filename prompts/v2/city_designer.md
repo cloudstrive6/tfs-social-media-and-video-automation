@@ -30,6 +30,9 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   said, red only when red is said. Two levels said one after the other are two shots, or one `board`.
 - When the narrator names a law, an order or a form, the paper on screen has that name as its heading, never the opposite of what it says. Words that are not so
   (crossed) belong only where the narrator says they are not so.
+- When a family opens the story, they come back in the middle, where the rule touches them: on their way and turned back (`turn_back`), walking, or left to sleep. The viewer follows
+  them, not the furniture. A child asleep is in the place `bedroom`, never in a living room. Code refuses a family that opens the story and is then forgotten.
+- No picture is shown twice: the same object doing the same thing in the same kind of place tells the viewer nothing. Only the last shot may go back to the first. Code refuses the rest.
 - The turn (pero, kaso, hindi) gets the strongest action: a stamp, a cross, a gate that closes, a scale that tips.
 - The last shot goes back to the object of the first shot, changed by what was learned.
 
@@ -41,7 +44,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - An object that closes, is stamped or is crossed while the question is still being asked would answer it: keep that for the answer.
 
 ## What you return
-- `labels`: one for every source you use: `source` is its id (`S1`), `label` its short name, at most 60 characters, made of runs of words
+- `labels`: one for every source you use: `source` is its id (`S1`), `label` its short name, at most 60 characters and best under 40, so it stays on one line, made of runs of words
   copied in order from that source's own line in `sources`, joined by commas. Never a web address. When several sources back a line, use the
   one that issued the rule or the best known newspaper, never a mirror, a repost or an aggregator, and name the paper, order or law when its line does.
 - `shots`, in script order. Every script scene has at least one, and its shots stand together.

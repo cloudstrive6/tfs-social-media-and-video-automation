@@ -34,6 +34,7 @@ OBJECTS: dict[str, tuple[str, tuple[str, ...]]] = {           # what it is, and 
 }
 WITH_TEXT = {"document", "book", "receipt", "id_card", "envelope", "phone", "calendar", "gate", "ballot", "signpost", "rice", "board"}
 ELSEWHERE = {"courthouse", "school", "hospital", "bank", "city_hall", "workplace", "street", "market"}    # places another town has too
+OUTSIDE = ELSEWHERE | {"house_of_representatives", "senate", "palace", "capitol", "rooftop", "desk", "office", "court", "chamber"}    # where nobody sleeps
 CAMERAS = {"push": "moves in, the usual one", "orbit": "goes round it", "low": "from low down, makes it stand tall", "top": "from above", "crane": "comes down from high up", "slide": "passes sideways",
            "close": "near and calm", "wide": "shows the whole place, with no object in it"}
 NAME = re.compile(r"[a-z][a-z_]{2,24}")

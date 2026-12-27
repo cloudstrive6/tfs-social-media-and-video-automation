@@ -138,6 +138,9 @@ def _named(text: str, names: dict[int, str]) -> str:
     return re.sub(r"part (\d+) \(\w+\)(?: question| card \d+ rule \d+)?", lambda m: names.get(int(m.group(1)), m.group()), text)
 
 
+PEOPLE = {"family", "person", "group"}
+
+
 def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict]) -> list[str]:
     """The shot rules, with nothing about facts or times."""
     out: list[str] = []
@@ -155,10 +158,21 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict]) -> lis
         if not any(n.name in (s.place, *(o.kind for o in s.things)) for s in d.shots):
             out.append(f"new item {n.name!r} is not used by any shot")
     ids = [sc.id for sc in script.scenes]
+    with_family = [any(o.kind == "family" for o in s.things) for s in d.shots]
+    if len(ids) > 3 and with_family[0] and not any(f for f, s in zip(with_family, d.shots) if s.script_scene not in (ids[0], ids[-1])):
+        out.append("the family opens the story and is then forgotten: bring them back in a middle scene, where the rule touches them (`walk`, `turn_back`, `sleep`)")
     if [i for n, i in enumerate(s.script_scene for s in d.shots) if n == 0 or i != d.shots[n - 1].script_scene] != ids:
         return out + [f"the shots must cover every script scene in order ({ids}), each scene's shots together"]
     used: dict[str, int] = {}
+    before: dict[tuple, int] = {}                             # one picture is shown once; only the last shot may go back to the first
     for n, s in enumerate(d.shots):
+        for o in s.things:
+            seen = (s.place, o.kind, o.action, o.text, o.lines, o.stamp, o.end)
+            if o.kind not in PEOPLE and seen in before and not (n == len(d.shots) - 1 and before[seen] == 0):
+                out.append(f"shot {n + 1} shows the same picture as shot {before[seen] + 1} ({o.kind}, {o.action}, {s.place}): show what is new in this line")
+            before.setdefault(seen, n)
+            if o.kind == "family" and o.action == "sleep" and s.place in ("home", *library.OUTSIDE):
+                out.append(f"shot {n + 1}: a bed does not stand in {s.place!r}: use the place `bedroom`")
         at = f"shot {n + 1}"
         used[s.place] = used.get(s.place, 0) + 1
         if s.place not in book["places"] and not (s.place in new and new[s.place].type == "place"):

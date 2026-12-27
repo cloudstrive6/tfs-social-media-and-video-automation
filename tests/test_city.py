@@ -445,3 +445,30 @@ def test_every_picture_carries_the_channels_own_logo_and_handle(tmp_path):
     text = page.build(_plan()[0], tmp_path).read_text(encoding="utf-8")
     assert paper.HANDLE in text and 'src="tfs_logo.png"' in text and page.LOGO == paper.LOGO
     assert (tmp_path / "tfs_logo.png").read_bytes() == paper.LOGO.read_bytes()
+
+
+def test_the_same_picture_twice_is_refused_but_the_end_may_go_back_to_the_start():
+    d = good()
+    d.shots[4] = d.shots[1].model_copy(update={"script_scene": d.shots[4].script_scene, "cue": d.shots[4].cue, "camera": "orbit"})
+    assert any("the same picture as shot 2" in p for p in cd.shape_problems(d, script(), {}))
+    d = good()
+    first = d.shots[0].things[0]
+    d.shots[-1] = d.shots[-1].model_copy(update={"place": d.shots[0].place, "camera": d.shots[0].camera, "things": [first.model_copy()]})
+    assert not any("the same picture" in p for p in cd.shape_problems(d, script(), {}))
+
+
+def test_a_family_that_opens_the_story_comes_back_and_sleeps_in_a_bedroom():
+    d = good()
+    d.shots[0].things = [cd.Thing(kind="family", action="sleep")]
+    d.shots[0].place, d.shots[0].camera = "home", "close"
+    said = " ".join(cd.shape_problems(d, script(), {}))
+    assert "then forgotten" in said and "use the place `bedroom`" in said
+    d.shots[0].place = "bedroom"
+    d.shots[2].things = [cd.Thing(kind="family", action="turn_back")]
+    said = " ".join(cd.shape_problems(d, script(), {}))
+    assert "forgotten" not in said and "bedroom" not in said
+
+
+def test_the_bedroom_in_the_library_passes_the_checks_of_a_new_item():
+    card = library.built()["bedroom"]
+    assert cb.code_problems(card["code"], "place", True) == [] and card["indoors"] is True and "bedroom" in library.catalogue()["places"]
