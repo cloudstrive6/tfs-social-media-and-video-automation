@@ -34,7 +34,10 @@ production_lead_hours: 10     # production starts this long before the first slo
 # workflow: this list does not stop them.
 # Owner, 2026-12-16: "Yes, go live". Shorts are back on after the cloud trial of the new script frameworks and
 # the usual look; the scenes look is tried first and falls back to the usual look. Long-form waits for its own trial.
-paused: [long_form]
+# Owner, 2026-12-27: "pause now the paper and atlas". Shorts are made only in those two looks (channel.yaml
+# `shorts_looks`), so the whole kind is off until the night city look is ready to go live. Then take `vertical` off
+# this list and change `shorts_looks` in the same commit, so neither old look comes back.
+paused: [long_form, vertical]
 
 # Default time of the i-th unit of each kind (the analyst override replaces these lists; old readers use them).
 slots:
