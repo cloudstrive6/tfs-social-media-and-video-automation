@@ -312,3 +312,136 @@ def test_every_board_row_can_be_passed():
     assert len(lines) == len(set(lines))
     verdicts = [cd.sd.Verdict(where=w, ok=True, why="") for w in lines]
     assert cd._checked(d, cd.sd.PlanCheck(verdicts=verdicts)) == []
+
+
+SAID = "Sa Signal No. 1, preschool ang suspendido, sa No. 2 pati elementary at high school, at sa No. 3 pataas, pati college."
+LADDER = ["SIGNAL NO. 1: PRESCHOOL", "NO. 2: ELEMENTARY, HIGH SCHOOL", "NO. 3 AND HIGHER: COLLEGE"]
+
+
+def _said(text=SAID, start=10.0):
+    return [{"w": w, "t0": start + i * 0.4} for i, w in enumerate(text.split())]
+
+
+def test_the_number_of_a_law_does_not_say_that_the_law_is_not_there():
+    law = cd.Thing(kind="document", text="EXECUTIVE ORDER NO. 130")
+    said = _said("Ayon sa Executive Order No. 130, automatic ang suspension.")
+    assert cd.absent_at(law, said, 10, 14) is None
+    assert cd.absent_at(cd.Thing(kind="document", text="PERMIT"), _said("There is no permit here."), 10, 14) is not None
+
+
+def test_a_row_of_a_board_lights_when_it_is_said_and_never_before():
+    said = _said()
+    at = {w["w"]: w["t0"] for w in said}
+    board = cd.Thing(kind="board", text="WIND SIGNAL", rows=LADDER)
+    assert cd.row_times(board, said, 10, 20) == [at["1,"], at["2"], at["3"]]
+    assert cd.row_times(board, said, 10, at["3"])[2] is None                    # the shot is cut before the third level is said
+    board.row_cues = ["preschool ang", "elementary at", "hindi sinabi"]
+    assert cd.row_times(board, said, 10, 20) == [at["preschool"], at["elementary"], None]
+
+
+def test_a_board_with_a_row_nobody_says_is_refused():
+    assert any("row 1" in p and "nothing of it is said" in p for p in _plan(_shot("board", text="ID", rows=["VOLCANO: ASH", "MEMO: ID"]))[1])
+
+
+def test_false_words_are_crossed_almost_at_once():
+    shot = _plan(_shot("document", text="MEMO", action="cross"))[0]["shots"][4]["objects"][0]
+    assert shot["act_t"] - shot["in_t"] <= cd.CROSS_WITHIN
+    d = _shot("document", text="MEMO", action="cross")
+    d.shots[2].things = [cd.Thing(kind="document", text="MEMO", action="cross", action_cue="valid at sapat")]
+    late = _plan(d)[0]["shots"][2]["objects"][0]
+    assert late["act_t"] - late["in_t"] <= cd.CROSS_WITHIN + 1e-6
+    d.shots[2].things[0].action = "land"
+    free = _plan(d)[0]["shots"][2]["objects"][0]
+    assert free["act_t"] - free["in_t"] > cd.CROSS_WITHIN                        # the cue alone would have come too late
+
+
+def test_a_thing_with_levels_must_be_told_where_to_stop(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "data_dir", lambda: tmp_path / "data")
+    gauge = {"rain_gauge": {"type": "object", "about": "x", "moves": True, "levels": 3, "code": CONE}}
+    for k, fine in (({"action": "count", "end": 2}, True), ({"action": "count", "end": 4}, False), ({"action": "land"}, False)):
+        assert (not any("level" in p for p in cd.shape_problems(_shot("rain_gauge", **k), script(), gauge))) is fine
+    assert cb.code_problems(CONE.replace("return g;", "g.position.x = o.to; return g;"), "object", False, 3)       # it never moves
+    assert cb.code_problems(CONE, "object", False, 3) and not cb.code_problems(CONE.replace("return g;", "g.act = q => g.position.x = q * o.to; return g;"), "object", False, 3)
+    plan, _ = cb._spec({"name": "rain_gauge", "type": "object", "indoors": False, "has_text": False, "levels": 3, "code": CONE})
+    assert [o["to"] for s in plan["shots"] for o in s["objects"] if o["kind"] == "rain_gauge"] == [1, 2, 3]
+
+
+def test_an_item_from_before_levels_were_known_is_built_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "data_dir", lambda: tmp_path / "data")
+    card = {"name": "rain_gauge", "type": "object", "about": "x", "passed": True, "code": CONE}
+    library.keep(card)
+    assert "rain_gauge" not in library.built()
+    library.keep(card | {"levels": 3})
+    assert library.catalogue()["objects"]["rain_gauge"]["levels"] == 3
+
+
+def test_the_judge_sees_the_start_the_middle_and_the_end_of_every_shot(tmp_path, monkeypatch):
+    from PIL import Image
+    plan, _ = _plan()
+    asked = {}
+
+    def stills(plan, project, times, out):
+        asked["times"] = times
+        out.mkdir(parents=True, exist_ok=True)
+        pictures = [out / f"still-{i:03d}.jpg" for i in range(len(times))]
+        for p in pictures:
+            Image.new("RGB", (108, 192), (0, 0, 60 + 80 * (pictures.index(p) % 3))).save(p)
+        return pictures, [{"t": times[3], "found": ["cut off"]}]
+
+    def judge(user, images):
+        asked.update(json.loads(user), images=images)
+        return cd.Look(shots=[cd.Seen(shot=n + 1, ok=True) for n in range(len(plan["shots"]))])
+
+    monkeypatch.setattr(page, "stills", stills)
+    words, _, _ = timing()
+    plan["made"] = [{"name": plan["shots"][4]["objects"][0]["kind"], "levels": 3}]
+    plan["shots"][4]["objects"][0]["to"] = 2
+    assert cd.look(plan, script(), words, tmp_path, judge) == ["shot 2: cut off"]
+    assert len(asked["images"]) == len(plan["shots"]) and Image.open(asked["images"][0]).size == (1644, 960)
+    assert [asked["times"][3 * n + 1] for n in range(len(plan["shots"]))] == [round((x["t0"] + x["t1"]) / 2, 3) for x in plan["shots"]]
+    first, seen = asked["shots"][0], Image.open(asked["images"][0])
+    assert " ".join(first["said_up_to_each_moment"]).split() == first["said"].split()
+    assert [round(seen.getpixel((x, 480))[2] / 20) for x in (270, 822, 1374)] == [3, 7, 11] and asked["shots"][4]["objects"][0]["level"] == 2
+
+
+def test_a_board_stays_for_the_whole_ladder_and_its_rows_wait_for_their_words(monkeypatch):
+    d = good()
+    d.shots[2:4] = [cd.CityShot(script_scene=3, place="bank", camera="low", source="S1", things=[cd.Thing(kind="board", text="LIST", rows=["ID: A", "MEMO: B"])])]
+    words, starts, total = timing()
+    a, b = starts[2], starts[3]
+    assert cd.LONG < b - a <= cd.LONG_BOARD
+    monkeypatch.setattr(cd, "row_times", lambda o, w, t0, t1: [t0 + 1, t0 + 3])
+    plan, problems = _plan(d)
+    assert problems == [] and [round(x - plan["shots"][2]["t0"], 2) for x in plan["shots"][2]["objects"][0]["rows_t"]] == [0.95, 2.95]
+    monkeypatch.setattr(cd, "row_times", lambda o, w, t0, t1: [t0 + 1, t1 - 0.2])
+    assert any("before the cut" in p for p in _plan(d)[1])
+    d.shots[2].things = [cd.Thing(kind="gavel")]
+    assert any("may pass before a cut" in p for p in _plan(d)[1])
+
+
+def test_rows_wait_for_the_row_above_and_small_words_name_no_level():
+    said = _said("May 3 level ito. " + SAID)
+    at = {w["w"]: w["t0"] for w in said[4:]}
+    assert cd.row_times(cd.Thing(kind="board", text="WIND", rows=LADDER), said, 10, 30) == [at["1,"], at["2"], at["3"]]
+    said = _said("Sa yellow, handa. Sa orange, bantay. Sa red, lumikas sa evacuation.")
+    rows = ["YELLOW: HANDA", "ORANGE: BANTAY", "RED: LUMIKAS SA EVACUATION"]
+    assert cd.row_times(cd.Thing(kind="board", text="RAIN", rows=rows), said, 10, 30) == [said[1]["t0"], said[4]["t0"], said[7]["t0"]]
+
+
+def test_a_missing_thing_that_starts_with_a_number_is_still_missing():
+    assert cd.absent_at(cd.Thing(kind="document", text="13TH MONTH PAY"), _said("Walang 13th month pay dito."), 10, 14) == 10.0
+
+
+def test_a_thing_with_levels_always_counts_as_moving(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "data_dir", lambda: tmp_path / "data")
+    code = CONE.replace("return g;", "g.act = q => { g.position.x = q * o.to; }; return g;")
+    got = cb.build(_new().model_copy(update={"levels": 3}), tmp_path / "x", lambda u: cb.Built(code=code, moves=False), lambda u, i: cb.Verdict(ok=True),
+                   lambda *a: ([tmp_path / "a.jpg"] * 5, []))
+    assert got["moves"] is True and library.catalogue()["objects"]["road_cone"]["own_actions"] == ["count"]
+
+
+def test_every_picture_carries_the_channels_own_logo_and_handle(tmp_path):
+    from tfs.media.mixed import page as paper
+    text = page.build(_plan()[0], tmp_path).read_text(encoding="utf-8")
+    assert paper.HANDLE in text and 'src="tfs_logo.png"' in text and page.LOGO == paper.LOGO
+    assert (tmp_path / "tfs_logo.png").read_bytes() == paper.LOGO.read_bytes()

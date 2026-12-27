@@ -27,6 +27,9 @@ AGENT, CHECKER, LOOKER = "city_designer", "city_plan_checker", "city_shot_judge"
 ATTEMPTS, LOOKS, NEW = 8, 3, 2                                # planner calls, looks at the stills, new items for one video
 DROP = 2                                                      # from the third plan on, words that are still refused are taken off the screen
 SHORT, LONG, THINGS, CARDS = 0.9, 4.6, 3, 2
+LONG_BOARD = 9.0                                              # a board changes with every row, so it may stay for a whole ladder of levels
+ROW_FOR = 0.6                                                 # seconds a row of a board is lit before the cut, at least
+CROSS_WITHIN = 0.6                                            # words that are not so may stand uncrossed for no longer than this
 MOST = {"text": 26, "label": 22, "stamp": 14, "card_big": 9, "card_small": 34, "line": 110, "row": 32}
 MOVE = ((-50, 50), (-50, 50), (3, 60), (3, 60), (1, 2.2), (1, 1.6))   # limits of a camera move of the planner's own
 LOOK = {"barong", "terno", "staff"}
@@ -41,6 +44,7 @@ class Thing(BaseModel):
     lines: str = ""               # document: words copied from the shot's source
     mark: str = ""                # the part of `lines` to highlight
     rows: list[str] = []          # board: 2 to 4 short lines, "WHEN: WHAT"
+    row_cues: list[str] = []      # board: for each row, the words at which it lights; empty = found by code from the row's own words
     action: str = "land"
     action_cue: str = ""
     stamp: str = ""
@@ -73,6 +77,7 @@ class NewItem(BaseModel):
     has_text: bool = False        # an object that carries words the plan gives it
     about: str                    # one line: what it is
     brief: str                    # what it must look like and do
+    levels: int = 0               # an object that stands at one of so many levels (a gauge, a signal mast), 2 to 5; else 0
     stand_in: str                 # the library item used if it cannot be built
 
 
@@ -145,6 +150,8 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict]) -> lis
             out.append(f"new item {n.name!r}: its name must be 3 to 25 small letters or underscores and not one the library has")
         if n.type not in ("object", "place") or n.stand_in not in book["places" if n.type == "place" else "objects"]:
             out.append(f"new item {n.name!r}: `type` is object or place, and `stand_in` names a library item of that type")
+        if n.levels and (n.type != "object" or not 2 <= n.levels <= 5):
+            out.append(f"new item {n.name!r}: `levels` is 2 to 5 for an object that stands at a level, else 0")
         if not any(n.name in (s.place, *(o.kind for o in s.things)) for s in d.shots):
             out.append(f"new item {n.name!r} is not used by any shot")
     ids = [sc.id for sc in script.scenes]
@@ -197,6 +204,11 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict]) -> lis
                 out.append(f"{it}: a board, and only a board, has 2 to 4 `rows`")
             if o.kind == "board" and (not o.text or len(s.things) > 1 or any(not r.strip() or r.count(":") > 1 for r in o.rows)):
                 out.append(f"{it}: a board stands alone in its shot, has `text` as its heading, and at most one colon in a row")
+            if o.row_cues and len(o.row_cues) != len(o.rows):
+                out.append(f"{it}: `row_cues` is empty, or has one cue for every row")
+            levels = new[o.kind].levels if o.kind in new else (extra.get(o.kind) or {}).get("levels", 0)
+            if levels and (o.action != "count" or not 1 <= o.end <= levels):
+                out.append(f"{it} stands at a level: use the action `count`, with `end` the level that is said then, 1 to {levels}")
             if o.kind == "document" and not o.text:
                 out.append(f"{it} needs `text` as its heading")
             if o.look not in LOOK or not 0 <= o.start <= o.end <= 9999 or o.colour not in ("red", "green", "amber"):
@@ -222,6 +234,7 @@ def fact_problems(d: CityDesign, script: Script, dossier: str, hook_text: str, d
 
 # ---------------------------------------------------------------- times and words
 ABSENT = {"wala", "walang", "walay", "no", "without"}          # the thing named next is not there
+SMALL = set("a an and any at all for from in is of on or the to up ang ay mga na ng ni o pa pag kung sa si may lang pati din rin".split())    # name no level
 SPELLED = re.compile(r"\b[A-Z](?:-[A-Z])+\b")                  # L-G-U, as the narrator is told to say it
 
 
@@ -230,7 +243,27 @@ def absent_at(o: Thing, words: list[dict], t0: float, t1: float) -> float | None
     names = {w for w in map(sd._word, f"{o.text} {o.label} {o.kind.replace('_', ' ')}".split()) if len(w) > 2}
     on = [w for w in words if t0 - 0.05 <= w["t0"] < t1]
     return next((a["t0"] for a, *near in zip(on, on[1:], [*on[2:], {"w": ""}])
-                 if sd._word(a["w"]) in ABSENT and any(sd._word(b["w"]) in names for b in near)), None)
+                 if sd._word(a["w"]) in ABSENT and not (sd._word(a["w"]) == "no" and re.match(r"\W*\d", str(near[0]["w"]))) and any(sd._word(b["w"]) in names for b in near)), None)
+
+
+def row_times(o: Thing, words: list[dict], t0: float, t1: float) -> list[float | None]:
+    """When each row of a board is said while the board is on: at its own cue, else at the first word only that row has. A row
+    that lights before its line tells a viewer without sound that the level above applies already (2026-12-27)."""
+    if o.row_cues:
+        return [sd.find(c, words, t0 - 0.05, t1) if c else None for c in o.row_cues]
+    has = [{w for w in map(sd._word, r.replace(":", " ").replace(",", " ").split()) if w} for r in o.rows]
+    head = {sd._word(w) for w in o.text.split()} | SMALL
+    own = [h - head - set().union(*(x for x in has if x is not h)) for h in has]
+    out, after = [], t0 - 0.05
+
+    def said(mine: set[str]) -> float | None:
+        return next((w["t0"] for w in words if after < w["t0"] < t1 and sd._word(w["w"]) in mine), None)
+
+    for mine in own:                                         # in the order of the rows, and a level's number is surer than any other of its words
+        at = said({w for w in mine if w.isdigit()})
+        out.append(said(mine) if at is None else at)
+        after = after if out[-1] is None else out[-1]
+    return out
 
 
 def captions(words: list[dict], keys: list[str], total: float) -> list[dict]:
@@ -292,8 +325,9 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
         at, last = f"shot {n + 1}", t1 - 0.35
         if t1 - t0 < SHORT:
             problems.append(f"{at} lasts {t1 - t0:.2f} s, and needs {SHORT} s: join it to another shot or move its cue")
-        if t1 - t0 > LONG:
-            problems.append(f"{at} lasts {t1 - t0:.1f} s, and at most {LONG} s may pass before a cut: split it at another cue")
+        most = LONG_BOARD if any(o.kind == "board" for o in s.things) else LONG
+        if t1 - t0 > most:
+            problems.append(f"{at} lasts {t1 - t0:.1f} s, and at most {most} s may pass before a cut: split it at another cue")
 
         def when(cue: str, what: str, usual: float) -> float:
             found = sd.find(cue, words, t0 - 0.05, t1 + 0.12) if cue else None
@@ -312,9 +346,18 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
                     problems.append(f"{at} object {i + 1} ({o.kind}): the narrator says it is not there, and the picture shows it. Leave it out and "
                                     "show the place without it, or give it the action `cross`")
                 acts = min(acts, max(lands, round(gone - 0.05, 3)))      # crossed as the word is said, never first shown as if it were there
+            if o.action == "cross" and (o.text or o.label):
+                acts = min(acts, round(lands + CROSS_WITHIN, 3))         # false words never stand alone long enough to be believed
+            lit = row_times(o, words, t0, t1) if o.kind == "board" else []
+            for j, x in enumerate(lit):
+                if x is None:
+                    problems.append(f"{at} object {i + 1} (board) row {j + 1} ({o.rows[j]!r}): nothing of it is said while this shot is on, and a row lights only "
+                                    "when it is said, after the row above it. Keep the board on until then, drop the row, or give `row_cues` with the narrator's own words for every row")
+                elif t1 - x < ROW_FOR:
+                    problems.append(f"{at} object {i + 1} (board) row {j + 1} ({o.rows[j]!r}) lights {t1 - x:.1f} s before the cut: keep the board on until that line is finished")
             things.append({"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": f"{o.start}:00" if o.kind == "clock" and 1 < o.start <= 12 else o.text,
                            "lines": [o.lines] if o.lines else [], "mark": o.stamp if o.action == "stamp" else o.mark, "colour": o.colour,
-                           "from": o.start, "to": o.end, "look": o.look, "rows": o.rows})
+                           "from": o.start, "to": o.end, "look": o.look, "rows": o.rows} | ({"rows_t": [round(max(lands, (x or t0) - 0.05), 3) for x in lit]} if lit else {}))
         shot = {"place": s.place, "camera": s.camera, "t0": t0, "t1": t1, "objects": things, "source": labels.get(s.source, ""),
                 "script_scene": s.script_scene}
         if s.move:
@@ -332,7 +375,7 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
     used = {s.place for s in d.shots} | {o.kind for s in d.shots for o in s.things}
     plan = {"id": re.sub(r"[^A-Za-z0-9_-]", "-", item_id)[:64], "duration": cuts[-1], "shots": shots, "captions": captions(words, d.keys, cuts[-1]),
             "hook": hook_text.strip(), "hook_until": round(min(HOOK_FOR, shots[0]["t1"]), 3), "map_names": names,
-            "made": [{"name": n, "type": m["type"], "indoors": bool(m.get("indoors")), "code": m["code"]} for n, m in extra.items() if n in used]}
+            "made": [{"name": n, "type": m["type"], "indoors": bool(m.get("indoors")), "code": m["code"], "levels": m.get("levels", 0)} for n, m in extra.items() if n in used]}
     return plan, problems
 
 
@@ -431,19 +474,37 @@ def _checked(d: CityDesign, answer) -> list[str]:
     return out + [f"{w} ({t!r}): the plan checker gave no single verdict on it" for w, t in lines.items() if len(got.get(w, [])) != 1]
 
 
+def side_by_side(pictures: list[Path], out: Path) -> Path:
+    from PIL import Image
+    small = [Image.open(p).convert("RGB").resize((540, 960)) for p in pictures]
+    wide = Image.new("RGB", (540 * len(small) + 12 * (len(small) - 1), 960), "white")
+    for i, x in enumerate(small):
+        wide.paste(x, (i * 552, 0))
+    wide.save(out, quality=88)
+    return out
+
+
 def look(plan: dict, script: Script, words: list[dict], work: Path, judge) -> list[str]:
-    """Draws two frames of every shot and has the page and a model that did not write the plan look at them."""
-    times = [t for s in plan["shots"] for t in (s["t0"] + 0.45 * (s["t1"] - s["t0"]), s["t1"] - 0.06)]
+    """Draws three moments of every shot and has the page and a model that did not write the plan look at them: a picture that is
+    right at the end can say the opposite of its line until then (2026-12-27: a gauge named ORANGE that stood at red)."""
+    moments = [(s["t0"] + min(0.7, 0.4 * (s["t1"] - s["t0"])), (s["t0"] + s["t1"]) / 2, s["t1"] - 0.06) for s in plan["shots"]]    # early: once a mark has landed
+    times = [t for m in moments for t in m]
     at = (plan, work, [round(t, 3) for t in times], work / "stills")
     try:
         frames, layout = page.stills(*at)
     except page.PageSlow:                                    # a busy computer is no fault of the plan: drawn once more
         frames, layout = page.stills(*at)
-    out = [f"shot {times.index(min(times, key=lambda x: abs(x - f['t']))) // 2 + 1}: {x}" for f in layout for x in f["found"]]
-    shots = [{"shot": n + 1, "image": frames[2 * n + 1].name, "said": " ".join(w["w"] for w in words if s["t0"] - 0.05 <= w["t0"] < s["t1"]),
-              "place": s["place"] + (" (another town)" if s.get("elsewhere") else ""), "objects": [{k: o[k] for k in ("kind", "action", "text", "label", "mark", "rows") if o.get(k)} for o in s["objects"]]}
+    level = {m["name"] for m in plan.get("made") or [] if m.get("levels")}
+    out = [f"shot {times.index(min(times, key=lambda x: abs(x - f['t']))) // 3 + 1}: {x}" for f in layout for x in f["found"]]
+    rows = [side_by_side(frames[3 * n:3 * n + 3], work / f"shot{n + 1:02d}.jpg") for n in range(len(plan["shots"]))]
+    def parts(s: dict) -> list[str]:
+        cut = [s["t0"] - 0.05, *moments[plan["shots"].index(s)][:2], s["t1"]]
+        return [" ".join(w["w"] for w in words if a <= w["t0"] < b) for a, b in zip(cut, cut[1:])]
+
+    shots = [{"shot": n + 1, "image": rows[n].name, "said_up_to_each_moment": parts(s), "said": " ".join(w["w"] for w in words if s["t0"] - 0.05 <= w["t0"] < s["t1"]),
+              "place": s["place"] + (" (another town)" if s.get("elsewhere") else ""), "objects": [{k: o[k] for k in ("kind", "action", "text", "label", "mark", "rows") if o.get(k)} | ({"level": o["to"]} if o["kind"] in level else {}) for o in s["objects"]]}
              for n, s in enumerate(plan["shots"])]
-    answer = judge(json.dumps({"shots": shots}, ensure_ascii=False, indent=1), frames[1::2])
+    answer = judge(json.dumps({"shots": shots}, ensure_ascii=False, indent=1), rows)
     seen = {v.shot: v for v in answer.shots}
     for n in range(len(shots)):
         v = seen.get(n + 1)
@@ -468,7 +529,7 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
     if saved and saved.exists():
         try:
             old = json.loads(saved.read_text(encoding="utf-8"))
-            last, extra = CityDesign.model_validate(old["design"]), {**extra, **old["made"]}
+            last, extra = CityDesign.model_validate(old["design"]), {**extra, **{k: v for k, v in old["made"].items() if "levels" in v}}
             if old["key"] == key:
                 plan, wrong = make_plan(last, script, words, starts, total, item["id"], hook_text, extra)
                 if not wrong:

@@ -37,7 +37,7 @@ class Verdict(BaseModel):
     problems: list[str] = []
 
 
-def code_problems(code: str, kind: str, has_text: bool = False) -> list[str]:
+def code_problems(code: str, kind: str, has_text: bool = False, levels: int = 0) -> list[str]:
     """Why this code may not be run. Read before anything is drawn."""
     out = []
     body = code.strip()
@@ -52,6 +52,8 @@ def code_problems(code: str, kind: str, has_text: bool = False) -> list[str]:
             out.append("plate() shows words, and the only words allowed are the ones the plan passes: plate(w, h, o.text), on an object")
     if kind == "object" and has_text and "o.text" not in body:
         out.append("the plan gives this object words: show them with k.plate(w, h, o.text)")
+    if levels and not (re.search(r"\bo\.to\b", body) and re.search(r"\bg\.act\s*=", body)):
+        out.append(f"this object stands at one of {levels} levels: g.act must take it from level o.from to level o.to, and no further")
     for n in re.findall(r"<=?\s*(\d{3,})", body):
         if int(n) > 400:
             out.append(f"a loop to {n} is too long: at most 400 pieces")
@@ -65,8 +67,9 @@ def _spec(item: dict) -> tuple[dict, list[float]]:
                              "mark": "", "colour": "red", "from": 1, "to": 9, "look": "staff"}
     views = ([("rooftop", "orbit", [name]), ("desk", "push", [name]), ("street", "slide", ["person", name])] if item["type"] == "object"
              else [(name, "wide", []), (name, "push", ["person"]), (name, "slide", ["clock"])])
+    top = item.get("levels", 0)
     for n, (place, camera, things) in enumerate(views):
-        shots.append({"place": place, "camera": camera, "t0": n * 2.0, "t1": n * 2.0 + 2, "source": "", "objects": [thing(k, n * 2.0) for k in things]})
+        shots.append({"place": place, "camera": camera, "t0": n * 2.0, "t1": n * 2.0 + 2, "source": "", "objects": [thing(k, n * 2.0) | ({"to": (1, (top + 1) // 2, top)[n]} if top and k == name else {}) for k in things]})
     made = [{"name": name, "type": item["type"], "indoors": item["indoors"], "code": item["code"]}]
     return {"id": name, "duration": 6.0, "shots": shots, "captions": [], "hook": "", "hook_until": 0, "map_names": [], "made": made}, [1.0, 1.9, 3.0, 3.9, 5.9]
 
@@ -77,7 +80,7 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
     call = call or (lambda user: llm.structured(AGENT, user, Built))
     judge = judge or (lambda user, images: llm.structured_with_images(JUDGE, user, images, Verdict))
     draw = draw or page.stills
-    item = {"name": new.name, "type": new.type, "indoors": new.indoors, "about": new.about, "has_text": new.has_text}
+    item = {"name": new.name, "type": new.type, "indoors": new.indoors, "about": new.about, "has_text": new.has_text, "levels": new.levels}
     problems: list[str] = []
     last, tries = "", []
     for n in range(TRIES):
@@ -86,7 +89,7 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
             body |= {"your_last_code": last, "problems": problems}
         try:
             made = call(json.dumps(body, ensure_ascii=False, indent=1))
-            last, problems = made.code, code_problems(made.code, new.type, new.has_text)
+            last, problems = made.code, code_problems(made.code, new.type, new.has_text, new.levels)
             if not problems:
                 plan, times = _spec({**item, "code": made.code})
                 at = (plan, work / f"try{n + 1}", times, work / f"try{n + 1}" / "stills")
@@ -96,7 +99,8 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
                     pictures, found = draw(*at)
                 problems = [x for f in found for x in f["found"]]
                 if not problems:
-                    said = judge(json.dumps(body | {"pictures": [p.name for p in pictures]}, ensure_ascii=False, indent=1), pictures)
+                    shown = {"level_in_each_picture": [1, 1, *[(new.levels + 1) // 2] * 2, new.levels][:len(pictures)]} if new.levels else {}
+                    said = judge(json.dumps(body | {"pictures": [p.name for p in pictures]} | shown, ensure_ascii=False, indent=1), pictures)
                     problems = [] if said.ok else (said.problems or ["refused, with no reason given"])
         except page.PageError as e:                          # its code did not run: said back like any other fault
             problems = [str(e)[:500]]
@@ -104,7 +108,7 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
         work.mkdir(parents=True, exist_ok=True)
         (work.parent / f"{work.name}_tries.json").write_text(json.dumps(tries, ensure_ascii=False, indent=1), encoding="utf-8")
         if not problems:
-            item |= {"code": last, "moves": made.moves, "passed": True}
+            item |= {"code": last, "moves": made.moves or new.levels > 0, "passed": True}
             library.keep(item)
             log.info("city: built %s %s on try %d", new.type, new.name, n + 1)
             return item

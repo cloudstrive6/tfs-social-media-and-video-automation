@@ -41,6 +41,8 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
   unless the brief says it floats (then let rain, a pole or a soft shadow shape tie it to the ground), no two faces in the same plane.
 - Movement, when it helps: `g.act = (q, t) => { ... }` with q from 0 to 1 at its moment, and `g.idle = t => { ... }` for a
   small steady movement (`moves` stays false for that one). Both must depend only on what they are given.
+- When `levels` is more than 0, the object stands at one of that many levels, 1 the lowest. `o.from` and `o.to` are whole numbers from 1 to `levels`: draw it at `o.from`, and let `g.act` take it to
+  `o.to` as q goes from 0 to 1 and hold it there. Never show, light or flash a level above `o.to`, and make the level it stands at the brightest thing on it.
 - What the object is must be seen from its first moment: `g.act` adds a movement to a thing already complete, never brings its main part or its words into view.
 - No real person, no real brand, company, agency, seal, logo, banknote or ID design, no weapon pointed at anyone, no blood.
 - One function, no comments, no backticks, no loaders, no lights, no canvas, no `while`, no property read by a text name (`x['y']`), no chance but `k.rng`. At most 9000

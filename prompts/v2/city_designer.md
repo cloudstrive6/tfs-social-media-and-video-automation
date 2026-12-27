@@ -23,13 +23,19 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - A person who only stands there says nothing. Give them the action `raise` or `walk`, or show what they decide (the order, the gate, the stamp).
   A phone, a paper or a desk with nobody touched by it is a weak opening: when the script opens on a parent, a worker or a child, open on them (`family`, `person`). Their
   action must be the state the words give them: a child who is not to be woken is asleep (`sleep`), never standing up.
-- When the script gives a rule by levels or a list to check, one shot of 3 seconds or more is a `board`: the picture people save. Its rows are the script's
-  own levels, `WHEN: WHAT`, and nothing the script does not say.
+- When the script gives a rule by levels or a list to check, one shot is a `board`: the picture people save. Its rows are the script's
+  own levels, `WHEN: WHAT`, and nothing the script does not say. Each row lights when the narrator says it, so the board stays on for the whole ladder (up to 9
+  seconds) and is not followed by a separate picture for each level. When code cannot find a row's own words in the voice, give `row_cues`: for every row, the words said at its level.
+- A picture may never be ahead of the voice. A gauge, a mast or a sign that has levels stands at the level being said and stops there: orange while orange is
+  said, red only when red is said. Two levels said one after the other are two shots, or one `board`.
+- When the narrator names a law, an order or a form, the paper on screen has that name as its heading, never the opposite of what it says. Words that are not so
+  (crossed) belong only where the narrator says they are not so.
 - The turn (pero, kaso, hindi) gets the strongest action: a stamp, a cross, a gate that closes, a scale that tips.
 - The last shot goes back to the object of the first shot, changed by what was learned.
 
 ## What the actions mean to a viewer
-- `cross` says "no, this is not so" and `tick` says "yes, this is so" about the words on that object. When crossed words could also be read as
+- `cross` says "no, this is not so" and `tick` says "yes, this is so" about the words on that object. `tick` never means "check this" or "look here": a viewer reads it as
+  safe, passed or approved, so a thing the viewer must go and check simply lands. When crossed words could also be read as
   "cancelled" or "forbidden", choose another way to show it. `stamp` shows its word. `open` and `close` start from the other state: a gate with
   `close` starts open and shuts, a padlock with `open` starts locked.
 - An object that closes, is stamped or is crossed while the question is still being asked would answer it: keep that for the answer.
@@ -53,7 +59,8 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
     source of the rule it is about.
 - Each object: `kind`; `cue`, the words at which it lands (empty = with the shot); `action` with `action_cue`, the words at which it acts;
   `stamp` (at most 14 characters) for the action `stamp`, with `colour` red, green or amber; `label` (at most 22 characters, at most 2 in a shot); `text` for things that carry words (at
-  most 26); `rows` for a `board` (at most 32 characters each, `WHEN: WHAT`); `start` and `end` for a calendar; `look` for a person.
+  most 26); `rows` for a `board` (at most 32 characters each, `WHEN: WHAT`), with `row_cues` when needed; `start` and `end` for a calendar, or, for an object with `levels`, the
+  level it comes from and the level it stops at (1 is the lowest), with the action `count`: the same number for both, unless the narrator says that it rises; `look` for a person.
 - A document needs `text` as its heading. `lines` are words copied from the dossier entries of the shot's source, exactly and in order, at most
   110 characters, with any `not`, `unless` or `without` that belongs to them, and `mark` is the part to highlight. Use it when the exact words
   matter, on 1 or 2 shots of 2.5 seconds or more, and keep them to about 12 words when the sense allows; other papers show only a heading.
@@ -64,7 +71,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   it: the weather, the disaster, the object, the place. When the library has nothing that shows one of these, and a phrase or the whole Short is
   about it, ask for it here: a sign or a phone with its name on it is not a picture of it. Ask first for what the whole Short is about, then for a
   place people know at once. Ask for nothing the library already shows well. Give `name` (small letters and underscores), `type` (object or place), `indoors`, `has_text` (true for an object that must carry
-  words of the plan, given as its `text`), `about` in one line, a `brief`
+  words of the plan, given as its `text`), `levels` (2 to 5 when it stands at one of so many levels, such as a rain gauge with three warnings; else 0), `about` in one line, a `brief`
   of 40 to 90 words (shape, colours, the two or three features that make it known at a glance, what moves), and `stand_in`, the library
   item that would still picture the same words if the new one cannot be built. Use the name in your shots like any other. An item already in `library` is not new.
 

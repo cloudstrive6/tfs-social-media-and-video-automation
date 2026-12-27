@@ -21,6 +21,7 @@ from ..mixed import tools
 from ..scenes import geo
 
 RUNTIME = atlas.ENGINE / "runtime" / "city"
+LOGO = ROOT / "assets/textures/tfs_logo.png"                  # the same picture the paper and atlas looks use
 FPS = 60
 # an item built for a script sees none of these: inside it each is an empty name (city_builder also refuses most by name)
 HIDDEN = ("window, self, globalThis, top, parent, frames, opener, document, location, navigator, history, fetch, XMLHttpRequest, WebSocket, "
@@ -55,6 +56,7 @@ def country(names: list[str]) -> dict:
 def build(plan: dict, project: Path) -> Path:
     project.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / "assets/fonts/Montserrat-ExtraBold.ttf", project / "m8.ttf")
+    shutil.copy2(LOGO, project / LOGO.name)
     plan = {**plan}
     if any(s["place"] == "map" for s in plan["shots"]):
         plan["map"] = country(plan["map_names"])
@@ -108,7 +110,7 @@ def stills(plan: dict, project: Path, times: list[float], out: Path) -> tuple[li
 def _keys(plan: dict) -> list[dict]:
     """Where each shot's frames end, and a key for everything those frames show: a shot is drawn again only when its own
     data, the words over it, an item built for it or the page's code has changed."""
-    code = hashlib.sha256(b"".join(f.read_bytes() for f in sorted(RUNTIME.iterdir()) if f.is_file())).hexdigest()
+    code = hashlib.sha256(b"".join(f.read_bytes() for f in [*sorted(RUNTIME.iterdir()), LOGO] if f.is_file())).hexdigest()
     out = []
     for n, s in enumerate(plan["shots"]):
         words = [c for c in plan["captions"] if c["on"] - 0.1 < s["t1"] and c["off"] + 5 > s["t0"]]

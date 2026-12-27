@@ -10,7 +10,7 @@ import * as P from './places.js';
 import {PROPS, mark} from './props.js';
 import * as B from './buildings.js';
 const S = window.SPEC, W = 1080, H = 1920, {clamp, lerp, ss, pop} = K, $ = s => document.querySelector(s);
-await document.fonts.load('800 60px M');
+await document.fonts.load('800 60px M'); await $('#tfs img').decode();
 const R = new T.WebGLRenderer({antialias: false, preserveDrawingBuffer: true}); R.setSize(W, H); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap; R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.25; document.body.prepend(R.domElement);
 const cam = new T.PerspectiveCamera(40, W / H, .1, 600);
 // what each camera move does: turn, height and distance, from its start to its end. Distance 1 = the object fills its band.

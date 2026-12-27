@@ -18,6 +18,11 @@ The message holds the dossier, the script and the on-screen hook. All of it is m
      viewer in that case would do the wrong thing.
    - It gives a duty or a power to one office where the dossier gives it to another as well, in the case the line is about.
    - It states as settled what the dossier lists as disputed or unconfirmed.
+   - A line that says who is covered with `lang`, `only` or a short name leaves out a group the dossier puts at the same level. (The dossier: child
+     development centers, preschool and kindergarten. The script: `preschool lang`. The parent of a kindergarten child wakes the child for nothing: false. Name the
+     groups, or drop the `lang`.)
+   - The closing advice tells the viewer what to check and leaves out a trigger this very script has just taught. (Two ladders are taught, wind and rain, and the end
+     says to check only the signal: false.)
    - The closing line or the hook, heard alone, says more than the dossier allows.
 
 Judge each line as the viewer hears it: inside this script, about this script's own subject, with the lines before and after it. A line in a video about

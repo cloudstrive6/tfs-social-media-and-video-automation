@@ -30,7 +30,7 @@ OBJECTS: dict[str, tuple[str, tuple[str, ...]]] = {           # what it is, and 
     "signpost": ("a road sign with `text`", ()), "person": ("one faceless figure; `look` is barong, terno or staff; `raise` lifts a hand, to decide or announce", ("walk", "raise")), "group": ("three faceless people", ()),
     "family": ("a parent and a child with a school bag, under one umbrella outdoors: the viewer's own side of the story; `sleep` is the child asleep in bed with the parent beside it, who reaches out and thinks again", ("walk", "turn_back", "sleep")),
     "storm": ("a typhoon: a turning wheel of cloud with a dark eye, raining on two houses", ()),
-    "board": ("a standing board with `text` as its heading and 2 to 4 `rows` that light up one after the other: the thing worth saving", ("count",)),
+    "board": ("a standing board with `text` as its heading and 2 to 4 `rows`, each lighting up as it is said: the thing worth saving", ("count",)),
 }
 WITH_TEXT = {"document", "book", "receipt", "id_card", "envelope", "phone", "calendar", "gate", "ballot", "signpost", "rice", "board"}
 ELSEWHERE = {"courthouse", "school", "hospital", "bank", "city_hall", "workplace", "street", "market"}    # places another town has too
@@ -52,7 +52,7 @@ def built() -> dict[str, dict]:
             try:
                 item = json.loads(card.read_text(encoding="utf-8"))
                 code = card.with_suffix(".js").read_text(encoding="utf-8")
-                if NAME.fullmatch(card.stem) and item["name"] == card.stem and item["type"] in ("object", "place") and item["passed"] is True:
+                if NAME.fullmatch(card.stem) and item["name"] == card.stem and item["type"] in ("object", "place") and item["passed"] is True and "levels" in item:    # older cards cannot be told where to stop
                     out[card.stem] = {**item, "code": code}
             except (OSError, ValueError, KeyError, TypeError):
                 continue
@@ -71,5 +71,5 @@ def catalogue(extra: dict[str, dict] | None = None) -> dict:
     more = {**built(), **(extra or {})}
     places = {**PLACES, **{n: m["about"] for n, m in more.items() if m["type"] == "place"}}
     objects = {n: {"about": about, "own_actions": list(own)} for n, (about, own) in OBJECTS.items()}
-    objects |= {n: {"about": m["about"], "own_actions": ["count"] if m.get("moves") else [], "carries_text": bool(m.get("has_text"))} for n, m in more.items() if m["type"] == "object"}
+    objects |= {n: {"about": m["about"], "own_actions": ["count"] if m.get("moves") else [], "carries_text": bool(m.get("has_text")), **({"levels": m["levels"]} if m.get("levels") else {})} for n, m in more.items() if m["type"] == "object"}
     return {"places": places, "objects": objects, "actions_for_any_object": list(ACTIONS), "cameras": CAMERAS}
