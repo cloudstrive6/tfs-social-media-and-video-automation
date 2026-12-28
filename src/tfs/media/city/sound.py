@@ -6,6 +6,8 @@ Every sound is made here in code, so there is nothing to license.
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 from .. import sfx_v2 as fx
@@ -155,6 +157,7 @@ def cues(plan: dict) -> list[dict]:
         if at < s["t1"] - 0.05:
             out.append({"k": "city", "sound": sound, "t0": round(max(0.0, at), 3), "t1": s["t1"], "dur": round(dur, 3), "why": why})
 
+    wet = any(o["kind"] == "storm" for s in plan["shots"] for o in s["objects"])
     for s in plan["shots"]:
         long = s["t1"] - s["t0"]
         if s["place"] == "bedroom":
@@ -164,6 +167,8 @@ def cues(plan: dict) -> list[dict]:
             d = lasts(kind, action, at, s["t1"])
             if kind == "storm":
                 add("rain", s["t0"], s, "the storm rains on the houses", long)
+            elif kind == "family" and wet and s["place"] not in ("home", "bedroom") or kind == "gauge" and re.search(r"\b(YELLOW|ORANGE|RED)\b", o["text"]):
+                add("rain", s["t0"], s, f"rain falls behind the {kind}", long)      # drawn by `shower` in props.js
             if o["in_t"] > s["t0"] + 0.05:
                 add("land", o["in_t"] + 0.3, s, f"{kind} lands")
             if action in ("stamp", "tick", "cross"):

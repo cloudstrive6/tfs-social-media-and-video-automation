@@ -242,6 +242,9 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict]) -> lis
             out.append(f"{at}: `lit` is for the chamber only, 1 to 24")
         if any(o.kind in ("turn_sign",) and not o.text for o in s.things):
             out.append(f"{at}: a `turn_sign` needs the `text` that is turned to the viewer")
+        for o in s.things:
+            if o.kind == "two_towns" and (len(both := [x.strip() for x in o.text.split("/")]) != 2 or not all(0 < len(x) <= 20 for x in both) or both[0] == both[1]):
+                out.append(f"{at}: `two_towns` needs `text` with two different signs of at most 20 characters each, and a slash between them")
         if s.camera == "wide" and s.things:
             out.append(f"{at}: `wide` shows the place alone. Use another camera, or take the objects out")
         if not s.things and s.camera != "wide" and s.place not in ("map", "chamber"):

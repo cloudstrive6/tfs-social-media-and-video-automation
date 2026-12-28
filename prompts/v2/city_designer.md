@@ -43,6 +43,10 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   level brings somebody in, the sign holds that level too. Code refuses a sign that drops a limit, and a board that leaves out a level already named. A row said in an earlier shot is lit from the start.
   Never sum up a rule with a board of short rows (SIGNAL: AUTOMATIC, RAINFALL WARNING: AUTOMATIC): without the levels each row is false. Show the thing to check instead (a gauge, a phone).
 - When nothing reaches the limit, show it: a `gauge` with `stop_below`. When something reaches it, `pass_line`.
+- When one town, office or person may differ from the next, both are seen in one picture (`two_towns`), never one of them alone.
+- When the narrator answers a question, the answer is on a sign in that shot (NOT AUTOMATIC beside the family), so that it is read with the sound off.
+- A padlock says that something is shut. It does not say `automatic`: for that show the gauge that passes its line.
+- The `source` of the first shot is the one that backs the on-screen hook, not the most official one.
 - Vary the camera: at most half of the shots `push`.
 
 ## What the actions mean to a viewer

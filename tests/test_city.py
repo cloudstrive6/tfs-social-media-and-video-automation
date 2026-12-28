@@ -695,3 +695,19 @@ def test_a_warning_that_is_named_fills_its_gauge_and_a_board_does_not_say_no_twi
     assert first(kind="gauge", text="RED", action="stop_below")["action"] == "stop_below"
     assert first(kind="board", text="SIGNAL NO.", rows=["1: ID", "NO. 2: MEMO"])["rows"] == ["1: ID", "2: MEMO"]
     assert first(kind="board", text="ID", rows=["ID: ONE", "NO. 2: MEMO"])["rows"] == ["ID: ONE", "NO. 2: MEMO"]
+
+
+def test_two_towns_need_two_different_signs():
+    assert not [p for p in cd.shape_problems(_shot("two_towns", text="ID / MEMO", action="differ"), script(), {}) if "two_towns" in p]
+    for bad in ("ID", "ID / ID", "ID / ", "A / B / C", "X" * 21 + " / ID"):
+        assert any("two different signs" in p for p in cd.shape_problems(_shot("two_towns", text=bad), script(), {})), bad
+
+
+def test_rain_is_heard_where_it_is_seen_and_nowhere_else():
+    from tfs.media.city import sound
+    o = {"in_t": 0, "act_t": .5, "action": "worry", "text": "", "kind": "family"}
+    shot = lambda place, *things: {"place": place, "t0": 0.0, "t1": 3.0, "objects": list(things)}
+    heard = lambda *shots: [c["why"] for c in sound.cues({"shots": list(shots)}) if c["sound"].startswith("rain")]
+    assert heard(shot("street", o)) == []                                       # no storm in this story, so no rain is drawn
+    assert len(heard(shot("street", o), shot("street", o | {"kind": "storm", "action": "land"}))) >= 1
+    assert heard(shot("street", o | {"kind": "gauge", "text": "RED RAINFALL", "action": "pass_line"})) == ["rain falls behind the gauge"]

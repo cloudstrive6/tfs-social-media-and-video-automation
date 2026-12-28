@@ -14,5 +14,6 @@ This Short is filmed as a small model city at night, and these notes come before
 - When the dossier has two ladders for the same result (wind and rain), tell the one the Short is about in every step and give the other its own short line; never let the closing advice forget it.
 - End on the person of the opening, relieved, doing what they can now do (the child sleeps on). The last sentence is about them or the viewer, never a flat list of offices.
 - The on-screen hook is read alone, with the sound off: it names its subject (classes, a permit, a fee) and promises no more than the rule gives. At most 28 characters and 8 words.
+- The highest level of a ladder is said with `pataas` (No. 3 pataas), because the levels above it have the same result.
 - Name groups the way a family does (day care, kindergarten, high school, college). No initials that only officials use (ALS, TVI, ADM): leave that small group out, without `lang` or a word that shuts it out.
 - Say "LGU" as "LGU". Write every line so that something can be seen happening while it is said.

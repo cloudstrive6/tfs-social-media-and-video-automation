@@ -44,15 +44,20 @@ function bars({values = [], names = []}) { const g = new T.Group(), top = Math.m
 function person({look = 'staff'}) { const g = new T.Group(), p = K.person(look); p.scale.setScalar(1.75); g.add(p); g.idle = t => { p.position.y = Math.sin(t * 2.4) * .03; p.rotation.y = Math.sin(t * 1.1) * .16; }; g.does = {walk: (k, t) => { p.walk(k > 0 && k < 1 ? k * 16 : 0); p.position.x = lerp(-4.5, 0, k); p.rotation.y = k < 1 ? Math.PI / 2.4 : 0; }, raise: k => p.raise(k), worry: (k, t) => { p.mood(-k); p.arm(1, -2.25 * k, -.42 * k); p.nod(.14 * k, Math.sin(t * 2.6) * .14 * k, .1 * k); }, relief: k => { p.mood(lerp(-1, 1, k)); p.arm(1, -.4 * Math.sin(Math.PI * k), .16); p.nod(-.1 * k); }}; return g; }
 function group({}) { const g = new T.Group(), all = [-2.7, 0, 2.7].map((x, i) => { const p = K.person(['terno', 'barong', 'staff'][i]); p.scale.setScalar(i == 1 ? 1.65 : 1.45); p.position.set(x, 0, i == 1 ? .8 : 0); g.add(p); return p; }); g.idle = t => all.forEach((p, i) => p.rotation.y = Math.sin(t * 1.2 + i * 2) * .2); return g; }
 // a parent and a child with a school bag, under one umbrella outdoors: the viewer's own side of a story. Their faces and arms carry the feeling.
-function family({action = '', inside = false}) {
+// rain behind a thing, inside its own space, so it never crosses words and never moves the camera back
+function shower(g, x0, x1, top, z) {
+  const wet = new T.MeshBasicMaterial({color: '#a9cdf2', transparent: true, opacity: .7}), all = []; for (let i = 0; i < 40; i++) { const d = mesh(new T.BoxGeometry(.05, .75, .05), wet, [x0 + ((i * .618) % 1) * (x1 - x0), 1, z - (i % 5) * .22], [0, 0, -.16]); d.castShadow = false; all.push(d); g.add(d); }
+  const fall = t => all.forEach((d, i) => { d.position.y = top - .4 - ((t * 1.7 + i * .37) % 1) * (top - .9); }); fall(0); return fall;
+}
+function family({action = '', inside = false, wet = false}) {
   if (action == 'sleep' || action == 'rest') return bedside();
-  const g = new T.Group(), both = new T.Group(), a = K.person('terno'), c = K.person('staff'), u = new T.Group(), dry = !inside; a.scale.setScalar(1.5); a.position.set(1, 0, 0); c.scale.setScalar(1); c.position.set(inside ? -1.75 : -1.5, 0, .5);
+  const g = new T.Group(), both = new T.Group(), a = K.person('terno'), c = K.person('staff'), u = new T.Group(), dry = !inside, rain = wet && dry ? shower(g, -3.6, 3.6, 8, -1.6) : null; a.scale.setScalar(1.5); a.position.set(1, 0, 0); c.scale.setScalar(1); c.position.set(inside ? -1.75 : -1.5, 0, .5);
   c.add(box(1, 1.25, .6, mat('#c8402f'), [0, 2.05, -.72], undefined, .18), box(.14, 1, .1, mat('#c8402f'), [-.3, 2.15, .5], undefined, .04), box(.14, 1, .1, mat('#c8402f'), [.3, 2.15, .5], undefined, .04));
   const hold = () => dry && a.arm(-1, -1.35, -.12);                // the pole stands in this very hand, so it moves with the parent
   if (dry) { u.add(cyl(.05, .05, 3.5, mat('#8d95a3'), [0, 3.55, 0], undefined, 8), mesh(new T.ConeGeometry(2.3, .9, 8, 1, true), mat('#ffab3d', {flatShading: true, side: T.DoubleSide}), [0, 5, 0]), mesh(new T.SphereGeometry(.1, 10, 8), mat('#1c2536'), [0, 5.45, 0])); u.children[1].castShadow = false; u.position.set(-.68, 0, 1.02); a.add(u); hold(); }      // no shade on the faces: they carry the feeling
   both.add(a, c); g.add(both); let feel = [-.7, -.5], turn = [0, 0];
   const pose = (m, n, x = 0, y = 0) => { feel = [m, n]; turn = [x, y]; a.mood(m); c.mood(n); };
-  pose(-.7, -.4); g.idle = t => { c.rotation.y = .3 + Math.sin(t * 1.5) * .12 + turn[1]; a.rotation.y = -.2 + Math.sin(t * .9) * .07 + turn[0]; both.position.y = Math.abs(Math.sin(t * 2.2)) * .03; };
+  pose(-.7, -.4); g.idle = t => { rain?.(t); c.rotation.y = .3 + Math.sin(t * 1.5) * .12 + turn[1]; a.rotation.y = -.2 + Math.sin(t * .9) * .07 + turn[0]; both.position.y = Math.abs(Math.sin(t * 2.2)) * .03; };
   g.does = {
     turn_back: k => { both.rotation.y = Math.PI * k; pose(lerp(-.8, .3, k), lerp(-.4, .6, k)); },
     walk: (k, t) => { const q = k > 0 && k < 1 ? k * 14 : 0; a.walk(q); c.walk(q + 1); hold(); both.position.x = lerp(-3.5, 0, k); },
@@ -88,7 +93,7 @@ function gauge({text = ''}) {
   g.add(cyl(1.7, 2, .6, mat('#1c2536'), [-1.9, .3, 0], undefined, 36), fill, cyl(1.02, 1.02, 6.6, mat('#cfe2f2', {transparent: true, opacity: .22, roughness: .1}), [-1.9, 3.9, 0], undefined, 32), cyl(1.16, 1.16, .3, metal('#c9ced6'), [-1.9, 7.3, 0], undefined, 32)); for (let i = 0; i < 6; i++) g.add(box(.5, .09, .08, mat(C.cream), [-1.9, 1.5 + i * 1.05, 1.03]));
   g.add(box(text ? 3.4 : 2.9, .2, .24, K.glow(tone, .95), [text ? -1.35 : -1.9, line, 1.1])); if (text) { const s = slab(4.4, 1.7, .2, tone, (q, W, H) => { q.fillStyle = '#f4ecd9'; q.fillRect(0, 0, W, H); q.fillStyle = deep; q.textAlign = 'center'; const [z, l] = fit(q, text, W * .88, 170, 2); l.forEach((x, i) => q.fillText(x, W / 2, H / 2 + z * .36 + (i - (l.length - 1) / 2) * z * 1.06)); }, 880, .08); s.position.set(2.3, line - .85, .9); g.add(s, cyl(.1, .1, line - .8, metal('#c9ced6'), [2.3, (line - .8) / 2, .85]), cyl(.8, .9, .2, mat('#1c2536'), [2.3, .1, .85])); }
   const set = (h, over) => { fill.scale.y = h; fill.position.y = .6 + h / 2; liquid.emissive.copy(warm).lerp(hot, over); if (named) liquid.color.copy(liquid.emissive); }; let level = 1; g.idle = null;
-  g.does = {stop_below: (k, t) => set(lerp(.7, 2.7, k) + Math.sin(t * 5) * .05, 0), pass_line: (k, t) => set(lerp(.7, 5.7, k) + Math.sin(t * 5) * .05, ss(.68, .8, k))}; set(.7, 0); g.flat = !!text; return g;
+  g.does = {stop_below: (k, t) => set(lerp(.7, 2.7, k) + Math.sin(t * 5) * .05, 0), pass_line: (k, t) => set(lerp(.7, 5.7, k) + Math.sin(t * 5) * .05, ss(.68, .8, k))}; set(.7, 0); g.flat = !!text; g.tip = [-1.9, 7.6]; if (named) g.idle = shower(g, -3.6, 4.4, 7.4, -1.5); return g;
 }
 // a typhoon as the weather map draws it: a turning wheel of cloud with a dark eye, and rain on the houses under it
 function storm({}) {
@@ -99,6 +104,15 @@ function storm({}) {
   const drops = [], wet = new T.MeshBasicMaterial({color: '#9fc4ee', transparent: true, opacity: .75}); for (let i = 0; i < 44; i++) { const d = mesh(new T.BoxGeometry(.05, .7, .05), wet, [((i * 7.3) % 7.4) - 3.7, 0, ((i * 3.7) % 3.6) - 1.4], [0, 0, -.22]); d.castShadow = false; drops.push(d); g.add(d); }
   g.idle = t => { wheel.rotation.y = t * .9; drops.forEach((d, i) => { const f = (t * 1.9 + i * .37) % 1; d.position.y = 4.9 - f * 4.5; }); }; g.idle(0); return g;
 }
+// two town halls side by side, each with its own sign: one place decides one thing and the next another
+function two_towns({text = ''}) {
+  const g = new T.Group(), say = text.split('/').map(x => x.trim()), signs = [];
+  [-3.5, 3.5].forEach((x, i) => { const h = new T.Group(), wall = mat(['#cdbb98', '#8fb0c4'][i]), roof = mat(['#8d3226', '#2f5d57'][i], {flatShading: true}); h.position.x = x; g.add(h);
+    h.add(box(5.4, .3, 3.4, mat('#5d6678'), [0, .15, 0]), box(4.8, 2.7, 2.4, wall, [0, 1.65, -.2]), mesh(new T.ConeGeometry(3.7, 1.3, 4), roof, [0, 3.65, -.2], [0, Math.PI / 4, 0]), box(1, 1.5, .1, mat('#2a1a10'), [0, 1.05, 1.03]));
+    for (const c of [-2, -1.1, 1.1, 2]) h.add(cyl(.15, .17, 2.6, mat('#efe6d2'), [c, 1.6, 1.35], undefined, 14)); for (const w of [-1.6, 1.6]) h.add(box(.7, .8, .08, K.glow('#ffd98a', .7), [w, 1.8, 1.03]));
+    h.children[2].scale.z = .72; const col = ['#c8402f', '#27638a'][i], s = slab(6.2, 2.5, .24, col, (q, W, H) => { q.fillStyle = col; q.fillRect(0, 0, W, H); q.strokeStyle = '#ffe9c9'; q.lineWidth = 14; q.strokeRect(22, 22, W - 44, H - 44); q.fillStyle = '#fff'; q.textAlign = 'center'; const [z, l] = fit(q, say[i] ?? '', W * .86, 210, 2); l.forEach((v, j) => q.fillText(v, W / 2, H / 2 + z * .36 + (j - (l.length - 1) / 2) * z * 1.06)); }, 1000, .1); s.position.set(0, 6, .3); h.add(s, cyl(.09, .09, 1.3, metal('#c9ced6'), [-1.4, 4.2, .2]), cyl(.09, .09, 1.3, metal('#c9ced6'), [1.4, 4.2, .2])); signs.push(s); });
+  g.does = {differ: k => signs.forEach((s, i) => s.scale.setScalar(1 + .06 * Math.sin(Math.PI * clamp(k * 2 - i))))}; g.flat = true; return g;
+}
 // two to four short lines side by side, lit one after the other: the thing a viewer wants to keep
 function board({text = '', rows = [], rows_t = null}) {
   const w = 8, h = 1.5 + rows.length * 1.5, c = document.createElement('canvas'); c.width = 1200; c.height = Math.round(1200 * h / w); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; let now = '';
@@ -107,7 +121,7 @@ function board({text = '', rows = [], rows_t = null}) {
     rows.forEach((r, i) => { const on = lit[i], y = top + i * each, k = r.indexOf(':'), L = k < 0 ? '' : r.slice(0, k).trim(), Q = r.slice(k + 1).trim(); q.fillStyle = on ? '#27406e' : '#16223c'; q.beginPath(); q.roundRect(22, y + 8, W - 44, each - 16, 26); q.fill(); const mid = y + each / 2; q.textAlign = 'left'; if (L) { q.font = `800 ${names}px M`; q.fillStyle = on ? '#ffd27a' : '#7384a5'; const a = wrapText(q, L, W * .37); a.forEach((x, j) => q.fillText(x, 60, mid + names * .36 + (j - (a.length - 1) / 2) * names * 1.05)); } const [b, l] = fit(q, Q, L ? W * .48 : W * .88, 100, 2); const bb = Math.min(b, each / l.length * .62); q.font = `800 ${bb}px M`; q.fillStyle = on ? '#ffffff' : '#7384a5'; l.forEach((x, j) => q.fillText(x, L ? W * .46 : 60, mid + bb * .36 + (j - (l.length - 1) / 2) * bb * 1.08)); }); t.needsUpdate = true; };
   const g = new T.Group(), f = new T.Mesh(new T.PlaneGeometry(w - .2, h - .2), new T.MeshStandardMaterial({map: t, roughness: .9, emissive: '#fff', emissiveMap: t, emissiveIntensity: .45})); f.position.set(0, h / 2 + .5, .22); g.add(box(w, h, .4, mat('#cfc4ae'), [0, h / 2 + .5, 0], undefined, .15), f, box(5, .5, 1.8, mat('#4c2516'), [0, .25, 0], undefined, .1)); draw(rows.map(() => false)); g.flat = true; g.act = (k, t) => draw(rows.map((_, i) => rows_t ? t >= rows_t[i] : i < Math.floor(k * rows.length + .999))); return g;
 }
-export const PROPS = {turn_sign, gauge, family, storm, board, document: document_, receipt, id_card, phone, calendar, coins, cash, clock, padlock, scale, gate, gavel, ballot, book, key, house: homeModel, jeepney, medkit, megaphone, hardhat, rice, envelope, signpost, bars, person, group};
+export const PROPS = {two_towns, turn_sign, gauge, family, storm, board, document: document_, receipt, id_card, phone, calendar, coins, cash, clock, padlock, scale, gate, gavel, ballot, book, key, house: homeModel, jeepney, medkit, megaphone, hardhat, rice, envelope, signpost, bars, person, group};
 // a stamp, a tick or a cross that comes down on any object
 export function mark(kind, text, colour) {
   const g = new T.Group(), col = {green: '#1f8a58', red: '#c8402f', amber: '#b9720f'}[colour] ?? '#c8402f'; let d;
