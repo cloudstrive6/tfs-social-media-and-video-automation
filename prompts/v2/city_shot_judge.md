@@ -10,6 +10,9 @@ Give one verdict for every shot, no more and no fewer. Refuse a shot (`ok` false
   lock that is about to open or shut may still stand the other way at the early moment, when it is done by the middle one, and a row not yet said is meant to be dim. Rows listed in
   `rows_taught_in_an_earlier_shot` were said before, so they are lit from the start and that is right;
 - the words name a thing to look at or a person who acts, and the picture shows something else instead (the narrator says to check the LGU, and only a sleeping child is seen);
+- a gauge named for a warning stands under its line when the shot ends, unless the words say that the limit is not reached;
+- the place belongs to other people than the ones the words are about (high school told in a market), or a label points at a thing instead of the person it names;
+- the person whose question was answered with no stands later beside a sign that says yes, or the other way round;
 - a sign states a rule and leaves out its limit (and below, and up, only);
 - a tick stands on something the viewer is only told to check, so it reads as approved or all clear;
 - the main object cannot be told at a glance on a phone, or is hidden, cut off or too small;

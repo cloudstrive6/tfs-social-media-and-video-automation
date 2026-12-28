@@ -124,10 +124,47 @@ def test_an_item_that_cannot_be_built_gives_way_to_its_stand_in(tmp_path, monkey
         assert plan["shots"][1]["objects"][0]["kind"] == kind and [m["name"] for m in plan["made"]] == ([] if made is None else ["road_cone"])
 
 
-def test_more_than_two_new_items_are_refused():
+def test_more_than_four_new_items_are_refused():
     d = good()
-    d.new = [_new(), _new().model_copy(update={"name": "b_b_b"}), _new().model_copy(update={"name": "c_c_c"})]
-    assert any("at most 2" in p for p in cd.shape_problems(d, script(), {}))
+    d.new = [_new().model_copy(update={"name": n * 3}) for n in "abcde"]
+    assert any("at most 4" in p for p in cd.shape_problems(d, script(), {}))
+    d.new = d.new[:4]
+    assert not any("at most 4" in p for p in cd.shape_problems(d, script(), {}))
+
+
+def test_four_new_items_is_the_limit_of_the_whole_video_and_a_failed_one_is_not_asked_again(tmp_path, monkeypatch):
+    import threading
+    import time
+    monkeypatch.setattr(library, "data_dir", lambda: tmp_path / "data")
+    looks, asked, left, busy, most, gate = iter([["shot 1: seen on its picture: wrong"], []]), [], [], [], [], threading.Lock()
+    monkeypatch.setattr(cd, "look", lambda *a: next(looks, []))
+    ok = lambda user: sd.PlanCheck(verdicts=[sd.Verdict(where=ln["where"], ok=True, why="") for ln in json.loads(user)["lines"]])    # noqa: E731
+
+    def call(user):
+        left.append(json.loads(user)["most_new_items"])
+        d = good()
+        if len(left) < 3:
+            names = ["aaa", "bbb", "ccc"] if len(left) == 1 else ["aaa", "ddd", "eee"]
+            d.new = [_new().model_copy(update={"name": n}) for n in names]
+            for s, n in zip((1, 4, 7), names):
+                d.shots[s].things = [cd.Thing(kind=n)]
+        return d
+
+    def build(new, work):
+        with gate:
+            asked.append(new.name)
+            busy.append(1)
+            most.append(len(busy))
+        time.sleep(0.05)
+        with gate:
+            busy.pop()
+        return None
+    words, starts, total = timing()
+    seen = []
+    monkeypatch.setattr(cd.log, "warning", lambda *a: seen.append(a[0] % a[1:]))
+    cd.design({"id": "sample-city"}, script(), DOSSIER, words, starts, total, HOOK, tmp_path, call=call, check=ok, judge=None, build=build)
+    assert sorted(asked) == ["aaa", "bbb", "ccc"] and left == [4, 1, 1] and max(most) == 2
+    assert any("only 1 more" in x and "could not be built" in x for x in seen)
 
 
 def test_only_the_shots_that_changed_are_drawn_again():
@@ -725,3 +762,232 @@ def test_a_caption_keeps_a_number_with_its_word_and_its_lines_even():
     assert said("Hindi pa awtomatikong suspendido ang Grade 3.") == [["Hindi pa awtomatikong", "suspendido ang Grade 3."]]      # the "not" stays on the screen
     assert said("Matutulog pa ang bata.") == [["Matutulog pa", "ang bata."]]
     assert not any(ln[0].isdigit() for c in said("Kapag umabot na sa Signal No. 2 ang bagyo at Grade 3 ang bata mo.") for ln in c)
+
+
+def _captions(text: str, step: float = 0.3) -> list[str]:
+    words = [{"w": w, "t0": i * step, "t1": i * step + .2} for i, w in enumerate(text.split())]
+    return [" ".join(w["w"] for ln in c["lines"] for w in ln) for c in cd.captions(words, [], 99)]
+
+
+def test_a_caption_never_parts_an_if_from_its_clause():
+    said = _captions("Signal at warning ang tingnan mo: kapag sakop kayo, suspendido na kahit walang post.")
+    assert not any(c.split()[-1] in ("kapag", "kung") for c in said) and any("kapag sakop kayo, suspendido" in c for c in said), said
+    assert any(c.startswith("Paano kung Signal No. 1") for c in _captions("Paano kung Signal No. 1 pero Grade 9 siya?"))
+
+
+def test_a_rainfall_warning_fills_its_gauge_and_its_rain_is_heard():
+    from tfs.media.city import sound
+    d = _shot(kind="gauge", text="RAINFALL WARNING")
+    s = next(s for s in _plan(d)[0]["shots"] if any(o["kind"] == "gauge" for o in s["objects"]))
+    assert next(o for o in s["objects"] if o["kind"] == "gauge")["action"] == "pass_line"
+    assert "rain falls behind the gauge" in [c["why"] for c in sound.cues({"shots": [s]})]
+
+
+def test_so_many_levels_are_shown_as_so_many_steps():
+    three = _shot(kind="levels", action="count", start=1, end=3)
+    assert any("does not say that number" in p for p in _plan(three)[1])                # nobody says three in that line
+    assert any("2 to 5" in p for p in cd.shape_problems(_shot(kind="levels", action="count", end=9), script(), {}))
+    words = [{"w": w, "t0": i * .4, "t1": i * .4 + .3} for i, w in enumerate("Tatlong antas lang yon.".split())]
+    one = script().model_copy(update={"scenes": [script().scenes[0].model_copy(update={"text": "Tatlong antas lang yon."})]})
+    d = cd.CityDesign(labels=[], keys=[], shots=[cd.CityShot(script_scene=one.scenes[0].id, place="rooftop", camera="low", source="S1", things=[cd.Thing(kind="levels", action="count", end=3)])])
+    assert not any("levels" in p for p in cd.make_plan(d, one, words, [0.0], 2.0, "sample-x", "", {})[1])
+
+
+def _line(said: str, place: str, **thing) -> list[str]:
+    words = [{"w": w, "t0": i * .4, "t1": i * .4 + .3} for i, w in enumerate(said.split())]
+    one = script().model_copy(update={"scenes": [script().scenes[0].model_copy(update={"text": said})]})
+    d = cd.CityDesign(labels=[], keys=[], shots=[cd.CityShot(script_scene=one.scenes[0].id, place=place, camera="low", source="S1", things=[cd.Thing(**thing)])])
+    return cd.make_plan(d, one, words, [0.0], len(words) * .4 + .2, "sample-x", "", {})[1]
+
+
+def test_a_place_belongs_to_the_people_of_its_line():
+    said = "Signal No. 2, pati elementary at high school."
+    assert any("belong to" in p for p in _line(said, "market", kind="person"))
+    assert not any("belong to" in p for p in _line(said, "classroom", kind="person") + _line("Sa palengke bukas pa.", "market", kind="person"))
+
+
+def test_a_bare_paper_is_not_held():
+    said = "Ayon sa executive order ng pangulo, awtomatiko ang suspension."                 # 3.4 seconds
+    assert any("only a heading" in p for p in _line(said, "desk", kind="document", text="EXECUTIVE ORDER"))
+    assert not any("only a heading" in p for p in _line("Ayon sa executive order,", "desk", kind="document", text="EXECUTIVE ORDER"))
+    assert not any("only a heading" in p for p in _line(said, "desk", kind="document", text="EXECUTIVE ORDER", words_taken_off=True))
+    d = _shot(kind="document", text="MEMO", words_taken_off=True)
+    assert not any(o.words_taken_off for s in cd.tidy(d, script(), DOSSIER, {}).shots for o in s.things)      # only code may say so
+
+
+def test_the_child_is_as_old_as_the_one_asked_about():
+    def of(text):
+        return cd.child_size(script().model_copy(update={"scenes": [script().scenes[0].model_copy(update={"text": text})]}))
+    assert of("Signal No. 2, pati high school. Paano kung Signal No. 1 pero Grade 9 siya? Hindi pa.") == 1
+    assert of("Signal No. 1 lang, Grade 3 ang anak mo: may pasok ba?") == 0 and of("Signal No. 2, pati high school.") == 0
+
+
+def test_the_last_line_speaks_to_the_parent():
+    from tfs.agents import writers
+    def last(text):
+        s = script()
+        return writers.story_problems(s.model_copy(update={"scenes": [*s.scenes[:-1], s.scenes[-1].model_copy(update={"text": text})]}))
+    assert any("Patulugin mo muna siya." in p for p in last("Matulog muna siya."))
+    assert not any("Patulugin" in p for p in last("Patulugin mo muna siya."))
+
+
+def test_the_storm_signal_in_the_library_passes_the_checks_of_a_new_item():
+    item = library.built()["signal_mast"]
+    assert item["levels"] == 5 and item["has_text"] and cb.code_problems(item["code"], "object", True, 5) == []
+
+
+def test_weather_never_stands_in_a_room():
+    d = _shot(kind="storm")
+    for place, wrong in (("classroom", True), ("bedroom", True), ("street", False)):
+        d.shots[4].place = place
+        assert any("never inside a room" in p for p in cd.shape_problems(d, script(), library.built())) is wrong, place
+
+
+def test_a_line_is_called_garbled_only_when_no_ear_hears_it(monkeypatch):
+    import types
+
+    import numpy as np
+
+    from tfs import qa
+    s = _script("Huwag mo munang gisingin ang anak mo.", "Signal number three, pati college.")
+    hears = {"a": "Huwag mo munang gisingin ang anak mo.", "b": "wala"}
+    asked = []
+
+    def ear(model=""):
+        def go(*a, **k):
+            asked.append(model)
+            return [types.SimpleNamespace(text=hears[model])], None
+        return types.SimpleNamespace(transcribe=go)
+    monkeypatch.setattr(qa, "_whisper", ear)
+    monkeypatch.setattr(qa, "audio16k", lambda m: np.zeros(64000, dtype=np.float32))
+    monkeypatch.setattr(qa, "duration", lambda m: 4.0)
+    monkeypatch.setattr(qa, "transcribe_scenes", lambda *a: ["o gomo na", "sinal pati"])
+    sent = []
+    monkeypatch.setattr(qa.llm, "structured", lambda role, user, model: sent.append(user) or model(scenes=[], summary="ok"))
+    qa.proofread(s, [0.0, 2.0], "v.wav", ["a", "b"])
+    assert asked == ["a", "a", "b"] and "gisingin" not in sent[0] and "college" in sent[0]      # the first line is cleared, the second still goes to the judge
+    asked.clear()
+    qa.proofread(s, [0.0, 2.0], "v.wav")
+    assert asked == [] and "gisingin" in sent[1]                                                # every other look is reviewed as before
+
+
+# ---------------------------------------------------------------- the rehearsal that refused its own plan (2026-12-29)
+def test_a_level_follows_the_number_on_its_own_plate():
+    d = _shot(kind="signal_mast", text="SIGNAL NO. 2")
+    o = cd.tidy(d, script(), DOSSIER, library.built()).shots[4].things[0]
+    assert (o.action, o.end) == ("count", 2)
+    assert cd.tidy(_shot(kind="signal_mast", text="SIGNAL"), script(), DOSSIER, library.built()).shots[4].things[0].action == "land"      # no number, no guess
+
+
+def test_words_too_small_bring_the_camera_nearer_and_ask_no_new_plan():
+    d = good()
+    d.shots[1].camera, d.shots[1].move = "top", [0, 0, 10, 10, 1, 1]
+    near = cd.nearer(d, ["shot 2: the words on document are 17 pixels tall and need 34: a larger plate"])
+    assert near.shots[1].camera == "close" and near.shots[1].move == [] and d.shots[1].camera == "top"
+    assert cd.nearer(d, ["shot 2: seen on its picture: wrong"]) is None
+
+
+def test_a_sign_refused_in_the_last_plans_leaves_and_the_rest_stays():
+    d = good()
+    said = "shot 7 object 2 (id_card) text ('NATIONAL ID'): the plan checker refused it: no"
+    assert cd.without_refused(d, [said]) is None                                            # earlier, the planner mends it
+    made, gone = cd.without_refused(d, [said], True, HOOK)
+    assert [o.kind for o in made.shots[6].things] == ["person"] and gone == ["shot 7 object 2 (id_card) text"]
+    alone, _ = cd.without_refused(d, ["shot 2 object 1 (document) text ('MEMO'): refused"], True, HOOK)
+    assert alone.shots[1].things == [] and alone.shots[1].camera == "wide"
+    d.shots[4].things = [cd.Thing(kind="board", text="ALL RULES", rows=["A: B", "C: D"])]
+    b = ["shot 5 object 1 (board) text ('ALL RULES'): refused"]
+    made, _ = cd.without_refused(d, b, True, "NO CLASS? SIGNAL OR WARNING")
+    assert made.shots[4].things[0].text == "NO CLASS?" and cd.without_refused(made, b, True, "NO CLASS? SIGNAL OR WARNING") is None
+
+
+def test_no_caption_begins_with_a_word_that_leans_on_the_one_before():
+    said = _captions("kapag sakop kayo, suspendido na kahit walang post.")
+    assert said[0].endswith("suspendido na") and said[1] == "kahit walang post.", said
+
+
+def test_steps_carry_no_number_card():
+    d = _shot(kind="levels", action="count", end=3)
+    d.shots[4].card_big, d.shots[4].card_small = "3", "MECHANISMS"
+    assert any("leave the card out" in p for p in cd.shape_problems(d, script(), {}))
+    assert cd.tidy(d, script(), DOSSIER, {}).shots[4].card_big == ""                        # and no try is spent on it
+
+
+# ---------------------------------------------------------------- the blind reviewer's notes (2026-12-29)
+def test_a_graver_warning_stands_higher():
+    js = (library.ROOT / "engine/runtime/city/props.js").read_text(encoding="utf-8")
+    y, o, r = (float(x) for x in re.search(r"YELLOW: ([\d.]+), ORANGE: ([\d.]+), RED: ([\d.]+)\}\[named", js).groups())
+    assert y < o < r and "over = line + .5" in js
+
+
+def test_people_are_never_away_for_long():
+    d = good()
+    for s in d.shots[2:7]:
+        s.place, s.things = "street", [cd.Thing(kind="signpost", text="ID")]
+    assert any("shots 2 to 6 show nobody" in p for p in cd.shape_problems(d, script(), {}))
+    d.shots[4].things = [cd.Thing(kind="pupils", action="count", end=2)]
+    assert not any("show nobody" in p for p in cd.shape_problems(d, script(), {}))
+
+
+def test_a_sign_says_what_is_added_or_how_far_it_goes():
+    assert any("never both" in p for p in cd.shape_problems(_shot(kind="signpost", label="PLUS HIGH SCHOOL AND BELOW"), script(), {}))
+    assert not any("never both" in p for p in cd.shape_problems(_shot(kind="signpost", label="HIGH SCHOOL AND BELOW"), script(), {}))
+
+
+def test_a_failed_item_leaves_time_for_a_new_plan(tmp_path, monkeypatch):
+    """The jeepney rehearsal (2026-12-29): the items failed on the last plans, and one plan was left to do without them."""
+    ok = lambda user: sd.PlanCheck(verdicts=[sd.Verdict(where=ln["where"], ok=True, why="") for ln in json.loads(user)["lines"]])    # noqa: E731
+    monkeypatch.setattr(cd, "look", lambda *a: [])
+    words, starts, total = timing()
+    asked = []
+
+    def call(user):
+        asked.append(1)
+        d = good()
+        if len(asked) == cd.ATTEMPTS:                            # the first plan that passes needs an item, and it cannot be built
+            d.new = [cd.NewItem(name="road_cone", type="object", about="a road cone", brief="a road cone", stand_in="no_such_thing")]
+            d.shots[1].things = [cd.Thing(kind="road_cone")]
+        elif len(asked) < cd.ATTEMPTS + 2:
+            d.shots[1].things = [cd.Thing(kind="no_such_thing")]
+        return d
+
+    real = cd.shape_problems
+    monkeypatch.setattr(cd, "shape_problems", lambda d, *a: [p for p in real(d, *a) if "stand_in" not in p])
+    cd.design({"id": "sample-city"}, script(), DOSSIER, words, starts, total, HOOK, tmp_path, call=call, check=ok, judge=None, build=lambda new, work: None)
+    assert len(asked) == cd.ATTEMPTS + 2 <= cd.ATTEMPTS + cd.AFTER
+
+
+def test_two_failed_items_with_one_stand_in_stand_there_once():
+    d = good()
+    d.shots[1].things = [cd.Thing(kind="school_van", text="SCHOOL SERVICE"), cd.Thing(kind="tour_bus", text="TOURIST BUS")]
+    s = cd.without_new(d, {"school_van": "jeepney", "tour_bus": "jeepney"}).shots[1]
+    assert [(o.kind, o.text, o.label) for o in s.things] == [("jeepney", "", "SCHOOL SERVICE")]
+
+
+def test_an_empty_room_is_no_picture_of_a_line():
+    d = good()
+    d.shots[7].things, d.shots[7].camera = [], "wide"
+    assert any("empty home" in p for p in _plan(d)[1])
+
+
+def test_words_too_small_on_a_phone_come_off():
+    made = cd.without_small_words(good(), ["shot 8: the words on phone are 21 pixels tall and need 34: a larger plate"])
+    assert made.shots[7].things[0].text == "" and _plan(made)[1] == [] and cd.shape_problems(made, script(), {}) == []
+
+
+def test_a_rainfall_warning_is_named_with_its_colour():
+    assert any("its colour" in p for p in cd.shape_problems(_shot(kind="phone", text="RAINFALL WARNING"), script(), {}))
+    assert not any("its colour" in p for p in cd.shape_problems(_shot(kind="phone", text="RED RAINFALL WARNING"), script(), {}))
+
+
+def test_the_local_government_is_shown_only_when_it_is_named():
+    assert any("(lgu)" in p for p in _plan(_shot(kind="lgu", action="decide"))[1])
+
+
+def test_the_map_marks_only_places_the_narrator_names():
+    d = good()
+    d.shots[6].place, d.shots[6].things, d.shots[6].map_places = "map", [], ["Cebu City"]
+    assert any("marks Cebu City" in p for p in cd.shape_problems(d, script(), {}))
+    said = script()
+    said.scenes[4].text += " Sa Cebu ito."
+    assert not any("marks Cebu City" in p for p in cd.shape_problems(d, said, {}))

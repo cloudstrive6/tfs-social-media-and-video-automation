@@ -25,7 +25,9 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
 - `t` is in seconds. `k.mat` options are those of `MeshStandardMaterial` (`roughness`, `metalness`, `flatShading`, `transparent`, `opacity`). The
   camera looks slightly down on an object, from 5 to 25 degrees.
 - Y is up, one unit is about half a metre for a place. The front faces +z, where the camera is.
-- Object: stands on y = 0, centred on x = 0, 5 to 7 tall or 5 to 8 wide, at most 4 deep. It is seen alone and must be known
+- Object: stands on y = 0, centred on x = 0, 5 to 7 tall or 5 to 8 wide, at most 4 deep. A vehicle, a machine or a small
+  building is a model of a big thing: 9 to 12 wide, 6 to 7.5 tall, floor and windows above the head of a standing figure (3.7), or it reads as a toy or a cart; a bus or a train car up to 15 wide. Seen from its
+  side, turned a little. Its words go on one plate on the side panel below the windows, never on a board above the windscreen, whatever the brief says: code needs large letters. An object is seen alone and must be known
   at a glance on a phone: a strong outline, 2 to 4 main colours, the two or three features that make it that thing, slightly
   larger than life. Build it from 12 to 80 pieces.
 - Place, outdoors: only the building or the site itself, up to 46 wide, 16 tall and 20 deep, on y = 0. Ground, road, night
@@ -37,6 +39,9 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
   rain or snow, kept away from x = -6 to 6. Many small pieces of one kind (rain, waves) go in one `k.T.InstancedMesh`.
 - Place, indoors: the furniture and fittings at the back of a room, up to 40 wide, 18 tall and 10 deep. Floor, wall and light
   are already there. Leave the middle front empty: objects stand there.
+  The inside of a vehicle (a jeepney, a bus, a train) is a stage set: roof, near side and near seats cut away. Build only the far wall with its row of windows and warm strip light, one long
+  bench along it at sitting height with people side by side, handrails and the floor, 24 to 34 wide and 9 to 12 tall, so the viewer stands inside. Never a closed box seen from outside, even when the brief speaks of two
+  benches facing each other: the near one is behind the camera.
 - Rounded, matt and simple, like painted wooden models. No thin wires, nothing floating
   unless the brief says it floats (then let rain, a pole or a soft shadow shape tie it to the ground), no two faces in the same plane.
 - Movement, when it helps: `g.act = (q, t) => { ... }` with q from 0 to 1 at its moment, and `g.idle = t => { ... }` for a

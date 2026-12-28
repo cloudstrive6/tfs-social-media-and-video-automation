@@ -44,6 +44,21 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   level brings somebody in, the sign holds that level too. Code refuses a sign that drops a limit, and a board that leaves out a level already named. A row said in an earlier shot is lit from the start.
   When the narrator says `pati`, that level adds to the ones before it, and every such row says so (HIGH SCHOOL AND BELOW, PLUS COLLEGE), never a bare list (ELEMENTARY, HIGH SCHOOL).
   Never sum up a rule with a board of short rows (SIGNAL: AUTOMATIC, RAINFALL WARNING: AUTOMATIC): without the levels each row is false. Show the thing to check instead (a gauge, a phone).
+- The place belongs to the people of the line: elementary, high school and college are told in the `classroom` or outside the `school`, never in a market or a bank. Code refuses the rest.
+- A line that only says how many levels or steps there are (`tatlong antas`) is `levels`, with `end` that number. Three people standing there do not say three levels. It carries no number card.
+- A paper with only a heading is on for at most 2.4 seconds, while the narrator names it. Its heading is the kind of paper (EXECUTIVE ORDER), never its number: the foot of the shot shows that. At the words that say what it does (`awtomatiko`), cut to that happening: the signal goes up, the gate closes by itself, the
+  phone stays without a post. Viewers left at a still paper twice.
+- When the rule names groups of people, show those people: `pupils` with `end` 1, 2, 3 as each age is added. Their `label` names the condition and the group together (`NO. 2: UP TO HIGH SCHOOL`), so the picture is right without the voice and without the shot before it: never a
+  bare `HIGH SCHOOL AND BELOW`, never a word that leans on an earlier sign (PLUS, ALSO). At most 4 shots in a row without a person.
+- A ladder of three or more levels walked through with people ends on the whole ladder: the last level is shown on the `board` with every row, so there is one picture a viewer can save.
+- People act what the line says: no class is `pupils` with `cheer` or `leave`, never a row that only stands. `kahit walang post` is a phone with no words and the action `cross`, or a family that turns for home.
+  A decision that waits on the local government is `lgu` with `decide`; `two_towns` is only for towns that decide differently.
+- The person of the question (`GRADE 9`) got an answer. Later they never stand beside a sign that says the opposite (CLASSES SUSPENDED after "not yet"): a silent viewer takes it as their answer. There, show the
+  condition itself (the mast, the warning on the phone) or other people (`pupils`, `leave`).
+- The main takeaway is never a sign alone: put the `family` beside it, or show the thing they check.
+- `signal_mast` in the library is the storm signal: its action is `count`, `end` is the level being said, and its `text` is SIGNAL NO. 1 and so on.
+- Words on a phone, a mast or a paper need a near camera (`close`, `low`, `push`): from the `top` or a `slide` nobody can read them.
+- A heading of a board says what brings the rule about (AUTOMATIC: BY STORM SIGNAL), never the whole subject (WHEN CLASSES ARE SUSPENDED), when other causes exist.
 - When nothing reaches the limit, show it: a `gauge` with `stop_below`. When something reaches it, `pass_line`.
 - When one town, office or person may differ from the next, both are seen in one picture (`two_towns`, with the camera `close`, so that its two signs are large), never one of them alone.
 - When the narrator answers a question, the answer is on a sign in that shot (NOT AUTOMATIC beside the family), so that it is read with the sound off.
@@ -71,7 +86,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   - Never the same place and camera twice running. No place in more than a third of the shots.
   - `move`: normally empty. For a camera move of your own, six numbers: turn from and to (-50 to 50 degrees), height from and to (3 to 60
     degrees), distance from and to (1 = fills the screen; 1 to 2.2, then 1 to 1.6).
-  - `map_places`: only for the place `map`, 1 to 3 provinces, regions or cities the material names; when it names none, do not use the map. `lit`: only for `chamber`.
+  - `map_places`: only for the place `map`, 1 to 3 provinces, regions or cities the narrator names; when it names none, do not use the map. `lit`: only for `chamber`.
   - `card_big` (at most 9 characters) with `card_small` (at most 34): one number that matters, on at most 2 shots. `card_cue`: when it comes.
   - `source`: the id of the source behind what is said. Every shot has one. For the viewer's own situation or the closing question, name the
     source of the rule it is about.
@@ -88,7 +103,8 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - `new`: at most `most_new_items` things the library does not have. Before you choose shots, go through the script and list what can be seen in
   it: the weather, the disaster, the object, the place. When the library has nothing that shows one of these, and a phrase or the whole Short is
   about it, ask for it here: a sign or a phone with its name on it is not a picture of it. Ask first for what the whole Short is about, then for a
-  place people know at once. Ask for nothing the library already shows well. Give `name` (small letters and underscores), `type` (object or place), `indoors`, `has_text` (true for an object that must carry
+  place people know at once. Every script has its own world: build its own place and its own main object before you reuse a
+  street or a sign that only comes near. Ask for nothing the library already shows well. Give `name` (small letters and underscores), `type` (object or place), `indoors`, `has_text` (true for an object that must carry
   words of the plan, given as its `text`), `levels` (2 to 5 when it stands at one of so many levels, such as a rain gauge with three warnings; else 0), `about` in one line, a `brief`
   of 40 to 90 words (shape, colours, the two or three features that make it known at a glance, what moves), and `stand_in`, the library
   item that would still picture the same words if the new one cannot be built. Use the name in your shots like any other. An item already in `library` is not new.

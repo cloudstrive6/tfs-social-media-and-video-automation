@@ -1,0 +1,10 @@
+{
+ "name": "signal_mast",
+ "type": "object",
+ "indoors": false,
+ "about": "the storm signal of the weather bureau: a tall mast with five numbered arms, a red pennant at the signal that is up, rain behind it, and its `text` on the plate",
+ "has_text": true,
+ "levels": 5,
+ "moves": true,
+ "passed": true
+}

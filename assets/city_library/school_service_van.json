@@ -1,0 +1,10 @@
+{
+ "name": "school_service_van",
+ "type": "object",
+ "indoors": false,
+ "about": "a white school service van with its text on the side panel",
+ "has_text": true,
+ "levels": 0,
+ "moves": true,
+ "passed": true
+}

@@ -15,6 +15,8 @@ Pass it (`ok` true) only when all of these hold:
 
 The camera, the framing, the dark bands at the top and foot of the picture (kept for captions), the passers-by and the glowing road
 are not the builder's: say nothing about them. Flood water is painted blue-grey in this look, never brown, and thin pale
-rings mark where things stand in it: that is right as it is. Judge it as a small painted model, not as a photo: ask whether it is known at once and whether anything is broken. A better finish, more detail or
+rings mark where things stand in it: that is right as it is. The inside of a vehicle is a stage set with its roof and near side cut away: right as well, and only its far bench is shown, whatever the brief says. A
+vehicle must be clearly taller than the standing figure, but it is a model: its true size is not asked, and
+its words stand on one large plate on its side: right as well. Judge it as a small painted model, not as a photo: ask whether it is known at once and whether anything is broken. A better finish, more detail or
 richer light is not a reason to refuse. Do not refuse for small matters of taste. When you refuse, give at most four `problems`, each saying what is wrong and what to
 change in shapes, sizes, colours or places, so the builder can fix it without seeing the pictures.

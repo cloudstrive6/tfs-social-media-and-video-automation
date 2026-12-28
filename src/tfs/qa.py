@@ -26,6 +26,9 @@ from .media.tts import clean, duration
 from .models import AudioQA, ReviewReport, Script, ShotList, VisualQA
 
 log = logging.getLogger(__name__)
+SECOND_EARS = ["large-v3-turbo", "medium"]               # Night City Diorama only, while it is on trial
+
+
 def cfg() -> dict:
     return channel()["quality"].get("review", {})
 
@@ -48,9 +51,9 @@ def scene_match(expected: str, heard: str) -> float:
 
 
 @lru_cache
-def _whisper():
+def _whisper(model: str = ""):
     from faster_whisper import WhisperModel
-    return WhisperModel(cfg().get("whisper_model", "small"), device="cpu", compute_type="int8")
+    return WhisperModel(model or cfg().get("whisper_model", "small"), device="cpu", compute_type="int8")
 
 
 def proper_nouns(script: Script) -> str:
@@ -114,7 +117,28 @@ def transcribe_scenes(media: Path, bounds: list[float], hints: str = "") -> list
     return out
 
 
-def proofread(script: Script, starts: list[float], video: Path) -> tuple[dict[str, str], list[str], str, list[str]]:
+def listen_again(rows: list[dict], script: Script, bounds: list[float], media: Path, ears: list[str]) -> None:
+    """Lines the first speech model did not recognise, heard by others; each keeps its best hearing. One model alone called two good
+    lines garbled and failed a Short whose voice was fine to the channel owner (2026-12-28)."""
+    import numpy as np
+
+    audio, hints, order = audio16k(media), proper_nouns(script), {s.id: i for i, s in enumerate(script.scenes)}
+    for ear in ears:
+        for r in (r for r in rows if r["match"] < cfg().get("min_scene_match", 0.8)):
+            i = order[r["scene_id"]]
+            piece = audio[max(0, int((bounds[i] - 0.15) * 16000)):int((bounds[i + 1] + 0.1) * 16000)]
+            try:
+                said, _ = _whisper(ear).transcribe(np.pad(piece, 4800), language=cfg().get("whisper_language") or None, beam_size=5,
+                                                   hotwords=hints or None, condition_on_previous_text=False)
+                heard = " ".join(s.text.strip() for s in said).strip()
+            except Exception as e:                         # a model that cannot be fetched leaves the first hearing as it is
+                log.warning("second listening with %s failed: %s", ear, e)
+                break
+            if (match := round(scene_match(r["expected"], heard), 2)) > r["match"]:
+                r |= {"heard": heard, "match": match}
+
+
+def proofread(script: Script, starts: list[float], video: Path, ears: list[str] = ()) -> tuple[dict[str, str], list[str], str, list[str]]:
     total = duration(video)
     heard = transcribe_scenes(video, starts + [total], proper_nouns(script))
     rows = []
@@ -122,6 +146,8 @@ def proofread(script: Script, starts: list[float], video: Path) -> tuple[dict[st
         expected = clean(scene.text, keep_audio_tags=False)
         rows.append({"scene_id": scene.id, "speaker": scene.speaker, "expected": expected, "heard": text,
                      "match": round(scene_match(expected, text), 2)})
+    if ears and any(r["match"] < cfg().get("min_scene_match", 0.8) for r in rows):
+        listen_again(rows, script, starts + [total], video, ears)
     flagged = [r for r in rows if r["match"] < cfg().get("min_scene_match", 0.8)]
     avg = sum(r["match"] for r in rows) / max(len(rows), 1)
     if not flagged:
@@ -271,7 +297,7 @@ def review_video(kind: str, d: Path, script: Script, shots: ShotList, starts: li
             warnings.append(f"{v.frame}: blocking but not auto-fixable (card/caption) — {'; '.join(v.problems)}")
 
     voice = d / "work" / "narration.wav"                     # clean voice track (no music/effects)
-    redo_audio, voice_warnings, voice_summary, major = proofread(script, starts, voice if voice.exists() else video)
+    redo_audio, voice_warnings, voice_summary, major = proofread(script, starts, voice if voice.exists() else video, SECOND_EARS if city else [])
     warnings += voice_warnings
     return ReviewReport(passed=not redo_images and not redo_audio, major_audio=bool(major), major_scenes=major,
                         redo_images=redo_images, improve=improve,

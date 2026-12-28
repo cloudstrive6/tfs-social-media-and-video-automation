@@ -156,6 +156,8 @@ def story_problems(script: Script) -> list[str]:
         out.append("the opening shows no person with something to lose: begin with somebody in the middle of it and what they must decide now (a parent about to wake a child in a storm), named in the first two scenes")
     elif not SOMEBODY.search(script.scenes[-1].text) and not re.search(r"\b(?:siya|sila|niya|nila|kan[iy]+ya|kanila)\b", script.scenes[-1].text, re.I):
         out.append("the last scene leaves out the person of the opening: end on them, relieved, with what they can now do")
+    if m := re.search(r"\bmatulog\s+(?:na\s+)?muna\s+(?:siya|ang\s+\w+)", script.scenes[-1].text, re.I):      # the channel owner's correction, 2026-12-28
+        out.append(f"the last line says {m.group()!r}, which tells the child to sleep: speak to the parent, \"Patulugin mo muna siya.\"")
     said = [x for s in script.scenes[1:] for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\[S\d+\w?\]|\bNo\.", "", s.text).strip()) if x]
     if not any("?" in x for x in said[1:-1]):
         out.append("after the opening the viewer is never asked anything that is then answered: put one real case as a question once the rule has been told (a level that is up, a child in a "

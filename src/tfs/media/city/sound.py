@@ -14,7 +14,7 @@ from .. import sfx_v2 as fx
 
 SR = fx.SR
 GAP = 0.3                                                     # seconds between two sounds, at least (rain does not count)
-SLOW = {"sleep", "rest", "worry", "ask", "relief", "turn", "stop_below", "pass_line"}
+SLOW = {"sleep", "rest", "worry", "ask", "relief", "turn", "stop_below", "pass_line", "leave", "cheer", "turn_back", "decide"}
 COUNTS = {"calendar", "coins", "clock", "bars", "board"}
 
 
@@ -167,7 +167,7 @@ def cues(plan: dict) -> list[dict]:
             d = lasts(kind, action, at, s["t1"])
             if kind == "storm":
                 add("rain", s["t0"], s, "the storm rains on the houses", long)
-            elif kind == "family" and wet and s["place"] not in ("home", "bedroom") or kind == "gauge" and re.search(r"\b(YELLOW|ORANGE|RED)\b", o["text"]):
+            elif kind == "family" and wet and s["place"] not in ("home", "bedroom") or kind == "gauge" and re.search(r"\b(YELLOW|ORANGE|RED)\b|\bRAIN", o["text"]):
                 add("rain", s["t0"], s, f"rain falls behind the {kind}", long)      # drawn by `shower` in props.js
             if o["in_t"] > s["t0"] + 0.05:
                 add("land", o["in_t"] + 0.3, s, f"{kind} lands")
@@ -181,7 +181,7 @@ def cues(plan: dict) -> list[dict]:
                 add("fill", at, s, "the gauge rises", d)
                 if action == "pass_line":
                     add("alert", at + d * 0.68, s, "the gauge passes its line")
-            elif action == "walk":
+            elif action in ("walk", "leave", "turn_back"):
                 add("steps", at, s, f"{kind} walks", d)
             elif action == "rest":
                 add("cloth", at + d * 0.4, s, "the blanket is smoothed")

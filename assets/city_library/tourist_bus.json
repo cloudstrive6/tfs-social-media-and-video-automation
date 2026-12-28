@@ -1,0 +1,10 @@
+{
+ "name": "tourist_bus",
+ "type": "object",
+ "indoors": false,
+ "about": "a tall chartered coach with its text on the destination board",
+ "has_text": true,
+ "levels": 0,
+ "moves": true,
+ "passed": true
+}

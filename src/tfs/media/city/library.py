@@ -12,7 +12,7 @@ from ...config import ROOT, data_dir
 PLACES = {
     "desk": "a wooden government desk by tall windows (signing, papers, a decision)", "office": "a public counter with numbered windows and people waiting",
     "court": "inside a courtroom, the bench and three empty chairs", "courthouse": "outside a courthouse with columns", "home": "a living room at night, sofa and table (the viewer's own life)",
-    "street": "a street with houses and a small corner store", "market": "a public market with stalls", "school": "outside a school", "hospital": "outside a hospital",
+    "street": "a street with houses and a small corner store", "market": "a public market with stalls", "school": "outside a school", "classroom": "inside a classroom: a blackboard and rows of empty chairs (a class, or no class)", "jeepney_inside": "inside a jeepney, from the back step: two benches of passengers facing each other, the driver ahead", "hospital": "outside a hospital",
     "bank": "outside a bank, generic", "city_hall": "outside a city or town hall", "workplace": "outside an office building", "house_of_representatives": "outside the House of Representatives",
     "senate": "outside the Senate", "palace": "outside the Palace, the river front", "capitol": "the House, the Senate and the Palace joined by glowing roads",
     "chamber": "a session hall with 24 desks; `lit` desks light up and stay lit (exactly 24 seats: only for the Senate or a share of members)",
@@ -30,14 +30,19 @@ OBJECTS: dict[str, tuple[str, tuple[str, ...]]] = {           # what it is, and 
     "signpost": ("a road sign with `text`", ()), "person": ("one figure with a plain drawn face; `look` is barong, terno or staff; `raise` lifts a hand, to announce (it reads as a wave: a person who suspends, opens or closes something is a `turn_sign`); `worry` holds the head, `relief` lets the worry go", ("walk", "raise", "worry", "relief")), "group": ("three people", ()),
     "family": ("a parent and a child with a school bag, under one umbrella outdoors: the viewer's own side of the story; their faces and arms show what they feel: `worry` holds the head while the child looks up, `ask` opens the arms to the viewer with a question, `relief` smiles while the child jumps for joy, `turn_back` turns home. In the `bedroom`: `sleep` is the child asleep and the worried parent who reaches out to wake it and stops, `rest` is the same bed when the parent, relieved, draws the blanket up, takes the hands back and lets the child sleep", ("walk", "turn_back", "worry", "ask", "relief", "sleep", "rest")),
     "turn_sign": ("a person (`look`) who turns a hanging sign round until its `text` (CLASSES SUSPENDED, OFFICE OPEN) faces the viewer: somebody decides", ("turn",)),
-    "two_towns": ("two small town halls side by side, each with its own sign: one town decides one thing and the next another. `text` holds both signs with a slash between them (CLASSES SUSPENDED / NOT SUSPENDED), each at most 20 characters", ("differ",)),
+    "two_towns": ("two small town halls side by side, each named LGU and with its own sign: one town decides one thing and the next another. `text` holds both signs with a slash between them (CLASSES SUSPENDED / NOT SUSPENDED), each at most 20 characters", ("differ",)),
     "gauge": ("a tall tube with a line across it (red, or the colour that its text names: YELLOW, ORANGE or RED), `text` names the line (THRESHOLD, ORANGE RAINFALL: say what is measured), optional: what is measured rises and stops below the line, so the rule is not met, or passes it", ("stop_below", "pass_line")),
+    "pupils": ("one to three pupils with school bags, by age: small (day care to kindergarten), middle (elementary and high school), nearly grown (college); `count` with `start` and `end` 1 to 3 brings in the next age as the narrator adds it, `leave` sends them home glad, `cheer` makes them jump with their arms up: no class", ("count", "leave", "cheer")),
+    "lgu": ("one town hall named LGU under a large question mark, and the paper REPORT that comes to it: the local government decides, and waits for a report. Only where the narrator says so", ("decide",)),
+    "levels": ("steps that rise, each with its number, lit one after the other: for a line that says only how many levels, steps or tiers there are; `end` is how many, 2 to 5", ("count",)),
     "storm": ("a typhoon: a turning wheel of cloud with a dark eye, raining on two houses", ()),
     "board": ("a standing board with `text` as its heading and 2 to 4 `rows`, each lighting up as it is said: the thing worth saving", ("count",)),
 }
 WITH_TEXT = {"document", "book", "receipt", "id_card", "envelope", "phone", "calendar", "gate", "ballot", "signpost", "rice", "board", "turn_sign", "two_towns", "gauge"}
 ELSEWHERE = {"courthouse", "school", "hospital", "bank", "city_hall", "workplace", "street", "market"}    # places another town has too
-OUTSIDE = ELSEWHERE | {"house_of_representatives", "senate", "palace", "capitol", "rooftop", "desk", "office", "court", "chamber"}    # where nobody sleeps
+OUTSIDE = ELSEWHERE | {"house_of_representatives", "senate", "palace", "capitol", "rooftop", "desk", "office", "court", "chamber", "classroom", "jeepney_inside"}    # where nobody sleeps
+INDOORS = {"desk", "office", "court", "home", "chamber", "classroom", "jeepney_inside"}
+WEATHER = {"storm", "gauge", "signal_mast"}                   # it rains on these, so they never stand in a room
 CAMERAS = {"push": "moves in, the usual one", "orbit": "goes round it", "low": "from low down, makes it stand tall", "top": "from above", "crane": "comes down from high up", "slide": "passes sideways",
            "close": "near and calm", "wide": "shows the whole place, with no object in it"}
 NAME = re.compile(r"[a-z][a-z_]{2,24}")
