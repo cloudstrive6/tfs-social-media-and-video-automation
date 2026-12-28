@@ -289,6 +289,7 @@ def test_a_rule_said_incompletely_is_mended_checked_again_and_never_voiced_if_it
     monkeypatch.setattr(pipeline.db, "set_status", lambda *a, **k: status.append(a))
     monkeypatch.setattr(pipeline.notify, "send", lambda *a, **k: None)
     monkeypatch.setattr(writers, "rule_problems", lambda s, d, h, before: [] if s.scenes[0].text == "Mended." else ["leaves out rain warnings"])
+    monkeypatch.setattr(writers, "story_problems", lambda s: [])
     item = {"id": "sample-1", "kind": "vertical", "data": {}}
     got, h = pipeline._whole_rules(item, tmp_path, DOSSIER, script(), hook)
     assert got.scenes[0].text == "Mended." and h.on_screen_hook_text == "NEW" and told == [["round 1: leaves out rain warnings"]]
