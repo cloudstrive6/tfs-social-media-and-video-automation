@@ -426,6 +426,8 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
 
         things = []
         for i, o in enumerate(s.things):
+            if o.kind == "gauge" and o.action == "land" and WARNING.search(o.text):
+                o = o.model_copy(update={"action": "pass_line"})             # a warning that is named has been reached: never an empty tube
             lands = when(o.cue, f"object {i + 1}", t0 + 0.28 * i)
             if i == 0 and lands > t0 + 0.5:
                 lands = t0                                   # a shot never opens on an empty place
@@ -453,7 +455,8 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
                     problems.append(f"{at} object {i + 1} (board) row {j + 1} ({o.rows[j]!r}) lights {t1 - x:.1f} s before the cut: keep the board on until that line is finished")
             things.append({"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": f"{o.start}:00" if o.kind == "clock" and 1 < o.start <= 12 else o.text,
                            "lines": [o.lines] if o.lines else [], "mark": o.stamp if o.action == "stamp" else o.mark, "colour": o.colour,
-                           "from": o.start, "to": o.end, "look": o.look, "rows": o.rows} | ({"rows_t": [round(max(lands, (x or t0) - 0.05), 3) for x in lit]} if lit else {}))
+                           "from": o.start, "to": o.end, "look": o.look,
+                           "rows": [re.sub(r"^NO\.\s*(?=\d)", "", r) for r in o.rows] if o.text.upper().endswith("NO.") else o.rows} | ({"rows_t": [round(max(lands, (x or t0) - 0.05), 3) for x in lit]} if lit else {}))
         shot = {"place": s.place, "camera": s.camera, "t0": t0, "t1": t1, "objects": things, "source": labels.get(s.source, ""),
                 "script_scene": s.script_scene}
         if s.move:
@@ -473,6 +476,9 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
             "hook": hook_text.strip(), "hook_until": round(min(HOOK_FOR, shots[0]["t1"]), 3), "map_names": names,
             "made": [{"name": n, "type": m["type"], "indoors": bool(m.get("indoors")), "code": m["code"], "levels": m.get("levels", 0)} for n, m in extra.items() if n in used]}
     return plan, problems
+
+
+WARNING = re.compile(r"\b(?:YELLOW|ORANGE|RED)\b", re.I)
 
 
 def without_new(d: CityDesign, failed: dict[str, str]) -> CityDesign:

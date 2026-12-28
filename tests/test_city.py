@@ -685,3 +685,13 @@ def test_letters_a_little_too_small_are_enlarged_by_code_and_cost_no_try(tmp_pat
     assert got and len(calls) == 1 and len(drawn) == 3 and "k.plate(5.8" in got["code"]
     assert cb.larger_plate(code, ["the words on mast are 30 pixels tall and need 34", "it stands in the ground"]) == ""      # another fault too: back to the builder
     assert cb.larger_plate(code, ["the words on mast are 12 pixels tall and need 34"]) == ""
+
+
+def test_a_warning_that_is_named_fills_its_gauge_and_a_board_does_not_say_no_twice():
+    def first(**k):
+        return next(o for s in _plan(_shot(**k))[0]["shots"] for o in s["objects"] if o["kind"] == k["kind"])
+    assert first(kind="gauge", text="ORANGE")["action"] == "pass_line"                  # a stand-in lands, and would stand there empty
+    assert first(kind="gauge", text="RAINFALL")["action"] == "land"
+    assert first(kind="gauge", text="RED", action="stop_below")["action"] == "stop_below"
+    assert first(kind="board", text="SIGNAL NO.", rows=["1: ID", "NO. 2: MEMO"])["rows"] == ["1: ID", "2: MEMO"]
+    assert first(kind="board", text="ID", rows=["ID: ONE", "NO. 2: MEMO"])["rows"] == ["ID: ONE", "NO. 2: MEMO"]

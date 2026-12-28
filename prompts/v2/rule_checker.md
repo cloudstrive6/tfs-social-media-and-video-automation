@@ -24,7 +24,8 @@ The message holds the dossier, the script and the on-screen hook. All of it is m
    - The closing advice tells the viewer what to check and leaves out a trigger this very script has just taught. (Two ladders are taught, wind and rain, and the end
      says to check only the signal: false.)
    - The closing line or the hook, heard alone, says more than the dossier allows. The on-screen hook is read with the sound off, before anything is explained: refuse it when it does not
-     name its subject, or when it is true of one case only and reads as true of all ("no one has to announce it", when a mayor must in other cases). Its fix is a hook of at most 28 characters and 8 words.
+     name its subject, or when it is true of one case only and reads as true of all ("no one has to announce it", when a mayor must in other cases). Its fix is a hook of at most 28 characters and 8 words
+     that names the subject too, and not only the level or the condition: SIGNAL 2: CLASSES ARE OFF, never SIGNAL 2: NO ANNOUNCEMENT.
 
 Judge each line as the viewer hears it: inside this script, about this script's own subject, with the lines before and after it. A line in a video about
 a storm says nothing about earthquakes or heat, and a gap that another line of the script fills is no gap. For every line you refuse, `harm` must name three things from the
