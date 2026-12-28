@@ -280,7 +280,7 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict]) -> lis
             if o.look not in LOOK or not 0 <= o.start <= o.end <= 9999 or o.colour not in ("red", "green", "amber"):
                 out.append(f"{it}: `look` is one of {sorted(LOOK)}, `colour` red, green or amber, and `start` to `end` counts up")
             for name, text in (("text", o.text), ("label", o.label), ("stamp", o.stamp), ("line", o.lines), *(("row", r) for r in o.rows)):
-                if len(text) > MOST[name]:
+                if len(text) > MOST[name] and (o.kind, name) != ("two_towns", "text"):      # two signs, each measured above
                     out.append(f"{it} {name} is {len(text)} characters, and at most {MOST[name]} fit")
     most = max(2, math.ceil(len(d.shots) / 3))
     out += [f"{p!r} is the place of {k} of {len(d.shots)} shots, and at most {most} may share one" for p, k in used.items() if k > most]

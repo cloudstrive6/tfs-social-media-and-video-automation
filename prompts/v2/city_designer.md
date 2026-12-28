@@ -75,7 +75,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
     source of the rule it is about.
 - Each object: `kind`; `cue`, the words at which it lands (empty = with the shot); `action` with `action_cue`, the words at which it acts;
   `stamp` (at most 14 characters) for the action `stamp`, with `colour` red, green or amber; `label` (at most 27 characters, at most 2 in a shot); `text` for things that carry words (at
-  most 26); `rows` for a `board` (at most 32 characters each, `WHEN: WHAT`), with `row_cues` when needed; `start` and `end` for a calendar, or, for an object with `levels`, the
+  most 26, and in `two_towns` 20 for each of its two signs); `rows` for a `board` (at most 32 characters each, `WHEN: WHAT`), with `row_cues` when needed; `start` and `end` for a calendar, or, for an object with `levels`, the
   level it comes from and the level it stops at (1 is the lowest), with the action `count`: the same number for both, unless the narrator says that it rises; `look` for a person.
 - A document needs `text` as its heading. `lines` are words copied from the dossier entries of the shot's source, exactly and in order, at most
   110 characters, with any `not`, `unless` or `without` that belongs to them, and `mark` is the part to highlight. Use it when the exact words

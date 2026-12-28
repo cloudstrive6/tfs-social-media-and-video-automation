@@ -699,6 +699,7 @@ def test_a_warning_that_is_named_fills_its_gauge_and_a_board_does_not_say_no_twi
 
 def test_two_towns_need_two_different_signs():
     assert not [p for p in cd.shape_problems(_shot("two_towns", text="ID / MEMO", action="differ"), script(), {}) if "two_towns" in p]
+    assert not any("characters" in p for p in cd.shape_problems(_shot("two_towns", text="CLASSES SUSPENDED / NOT SUSPENDED"), script(), {}))
     for bad in ("ID", "ID / ID", "ID / ", "A / B / C", "X" * 21 + " / ID"):
         assert any("two different signs" in p for p in cd.shape_problems(_shot("two_towns", text=bad), script(), {})), bad
 
