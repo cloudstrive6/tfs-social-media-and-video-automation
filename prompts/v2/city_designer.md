@@ -33,7 +33,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - When the narrator names a law, an order or a form, the paper on screen has that name as its heading, never the opposite of what it says. Words that are not so
   (crossed) belong only where the narrator says they are not so.
 - When a family opens the story, they come back in the middle, where the rule touches them: on their way and turned back (`turn_back`), walking, asking the viewer (`ask`, when the narrator asks a question), or left to sleep. They start worried (`worry`, `sleep`) and the last picture shows them
-  relieved (`relief`, or `rest` in the `bedroom`). The viewer follows
+  relieved (`relief`, or `rest` in the `bedroom`): always the `family` itself, never a new item with people in it, which shows a stranger. The viewer follows
   them, not the furniture. A child asleep is in the place `bedroom`, never in a living room. Code refuses a family that opens the story and is then forgotten.
 - No picture is shown twice: the same object doing the same thing in the same kind of place tells the viewer nothing. Only the last shot may go back to the first. Code refuses the rest.
 - The turn (pero, kaso, hindi) gets the strongest action: a stamp, a cross, a gate that closes, a scale that tips.

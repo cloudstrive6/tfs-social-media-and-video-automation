@@ -501,6 +501,7 @@ def test_a_family_that_opens_the_story_comes_back_and_sleeps_in_a_bedroom():
     assert "then forgotten" in said and "use the place `bedroom`" in said
     d.shots[0].place = "bedroom"
     d.shots[2].things = [cd.Thing(kind="family", action="turn_back")]
+    d.shots[-1].things = [cd.Thing(kind="family", action="relief")]
     said = " ".join(cd.shape_problems(d, script(), {}))
     assert "forgotten" not in said and "bedroom" not in said
 
@@ -632,6 +633,9 @@ def test_a_family_ends_relieved_and_the_camera_does_not_always_push():
     d.shots[0].things, d.shots[0].place, d.shots[2].things = [cd.Thing(kind="family", action="sleep")], "bedroom", [cd.Thing(kind="family", action="ask")]
     d.shots[-1] = d.shots[-1].model_copy(update={"camera": "close", "things": [cd.Thing(kind="family", action="worry")]})
     assert any("shows them relieved" in p for p in cd.shape_problems(d, script(), {}))
+    kept, d.shots[-1].things = d.shots[-1].things, []
+    assert any("a stranger" in p for p in cd.shape_problems(d, script(), {}))
+    d.shots[-1].things = kept
     d.shots[-1].things[0].action = "relief"
     assert not any("relieved" in p or "push in" in p for p in cd.shape_problems(d, script(), {}))
     for s in d.shots:
@@ -718,5 +722,6 @@ def test_a_caption_keeps_a_number_with_its_word_and_its_lines_even():
     def said(text):
         return [[" ".join(w["w"] for w in ln) for ln in c["lines"]] for c in cd.captions([{"w": w, "t0": i * .3, "t1": i * .3 + .2} for i, w in enumerate(text.split())], [], 99)]
     assert said("Hindi pa awtomatikong suspendido ang Grade 3.")[-1][-1].endswith("Grade 3.")
+    assert said("Hindi pa awtomatikong suspendido ang Grade 3.") == [["Hindi pa awtomatikong", "suspendido ang Grade 3."]]      # the "not" stays on the screen
     assert said("Matutulog pa ang bata.") == [["Matutulog pa", "ang bata."]]
     assert not any(ln[0].isdigit() for c in said("Kapag umabot na sa Signal No. 2 ang bagyo at Grade 3 ang bata mo.") for ln in c)

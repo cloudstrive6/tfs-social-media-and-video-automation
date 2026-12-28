@@ -206,6 +206,8 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict]) -> lis
     if len(ids) > 3 and with_family[0] and not any(f for f, s in zip(with_family, d.shots) if s.script_scene not in (ids[0], ids[-1])):
         out.append("the family opens the story and is then forgotten: bring them back in a middle scene, where the rule touches them (`walk`, `turn_back`, `ask`, `sleep`)")
     first, lastly = ([o for o in d.shots[k].things if o.kind == "family"] for k in (0, -1))
+    if first and len(ids) > 3 and not lastly:
+        out.append("the family opened the story, so the last picture shows the same `family`, relieved (`relief`, or `rest` in the `bedroom`): a new item would show a stranger")
     if first and lastly and lastly[0].action not in ("relief", "rest"):
         out.append("the family opened the story worried: the last picture shows them relieved, with the action `relief`, or `rest` in the `bedroom`")
     if [i for n, i in enumerate(s.script_scene for s in d.shots) if n == 0 or i != d.shots[n - 1].script_scene] != ids:
@@ -345,30 +347,41 @@ LEANS = {"pa", "na", "ba", "mo", "ko", "ka", "din", "rin", "lang", "nga", "po", 
 CAPTION = 21                                                  # characters on one line of a caption
 
 
-def two_lines(part: list[dict]) -> list[list[dict]] | None:
+def two_lines(part: list[dict], room: int = CAPTION) -> list[list[dict]] | None:
     """These words on one or two caption lines, or None when they do not fit."""
     size = lambda ws: len(" ".join(x["w"] for x in ws))
     if size(part) <= CAPTION:
         return [part]
-    cuts = [k for k in range(1, len(part)) if size(part[:k]) <= CAPTION and size(part[k:]) <= CAPTION]
+    cuts = [k for k in range(1, len(part)) if size(part[:k]) <= room and size(part[k:]) <= room]
     if not cuts:
         return None
     # even lines, a number stays with its word ("Grade 3"), a small word goes with what follows it, and `pa` or `mo` with what came before
     k = min(cuts, key=lambda k: abs(size(part[:k]) - size(part[k:])) + 30 * part[k]["w"][0].isdigit() + 4 * (sd._word(part[k - 1]["w"]) in SMALL)
-            + 6 * (sd._word(part[k]["w"]) in LEANS))
+            + 6 * (sd._word(part[k]["w"]) in LEANS) - 8 * (part[k - 1]["w"][-1] in ",;:"))
     return [part[:k], part[k:]]
+
+
+def parted(part: list[dict], i: int) -> bool:
+    """True when a cut before word i takes a "not" away from what it denies: "suspendido ang Grade 3" alone says the opposite (2026-12-28)."""
+    for w in reversed(part[max(0, i - 4):i]):
+        if w["w"][-1] in ",;:":
+            return False
+        if sd._word(w["w"]) in sd.NEGATORS:
+            return True
+    return False
 
 
 def phrases(part: list[dict]) -> list[list[list[dict]]]:
     """One sentence as the fewest captions that fit, cut where it breathes: no word is left alone on the screen (2026-12-27: "klase.", "mo.")."""
     best: list[tuple[float, list]] = [(0.0, [])]
+    room = CAPTION + 4 * any(sd._word(w["w"]) in sd.NEGATORS for w in part)      # the page sets a long line a little smaller
     for j in range(1, len(part) + 1):
         options = []
         for i in range(j - 1, -1, -1):
-            if (lines := two_lines(part[i:j])) is None:
+            if (lines := two_lines(part[i:j], room)) is None:
                 break
             end = part[j - 1]["w"]
-            cost = 1 + 3 * (j - i == 1 and len(part) > 1) + 3 * (i > 0 and part[i]["w"][0].isdigit()) + 0.6 * (1 - len(" ".join(w["w"] for w in part[i:j])) / (2 * CAPTION + 1)) ** 2
+            cost = 1 + 3 * (j - i == 1 and len(part) > 1) + 3 * (i > 0 and part[i]["w"][0].isdigit()) + 4 * parted(part, i) + 0.6 * (1 - len(" ".join(w["w"] for w in part[i:j])) / (2 * CAPTION + 1)) ** 2
             cost += 0 if j == len(part) else -0.35 if end[-1] in ",;:" else 0.35 * (sd._word(end) in SMALL)
             options.append((best[i][0] + cost, [*best[i][1], lines]))
         best.append(min(options, key=lambda x: x[0]))
