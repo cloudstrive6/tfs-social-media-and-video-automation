@@ -67,16 +67,16 @@ function family({action = '', inside = false, wet = false}) {
   }; return g;
 }
 // the child asleep in bed and the parent beside it. `sleep`: worried, reaches out to wake the child and draws the hand back.
-// `rest`: the worry leaves, the parent bends down, smooths the blanket and smiles.
+// `rest`: the parent draws the blanket up over the child, takes both hands back to the heart and smiles. No hand stays over the child: that reads as waking it.
 function bedside() {
   const g = new T.Group(), a = K.person('terno'), c = K.person('staff'), wood = mat('#6b3f26'), sheet = mat('#e9dfc6'), quilt = mat('#c8402f', {roughness: .8});
   g.add(box(7, .9, 3.6, wood, [0, .75, .4], undefined, .12), box(.35, 3, 3.8, wood, [-3.5, 1.5, .4], undefined, .12), box(.35, 1.7, 3.8, wood, [3.5, .95, .4], undefined, .12), box(6.6, .6, 3.3, sheet, [0, 1.4, .4], undefined, .2), box(1.7, .5, 2.6, mat('#ffffff'), [-2.5, 1.85, .4], undefined, .22));
-  c.scale.setScalar(1.15); c.rotation.z = Math.PI / 2; c.position.set(1.3, 2.1, .6); for (const s of [-1, 1]) c.arm(s, 0, -s * .3); c.sleep(); c.mood(.5); const q = box(4.4, 1.5, 3.5, quilt, [1.15, 2.3, .45], undefined, .5); g.add(c, q, box(.5, 1.2, 3.55, sheet, [-.95, 2.12, .45], undefined, .24));
+  c.scale.setScalar(1.15); c.rotation.z = Math.PI / 2; c.position.set(1.3, 2.1, .6); for (const s of [-1, 1]) c.arm(s, 0, -s * .3); c.sleep(); c.mood(.5); const q = box(4.4, 1.5, 3.5, quilt, [1.15, 2.3, .45], undefined, .5); const cover = new T.Group(); cover.add(q, box(.5, 1.2, 3.55, sheet, [-.95, 2.12, .45], undefined, .24)); g.add(c, cover);
   a.scale.setScalar(1.6); a.position.set(.6, 0, -2.5); a.rotation.y = -.3; g.add(a);
   g.idle = t => { q.scale.y = 1 + Math.sin(t * 1.9) * .035; };
   g.does = {
     sleep: (k, t) => { const r = Math.sin(Math.PI * k), w = Math.sin(t * 2.4) * .05; a.mood(-1); a.arm(-1, -1.35 * r, -.16 - .35 * r); a.arm(1, -1.72, -.5); a.nod(.28, -.3 + w, .1); a.rotation.set(.1 * r, -.3 - .1 * r, 0); },
-    rest: (k, t) => { const r = ss(0, .55, k), s = Math.sin(t * 2) * .04 * r; a.mood(lerp(-1, 1, ss(.25, .8, k))); a.arm(-1, -1.25 * r, -.16 - .3 * r + s * 3); a.arm(1, lerp(-1.72, -.9, r), lerp(-.5, 0, r)); a.nod(lerp(.28, .1, k), -.24, lerp(.1, -.12, k)); a.rotation.set(.2 * r, -.38, 0); },
+    rest: (k, t) => { const pull = ss(0, .5, k), back = ss(.52, .82, k), out = 1 - back, n = Math.sin(t * 1.6) * .03 * back; cover.position.x = lerp(.75, -.3, pull); a.mood(lerp(-1, 1, ss(.2, .6, k))); a.arm(-1, lerp(-1.72, -1.15, out), lerp(.5, -.5 * pull - .1, out)); a.arm(1, lerp(-1.72, -1.15, out), lerp(-.5, .5 - .6 * pull, out)); a.nod(lerp(.3, .16, back), -.24 + n, -.2 * back); a.rotation.set(.16 * out, -.34, 0); },
   }; g.does.sleep(0, 0); return g;
 }
 // a person beside a hanging sign, who turns it round so that its words face the viewer: a decision being made
