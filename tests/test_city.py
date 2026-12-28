@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 
 import pytest
 from test_scene_designer import DOSSIER, LINES, script, timing
@@ -506,3 +507,162 @@ def test_a_family_that_opens_the_story_comes_back_and_sleeps_in_a_bedroom():
 def test_the_bedroom_in_the_library_passes_the_checks_of_a_new_item():
     card = library.built()["bedroom"]
     assert cb.code_problems(card["code"], "place", True) == [] and card["indoors"] is True and "bedroom" in library.catalogue()["places"]
+
+
+# ---------------------------------------------------------------- the fifth cloud run's lessons (2026-12-28)
+def _script(*lines):
+    made = script().model_copy(deep=True)
+    made.scenes = [made.scenes[0].model_copy(update={"id": n + 1, "text": t}) for n, t in enumerate(lines)]
+    return made
+
+
+def test_a_papers_number_read_aloud_and_a_story_that_asks_nothing_are_sent_back():
+    from tfs.agents import writers
+    dull = _script("Huwag mo munang gisingin ang anak mo. Bakit?", "Ayon sa Executive Order No. 130, series of 2026, awtomatiko ito. [S1]", "Tingnan mo ang signal.")
+    said = " ".join(writers.story_problems(dull))
+    assert "scene 2 reads a paper's number" in said and "never asked anything" in said
+    good_one = _script("Huwag mo munang gisingin ang anak mo.", "Ayon sa bagong executive order, awtomatiko ito sa Signal No. 1. [S1]",
+                       "Signal No. 1, Grade 3 ang anak mo: may pasok ba? Hindi pa awtomatikong suspendido.", "Tulog lang, anak.")
+    assert writers.story_problems(good_one) == []
+    good_one.scenes[3].text = "Tingnan mo ang signal. Matutulog pa siya."
+    assert writers.story_problems(good_one) == []
+    good_one.scenes[3].text = "Tingnan ang signal."
+    assert "leaves out the person" in " ".join(writers.story_problems(good_one))
+    assert "shows no person" in " ".join(writers.story_problems(_script("Wala nang anunsyo.", "May tatlong paraan.", *[s.text for s in good_one.scenes[1:]])))
+    good_one.scenes[2].text, good_one.scenes[3].text = "Sakop ang kindergarten.", "May pasok ba ang anak mo?"      # asked at the very end, and never answered
+    assert len(writers.story_problems(good_one)) == 1
+    assert writers.story_problems(_script("Nanay ka.", "Republic Act No. 9262 ito. Bakit? Kasi ganito.", "Ayos na, nanay.")) == []      # a law people call by its number
+
+
+def test_how_it_is_told_is_mended_but_never_stops_or_spoils_a_true_script(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from tfs.agents import writers
+    from tfs.models import HookReview
+    hook, told = HookReview.model_construct(on_screen_hook_text="OLD"), []
+    worse = script().model_copy(deep=True)
+    worse.scenes[0].text = "Mended and now untrue."
+    monkeypatch.setattr(writers, "story_problems", lambda s: ["asks nothing"])
+    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules: told.append(rules) or NS(script=worse, on_screen_hook_text="NEW", verdict="pass"))
+    monkeypatch.setattr(writers, "narration_edit", lambda s: s)
+    monkeypatch.setattr(pipeline, "_gate", lambda item, fc: True)
+    monkeypatch.setattr(writers, "rule_problems", lambda s, d, h, before: ["untrue"] if "untrue" in s.scenes[0].text else [])
+    item = {"id": "sample-1", "kind": "vertical", "data": {}}
+    got, h = pipeline._whole_rules(item, tmp_path, DOSSIER, script(), hook)
+    assert got.scenes[0].text == script().scenes[0].text and h.on_screen_hook_text == "OLD" and told == [["asks nothing"]]
+    (tmp_path / "b").mkdir()
+    monkeypatch.setattr(writers, "rule_problems", lambda *a: [])
+    assert pipeline._whole_rules(item, tmp_path / "b", DOSSIER, script(), hook)[1].on_screen_hook_text == "NEW" and len(told) == 1 + pipeline.STYLE_FIXES
+
+
+def test_a_good_draft_is_kept_when_one_more_does_not_tell_it_better(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from tfs.agents import writers
+    asked, scores = [], iter([(9, 9), (1, 1), (1, 1)])
+    monkeypatch.setattr(pipeline, "_use_city", lambda item, d: True)
+    monkeypatch.setattr(pipeline, "cached", lambda f, m, make: make())
+    monkeypatch.setattr(pipeline.db, "count_before", lambda *a: 0)
+    monkeypatch.setattr(pipeline.relative_day, "begin", lambda d: None)
+    monkeypatch.setattr(pipeline.relative_day, "judged", lambda d: False)
+    monkeypatch.setattr(writers, "spoken_words", lambda s: 60)
+    monkeypatch.setattr(writers, "max_words", lambda k: 90)
+    monkeypatch.setattr(writers, "min_words", lambda k: 0)
+    monkeypatch.setattr(writers, "story_problems", lambda s: ["asks nothing"])
+    monkeypatch.setattr(writers, "write_script", lambda item, d, i, feedback: asked.append(feedback) or script())
+
+    def hooked(item, draft):
+        a, b = next(scores)
+        return NS(script=f"draft {len(asked)}", hook_score=a, retention_score=b, fixes=[], on_screen_hook_text="X")
+
+    monkeypatch.setattr(writers, "hook_pass", hooked)
+    got = pipeline._script({"id": "sample-1", "kind": "vertical", "data": {}}, tmp_path, DOSSIER)
+    assert got[0] == "draft 1" and "asks nothing" in asked[1]
+
+
+def test_a_sign_keeps_the_limit_the_narrator_says():
+    on = _said("sa Signal No. 1, kindergarten pababa lang ang suspendido. Sa Signal No. 3 pataas, pati college. Mayor ang magpapasya.")
+    assert cd.limits_missing("KINDERGARTEN", on) == ["pababa", "lang"]
+    assert cd.limits_missing("KINDERGARTEN AND BELOW", on) == ["lang"] and cd.limits_missing("KINDERGARTEN AND BELOW ONLY", on) == []
+    assert cd.limits_missing("SIGNAL 3: COLLEGE TOO", on) == ["pataas"] and cd.limits_missing("SIGNAL 3 AND UP: COLLEGE TOO", on) == []
+    assert cd.limits_missing("SIGNAL 1", on) == [] and cd.limits_missing("MAYOR", on) == []
+    words, starts, total = timing()
+    i = next(i for i, w in enumerate(words) if w["t0"] >= starts[3] + 0.2)
+    words = [dict(w) for w in words]
+    words[i]["w"], words[i + 1]["w"] = "memo", "lang"
+    assert any("leaves out the limit" in p for p in cd.make_plan(_shot("document", text="MEMO"), script(), words, starts, total, "x", HOOK, {})[1])
+
+
+def test_the_words_of_a_whole_sign_are_backed_when_the_narrator_says_the_limit():
+    lines = [s.text for s in script().scenes]
+    d = _shot("signpost", text="MEMO AND BELOW ONLY")
+    assert cd.fact_problems(d, script(), DOSSIER, HOOK) != []
+    lines[4] = "Memo pababa lang. " + lines[4]
+    assert cd.fact_problems(d, _script(*lines), DOSSIER, HOOK) == []
+    d.shots[4].things[0].text = "MEMO AND UP"
+    assert cd.fact_problems(d, _script(*lines), DOSSIER, HOOK) != []            # the other limit is still made up
+
+
+def test_a_board_holds_every_level_already_named_and_earlier_ones_are_lit_from_the_start():
+    said = _said("Sa Signal No. 1, kindergarten ang suspendido. Sa Signal No. 2, pati elementary. Sa Signal No. 3 pataas, pati college.")
+    two, t0 = [w["t0"] for w in said if w["w"] == "Signal"][1], None
+    board = cd.Thing(kind="board", text="WIND SIGNAL", rows=["SIGNAL 1: KINDERGARTEN", "SIGNAL 2: ELEMENTARY TOO", "SIGNAL 3 AND UP: COLLEGE TOO"])
+    t0 = two - 0.45
+    got = cd.row_times(board, said, t0, 60)
+    assert got[0] == t0 and got[1] > t0 and got[2] > got[1]
+    assert cd.row_times(board.model_copy(update={"rows": ["SIGNAL 1: SENIOR HIGH", *board.rows[1:]]}), said, t0, 60)[0] is None      # its number was said, its own words never
+    everything = " ".join(w["w"] for w in said)
+    assert cd.levels_left_out(board, everything) == []
+    board.rows = board.rows[1:]
+    assert cd.levels_left_out(board, everything) == ["SIGNAL 1"]
+    board.rows = ["ORANGE: ELEMENTARY", "RED: COLLEGE"]
+    assert cd.levels_left_out(board, everything) == []
+
+
+def test_no_word_is_left_alone_in_a_caption():
+    text = "Kaya, tingnan mo muna bukas ang babala ng PAGASA. Huwag mo munang gisingin nang maaga ang bunso mong anak bukas mo. Oo."
+    got = [" ".join(w["w"] for ln in c["lines"] for w in ln) for c in cd.captions(_said(text), [], 60)]
+    assert " ".join(got) == text and got[-1] == "Oo." and all(len(c.split()) > 1 for c in got[:-1])
+    assert all(len(" ".join(w["w"] for w in ln)) <= cd.CAPTION for c in cd.captions(_said(text), [], 60) for ln in c["lines"])
+
+
+def test_a_family_ends_relieved_and_the_camera_does_not_always_push():
+    d = good()
+    d.shots[0].things, d.shots[0].place, d.shots[2].things = [cd.Thing(kind="family", action="sleep")], "bedroom", [cd.Thing(kind="family", action="ask")]
+    d.shots[-1] = d.shots[-1].model_copy(update={"camera": "close", "things": [cd.Thing(kind="family", action="worry")]})
+    assert any("shows them relieved" in p for p in cd.shape_problems(d, script(), {}))
+    d.shots[-1].things[0].action = "relief"
+    assert not any("relieved" in p or "push in" in p for p in cd.shape_problems(d, script(), {}))
+    for s in d.shots:
+        s.camera, s.move = "push", []
+    assert any("push in" in p for p in cd.shape_problems(d, script(), {}))
+
+
+def test_a_cut_is_silent_and_a_sound_is_heard_only_when_something_moves():
+    import numpy as np
+
+    from tfs.media import sfx_v2
+    from tfs.media.city import sound
+    plan, _ = _plan()
+    heard = cd.cues(plan)
+    assert [c["sound"] for c in heard] == ["lock", "land", "buzz"]              # nine shots, eight cuts, and three things that move
+    lock = next(s for s in plan["shots"] if any(o["kind"] == "padlock" for o in s["objects"]))
+    assert lock["t0"] < heard[0]["t0"] < lock["t1"]
+    cues, track, reveals = sfx_v2.build_cues(heard, plan["duration"])
+    assert [c[1] for c in cues] == ["lock", "land", "buzz"] and not reveals and not track[: int((heard[0]["t0"] - 0.01) * sfx_v2.SR)].any()
+    assert set(sound.MAKE) == set(sound.UNDER)
+    for name, under in sound.UNDER.items():                                     # heard under a voice, and never over it
+        x = sound.make(name, 1.2)
+        loud = max(np.sqrt((x[i:i + 2400] ** 2).mean()) for i in range(0, max(1, len(x) - 2400), 240))
+        far = sound.VOICE - 20 * np.log10(loud * sfx_v2.SFX_BUS * (1 - sfx_v2.SFX_DUCK))
+        assert np.isfinite(x).all() and np.abs(x).max() <= 0.351 and abs(far - under) < 4, name
+    t = np.arange(4 * sfx_v2.SR) / sfx_v2.SR
+    loud, soft = (np.concatenate([a * np.sin(2 * np.pi * 200 * t), np.zeros(sfx_v2.SR)]) for a in (0.5, 0.05))
+    assert abs(sound.to_voice(loud) / sound.to_voice(soft) - 10) < 0.1 and sound.to_voice(np.zeros(9)) == 1.0
+
+
+def test_every_action_the_planner_may_name_is_drawn_by_the_page():
+    source = (library.ROOT / "engine/runtime/city/props.js").read_text(encoding="utf-8")
+    for kind, (_, own) in library.OBJECTS.items():
+        assert re.search(rf"\b{kind}\b", source[source.index("export const PROPS"):]), kind
+        assert all(f"{a}:" in source for a in own if a != "count"), kind

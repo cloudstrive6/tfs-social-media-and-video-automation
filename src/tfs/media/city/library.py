@@ -27,12 +27,14 @@ OBJECTS: dict[str, tuple[str, tuple[str, ...]]] = {           # what it is, and 
     "padlock": ("a padlock", ("open", "close")), "scale": ("a balance scale", ("tip_left", "tip_right", "balance")), "gate": ("a gate with `text` over it", ("open", "close")),
     "gavel": ("a judge's gavel that comes down", ("count",)), "ballot": ("a ballot box with `text` on it; a ballot drops in", ("count",)), "key": ("a key", ()), "house": ("a small house", ()),
     "jeepney": ("a jeepney", ()), "medkit": ("a first aid case", ()), "megaphone": ("a megaphone", ()), "hardhat": ("a worker's hard hat", ()), "rice": ("a sack of rice", ()),
-    "signpost": ("a road sign with `text`", ()), "person": ("one faceless figure; `look` is barong, terno or staff; `raise` lifts a hand, to decide or announce", ("walk", "raise")), "group": ("three faceless people", ()),
-    "family": ("a parent and a child with a school bag, under one umbrella outdoors: the viewer's own side of the story; `sleep` is the child asleep in bed with the parent beside it, who reaches out and thinks again", ("walk", "turn_back", "sleep")),
+    "signpost": ("a road sign with `text`", ()), "person": ("one figure with a plain drawn face; `look` is barong, terno or staff; `raise` lifts a hand, to announce (it reads as a wave: a person who suspends, opens or closes something is a `turn_sign`); `worry` holds the head, `relief` lets the worry go", ("walk", "raise", "worry", "relief")), "group": ("three people", ()),
+    "family": ("a parent and a child with a school bag, under one umbrella outdoors: the viewer's own side of the story; their faces and arms show what they feel: `worry` holds the head while the child looks up, `ask` opens the arms to the viewer with a question, `relief` smiles while the child jumps for joy, `turn_back` turns home. In the `bedroom`: `sleep` is the child asleep and the worried parent who reaches out to wake it and stops, `rest` is the same bed when the parent, relieved, smooths the blanket and lets the child sleep", ("walk", "turn_back", "worry", "ask", "relief", "sleep", "rest")),
+    "turn_sign": ("a person (`look`) who turns a hanging sign round until its `text` (SUSPENDED, OPEN) faces the viewer: somebody decides", ("turn",)),
+    "gauge": ("a tall tube with a red line across it, `text` names the line (THRESHOLD), optional: what is measured rises and stops below the line, so the rule is not met, or passes it", ("stop_below", "pass_line")),
     "storm": ("a typhoon: a turning wheel of cloud with a dark eye, raining on two houses", ()),
     "board": ("a standing board with `text` as its heading and 2 to 4 `rows`, each lighting up as it is said: the thing worth saving", ("count",)),
 }
-WITH_TEXT = {"document", "book", "receipt", "id_card", "envelope", "phone", "calendar", "gate", "ballot", "signpost", "rice", "board"}
+WITH_TEXT = {"document", "book", "receipt", "id_card", "envelope", "phone", "calendar", "gate", "ballot", "signpost", "rice", "board", "turn_sign", "gauge"}
 ELSEWHERE = {"courthouse", "school", "hospital", "bank", "city_hall", "workplace", "street", "market"}    # places another town has too
 OUTSIDE = ELSEWHERE | {"house_of_representatives", "senate", "palace", "capitol", "rooftop", "desk", "office", "court", "chamber"}    # where nobody sleeps
 CAMERAS = {"push": "moves in, the usual one", "orbit": "goes round it", "low": "from low down, makes it stand tall", "top": "from above", "crane": "comes down from high up", "slide": "passes sideways",

@@ -11,7 +11,7 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
 - `k.box(w, h, d, material, [x, y, z], [rx, ry, rz], roundness)`, `k.cyl(topRadius, bottomRadius, height, material, [x, y, z], [rx, ry, rz], sides)`,
   `k.mesh(geometry, material, [x, y, z], [rx, ry, rz])`, `k.hip(width, depth, capWidth, capDepth, height, material, y)` (a hipped roof, `y` is its lower edge).
 - `k.mat(colour, options)` is matt; `k.glow(colour, strength)` shines, for lamps and lit edges, strength 0.3 to 0.9.
-- `k.person('barong' | 'terno' | 'staff')` is a faceless figure 3.7 tall; `k.flag()`; `k.palm(height)`.
+- `k.person('barong' | 'terno' | 'staff')` is a figure 3.7 tall with a plain drawn face; `p.mood(-1 to 1)` makes it worried or relieved; `k.flag()`; `k.palm(height)`.
 - `k.plate(width, height, o.text)` is a sign with the words the plan passes. Objects only, always with `o.text`, never with
   words of your own. Make it big: at least 2.8 wide and 1.2 tall, and high up, never near the ground: code measures the letters on a phone. Anything you write yourself has not been fact-checked. Use it only when the thing really carries words.
 - `k.water(width, depth, y, colour)` is a sheet of standing water with ripples and light on it, already moving; `colour` is a mid tone:

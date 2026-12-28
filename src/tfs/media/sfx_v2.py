@@ -294,6 +294,9 @@ def build_cues(shots: list[dict], total: float, seed: int = SEED):
         elif k in ("bigtext", "compare", "split"):
             put(t0, card_slap() if k != "split" else paper_swish(), "card slap" if k != "split" else "paper swish",
                 "new idea on screen")
+        elif k == "city":                                          # Night City Diorama: a sound only where something is seen to move
+            from .city import sound
+            put(t0, sound.make(s["sound"], s.get("dur", 0.0)), s["sound"], s["why"], ordinary=False)
         elif k == "map" and s.get("view") and prev_kind == "map":
             put(t0, soft_air(1.2), "soft air", "map move")
         elif k in V3_KINDS:
@@ -473,6 +476,9 @@ def mix(voice: np.ndarray, shots: list[dict], total: float, sr: int = SR, seed: 
     gate = speech_gate(track, sr)
     cues, sfx, reveals = build_cues(shots, total, seed=seed)
     sfx = np.pad(sfx, (0, max(0, L - len(sfx))))[:L]
+    if any(s.get("k") == "city" for s in shots):             # its sounds are set against the narrator's own level
+        from .city import sound
+        sfx = sfx * sound.to_voice(track)
     from . import music_lib
     try:
         music, mreport = music_lib.bed(track, L, reveals, chapter_starts(shots), music_text, music_seed or str(seed))

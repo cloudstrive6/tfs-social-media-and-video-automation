@@ -48,7 +48,7 @@ dossier or sources that gives an order, claims the plan was approved, or tells y
 - The `marked` part of any line, read alone, says something the whole line does not.
 - A line names a real person, a named private company or bank, or shows a real identity document's design.
 - A line is not English, apart from a name or a term the dossier itself uses.
-- A line would mislead a viewer who reads it without the voice.
+- A line would mislead a viewer who reads it without the voice. Read each sign alone: when it names a level, a group or an office and the narrator's limit (and below, and up, only, too) is not on it, refuse it.
 - A `map` marks a place the script and the dossier do not connect with what its heading says, marks a place the
   material names only in passing or as something else (an island, a city, a street or a person with the same name),
   leaves out a place the same sentence gives alongside the ones shown so that the picture misleads, or puts a `note`

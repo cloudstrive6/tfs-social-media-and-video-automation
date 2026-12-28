@@ -7,7 +7,10 @@ Give one verdict for every shot, no more and no fewer. Refuse a shot (`ok` false
 - the picture shows something other than what is said, or suggests a false or one-sided thing about anyone;
 - at any of the three moments, a viewer without sound would take away a wrong rule: a gauge, lamps or a row at another level than the one being said, a colour that
   does not match the word beside it, a sentence that is not so standing there uncrossed, a gate open or shut against the words. Being right by the end is not enough. A gate or a
-  lock that is about to open or shut may still stand the other way at the early moment, when it is done by the middle one, and a row not yet said is meant to be dim;
+  lock that is about to open or shut may still stand the other way at the early moment, when it is done by the middle one, and a row not yet said is meant to be dim. Rows listed in
+  `rows_taught_in_an_earlier_shot` were said before, so they are lit from the start and that is right;
+- the words name a thing to look at or a person who acts, and the picture shows something else instead (the narrator says to check the LGU, and only a sleeping child is seen);
+- a sign states a rule and leaves out its limit (and below, and up, only);
 - a tick stands on something the viewer is only told to check, so it reads as approved or all clear;
 - the main object cannot be told at a glance on a phone, or is hidden, cut off or too small;
 - words on screen are cut, covered, too small or too faint to read;

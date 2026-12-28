@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 def _brief(item: dict) -> str:
     d = item["data"]
     return json.dumps({k: d.get(k) for k in ("working_title", "pillar", "primary_keyword", "brief", "topic",
-                                           "owner_request", "look_notes") if d.get(k)},
+                                           "owner_request") if d.get(k)},
                       ensure_ascii=False, default=str)
 
 
@@ -45,6 +45,13 @@ def min_words(kind: str) -> int:
 def spoken_words(script: Script) -> int:
     from ..media.tts import clean
     return sum(len(clean(s.text, keep_audio_tags=False).split()) for s in script.scenes)
+
+
+def _look_notes(item: dict) -> str:
+    """The notes of the look, as the last word before the answer: inside the brief they were read and passed over."""
+    notes = item["data"].get("look_notes")
+    return ("\n\n# Notes for this Short (follow every one: they win over the framework's own wording and over the dossier's advice to the writer)\n"
+            + notes if notes else "")
 
 
 def _length(kind: str) -> str:
@@ -89,7 +96,7 @@ def write_script(item: dict, dossier: str, issue_number: int, feedback: str = ""
     return llm.structured(
         "scriptwriter",
         f"Write a {_length(item['kind'])} in `{channel()['channel']['language']}`.\n"
-        f"Issue number: {issue_number}\nBrief:\n{_brief(item)}\n\n# Dossier\n{dossier}"
+        f"Issue number: {issue_number}\nBrief:\n{_brief(item)}\n\n# Dossier\n{dossier}" + _look_notes(item)
         + (f"\n\n# Editor feedback on the previous draft — fix all of it\n{feedback}" if feedback else ""),
         Script,
     )
@@ -114,7 +121,7 @@ def hook_fit_problems(text: str) -> list[str]:
 
 
 def hook_pass(item: dict, script: Script) -> HookReview:
-    ask = f"Format: {_length(item['kind'])}\nBrief:\n{_brief(item)}\n\n# Script\n{script.model_dump_json()}"
+    ask = f"Format: {_length(item['kind'])}\nBrief:\n{_brief(item)}\n\n# Script\n{script.model_dump_json()}" + _look_notes(item)
     review = llm.structured("hook_master", ask, HookReview)
     if item.get("kind") == "vertical" and (bad := hook_fit_problems(review.on_screen_hook_text)):
         review = llm.structured(
@@ -130,6 +137,30 @@ def hook_pass(item: dict, script: Script) -> HookReview:
 def with_city_notes(item: dict) -> dict:
     """The item with the Night City Diorama look's own notes in its brief."""
     return {**item, "data": {**item["data"], "look_notes": load_prompt("city_script_notes")}}
+
+
+PAPER_NUMBER = re.compile(r"\b(?:series of|s\.)\s*(?:19|20)\d\d\b|\b(?:Order|Circular|Memorandum|Memo|EO|DO|JMC|AO)\s+(?:No\.?|Number|Blg\.?)\s*\d+", re.I)
+
+
+SOMEBODY = re.compile(r"\b(?:anak|bata|bunso|panganay|nanay|tatay|ina|ama|magulang|lola|lolo|asawa|kapatid|pamilya|estudyante|mag-aaral|guro|teacher|manggagawa|empleyado|kasambahay|drayber|driver|"
+                      r"rider|pasahero|tindera|tindero|vendor|magsasaka|mangingisda|pasyente|nurse|OFW|senior|kapitbahay|botante|aplikante|borrower|nangungupahan|child|parent|mother|father|worker|student)\w*",
+                      re.I)
+
+
+def story_problems(script: Script) -> list[str]:
+    """Night City scripts: what the notes ask for and a writer leaves out all the same (2026-12-27: an order's number and series read
+    aloud over a still page was where viewers would leave, and nothing was ever asked of them)."""
+    out = [f"scene {s.id} reads a paper's number aloud ({m.group()!r}): the foot of the picture shows it. Say only who made the rule and in what kind of paper, in at most six words"
+           for s in script.scenes if (m := PAPER_NUMBER.search(s.text))]
+    if not any(SOMEBODY.search(s.text) for s in script.scenes[:2]):
+        out.append("the opening shows no person with something to lose: begin with somebody in the middle of it and what they must decide now (a parent about to wake a child in a storm), named in the first two scenes")
+    elif not SOMEBODY.search(script.scenes[-1].text) and not re.search(r"\b(?:siya|sila|niya|nila|kan[iy]+ya|kanila)\b", script.scenes[-1].text, re.I):
+        out.append("the last scene leaves out the person of the opening: end on them, relieved, with what they can now do")
+    said = [x for s in script.scenes[1:] for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\[S\d+\w?\]|\bNo\.", "", s.text).strip()) if x]
+    if not any("?" in x for x in said[1:-1]):
+        out.append("after the opening the viewer is never asked anything that is then answered: put one real case as a question once the rule has been told (a level that is up, a child in a "
+                   "named grade, is there class?), in words the dossier answers, and give its true answer in the very next sentence. Take the words from a line that can be shorter")
+    return out
 
 
 def rule_problems(script: Script, dossier: str, hook_text: str = "", earlier: list[str] = ()) -> list[str]:

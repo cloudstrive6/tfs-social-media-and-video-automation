@@ -17,7 +17,7 @@ g.add(k.box(.32, 5.4, .26, wood, [bx, 7.6, -8.97], undefined, .08));
 g.add(k.box(6.5, .3, .22, wood, [bx, 7.44, -8.99], undefined, .08));
 const n = 72, drops = new T.InstancedMesh(new T.BoxGeometry(.13, .95, .12), k.glow('#d6e6f4', .42), n), dum = new T.Object3D(), r = k.rng(31), dx = [], d0 = [], dv = [], dh = [];
 for (let i = 0; i < n; i++) { dx.push(bx - 3.05 + r() * 6.1); d0.push(r()); dv.push(.55 + r() * .8); dh.push(.55 + r() * 1.2); }
-drops.position.set(0, 0, -8.93);
+drops.position.set(0, 0, -9.3);
 const run = t => { for (let i = 0; i < n; i++) { const f = (d0[i] + t * dv[i] * .16) % 1; dum.position.set(dx[i], 10.1 - f * 5.3, 0); dum.scale.set(1, dh[i], 1); dum.updateMatrix(); drops.setMatrixAt(i, dum.matrix); } drops.instanceMatrix.needsUpdate = true; };
 run(0); g.add(drops); g.idle = t => run(t);
 g.add(k.box(2.4, 2.6, 2.1, wood, [-4.8, 1.4, -7.1], undefined, .14));

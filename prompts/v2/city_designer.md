@@ -20,7 +20,8 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   the action `cross` whose `action_cue` is the very word that says it is missing. Code refuses an absent thing that is shown and not crossed.
 - When the words move to another town, office or family, the picture must too: set `elsewhere` true on that shot, which repaints the same kind of
   place as another town's, or choose a different place. Never the same set for both.
-- A person who only stands there says nothing. Give them the action `raise` or `walk`, or show what they decide (the order, the gate, the stamp).
+- A person who only stands there says nothing. Give them what they feel or do (`worry`, `ask`, `relief`, `walk`), or show what they decide: whoever suspends, opens or closes something is a
+  `turn_sign` with their name as its `label` (the narrator's own word for them: MAYOR OR GOVERNOR, never LOCAL CHIEF EXECUTIVE).
   A phone, a paper or a desk with nobody touched by it is a weak opening: when the script opens on a parent, a worker or a child, open on them (`family`, `person`). Their
   action must be the state the words give them: a child who is not to be woken is asleep (`sleep`), never standing up.
 - When the script gives a rule by levels or a list to check, one shot is a `board`: the picture people save. Its rows are the script's
@@ -30,11 +31,17 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   said, red only when red is said. Two levels said one after the other are two shots, or one `board`.
 - When the narrator names a law, an order or a form, the paper on screen has that name as its heading, never the opposite of what it says. Words that are not so
   (crossed) belong only where the narrator says they are not so.
-- When a family opens the story, they come back in the middle, where the rule touches them: on their way and turned back (`turn_back`), walking, or left to sleep. The viewer follows
+- When a family opens the story, they come back in the middle, where the rule touches them: on their way and turned back (`turn_back`), walking, asking the viewer (`ask`, when the narrator asks a question), or left to sleep. They start worried (`worry`, `sleep`) and the last picture shows them
+  relieved (`relief`, or `rest` in the `bedroom`). The viewer follows
   them, not the furniture. A child asleep is in the place `bedroom`, never in a living room. Code refuses a family that opens the story and is then forgotten.
 - No picture is shown twice: the same object doing the same thing in the same kind of place tells the viewer nothing. Only the last shot may go back to the first. Code refuses the rest.
 - The turn (pero, kaso, hindi) gets the strongest action: a stamp, a cross, a gate that closes, a scale that tips.
-- The last shot goes back to the object of the first shot, changed by what was learned.
+- The last shot goes back to the object of the first shot, changed by what was learned. But a thing the last lines name is shown first: when the narrator says to check two things, there are two pictures, one
+  for each (a storm signal, then a phone with LGU ADVISORY).
+- A sign keeps the whole rule. When the narrator says `pababa`, `pataas` or `lang`, the sign says AND BELOW, AND UP or ONLY: KINDERGARTEN AND BELOW ONLY, SIGNAL 3 AND UP: COLLEGE TOO. When only a later
+  level brings somebody in, the sign holds that level too. Code refuses a sign that drops a limit, and a board that leaves out a level already named. A row said in an earlier shot is lit from the start.
+- When nothing reaches the limit, show it: a `gauge` with `stop_below`. When something reaches it, `pass_line`.
+- Vary the camera: at most half of the shots `push`.
 
 ## What the actions mean to a viewer
 - `cross` says "no, this is not so" and `tick` says "yes, this is so" about the words on that object. `tick` never means "check this" or "look here": a viewer reads it as
@@ -61,7 +68,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   - `source`: the id of the source behind what is said. Every shot has one. For the viewer's own situation or the closing question, name the
     source of the rule it is about.
 - Each object: `kind`; `cue`, the words at which it lands (empty = with the shot); `action` with `action_cue`, the words at which it acts;
-  `stamp` (at most 14 characters) for the action `stamp`, with `colour` red, green or amber; `label` (at most 22 characters, at most 2 in a shot); `text` for things that carry words (at
+  `stamp` (at most 14 characters) for the action `stamp`, with `colour` red, green or amber; `label` (at most 27 characters, at most 2 in a shot); `text` for things that carry words (at
   most 26); `rows` for a `board` (at most 32 characters each, `WHEN: WHAT`), with `row_cues` when needed; `start` and `end` for a calendar, or, for an object with `levels`, the
   level it comes from and the level it stops at (1 is the lowest), with the action `count`: the same number for both, unless the narrator says that it rises; `look` for a person.
 - A document needs `text` as its heading. `lines` are words copied from the dossier entries of the shot's source, exactly and in order, at most

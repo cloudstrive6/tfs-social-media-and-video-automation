@@ -126,30 +126,35 @@ def _current_rules(item: dict, d: Path, dossier: str) -> str | None:
     return None
 
 
+STYLE_FIXES = 2                                     # of those, the times that how it is told is mended too
 RULE_FIXES = 4                                      # times a script with an incomplete rule is put right before it is skipped
 
 
 def _whole_rules(item: dict, d: Path, dossier: str, script: Script, hook: HookReview) -> tuple[Script, HookReview] | None:
     """Night City samples: a second reader tests each rule, as it will be voiced, against every case in the dossier. A line
     that fails goes back to the fact desk; one that still fails is never voiced."""
-    log_file, rounds, told = d / "rule_check.json", [], []
+    log_file, rounds, told, ready = d / "rule_check.json", [], [], None
     if (kept := d / "narration_whole.json").exists():
         saved = json.loads(kept.read_text(encoding="utf-8"))
         return Script.model_validate(saved["script"]), hook.model_copy(update={"on_screen_hook_text": saved["hook"]})
     for n in range(RULE_FIXES + 1):
         found = writers.rule_problems(script, dossier, hook.on_screen_hook_text, told)
-        rounds.append({"script": [s.text for s in script.scenes], "hook": hook.on_screen_hook_text, "problems": found})
+        style = writers.story_problems(script) if n < STYLE_FIXES else []      # how it is told is mended with the rest, and never stops a script that is true
+        rounds.append({"script": [s.text for s in script.scenes], "hook": hook.on_screen_hook_text, "problems": found, "style": style})
         log_file.write_text(json.dumps(rounds, ensure_ascii=False, indent=1), encoding="utf-8")
         if not found:
+            ready = script, hook
+        if ready and (not style or found):                       # true and well told; or a mend of the telling broke a rule, so the true one stands
+            script, hook = ready
             kept.write_text(json.dumps({"script": script.model_dump(), "hook": hook.on_screen_hook_text}, ensure_ascii=False,
                                        indent=1), encoding="utf-8")
             return script, hook
-        log.warning("%s: rules said incompletely: %s", item["id"], "; ".join(found)[:900])
+        log.warning("%s: to be mended: %s", item["id"], "; ".join(found + style)[:900])
         if n == RULE_FIXES:
             break
         told += [f"round {n + 1}: {p}" for p in found]           # earlier findings stay in view, so a mend never brings one back
         last = ["This is the last mend: take the claim named last out of the script, or narrow it to one plain case that is true as it stands."]
-        fc = writers.fact_check(script, dossier, item["kind"], hook.on_screen_hook_text, told + last * (n == RULE_FIXES - 1))
+        fc = writers.fact_check(script, dossier, item["kind"], hook.on_screen_hook_text, told + style + last * (n == RULE_FIXES - 1))
         if not _gate(item, fc):
             return None
         hook = hook.model_copy(update={"on_screen_hook_text": fc.on_screen_hook_text.strip() or hook.on_screen_hook_text})
@@ -161,7 +166,8 @@ def _whole_rules(item: dict, d: Path, dossier: str, script: Script, hook: HookRe
 
 def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | None:
     """Writer drafts, Hook Master rewrites; up to MAX_REWRITES rounds to reach the quality bar."""
-    if _use_city(item, d):
+    city, told_well_enough = _use_city(item, d), None
+    if city:
         item = writers.with_city_notes(item)
     q = channel()["quality"]
     issue = db.count_before("long_form", item["id"]) + 1
@@ -187,10 +193,15 @@ def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | No
                         "chapter, a historical root or a concrete case from the dossier — never padding.\n"
                         + "\n".join(hook.fixes) + day_note)
             continue
+        style = writers.story_problems(hook.script) if city else []
         if not days and hook.hook_score >= q["min_hook_score"] and hook.retention_score >= q["min_script_score"]:
-            return hook.script, hook
-        feedback = ("\n".join(hook.fixes) + f"\n(hook {hook.hook_score}/10, retention {hook.retention_score}/10)"
+            if not style:
+                return hook.script, hook
+            told_well_enough = hook.script, hook               # good, and one more draft may be better
+        feedback = ("\n".join([*style, *hook.fixes]) + f"\n(hook {hook.hook_score}/10, retention {hook.retention_score}/10)"
                     + day_note)
+    if told_well_enough:
+        return told_well_enough
     if days:                                        # one alert, with the real reason and the words refused
         db.set_status(item["id"], "skipped", f"{why} after {MAX_REWRITES + 1} drafts")
         notify.send(f"{item['id']} skipped: relative day words after {MAX_REWRITES + 1} drafts: "
