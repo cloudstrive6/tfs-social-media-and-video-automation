@@ -712,3 +712,11 @@ def test_rain_is_heard_where_it_is_seen_and_nowhere_else():
     assert heard(shot("street", o)) == []                                       # no storm in this story, so no rain is drawn
     assert len(heard(shot("street", o), shot("street", o | {"kind": "storm", "action": "land"}))) >= 1
     assert heard(shot("street", o | {"kind": "gauge", "text": "RED RAINFALL", "action": "pass_line"})) == ["rain falls behind the gauge"]
+
+
+def test_a_caption_keeps_a_number_with_its_word_and_its_lines_even():
+    def said(text):
+        return [[" ".join(w["w"] for w in ln) for ln in c["lines"]] for c in cd.captions([{"w": w, "t0": i * .3, "t1": i * .3 + .2} for i, w in enumerate(text.split())], [], 99)]
+    assert said("Hindi pa awtomatikong suspendido ang Grade 3.")[-1][-1].endswith("Grade 3.")
+    assert said("Matutulog pa ang bata.") == [["Matutulog pa", "ang bata."]]
+    assert not any(ln[0].isdigit() for c in said("Kapag umabot na sa Signal No. 2 ang bagyo at Grade 3 ang bata mo.") for ln in c)

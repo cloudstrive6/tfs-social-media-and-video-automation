@@ -41,6 +41,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   for each (a storm signal, then a phone with LGU ADVISORY).
 - A sign keeps the whole rule. When the narrator says `pababa`, `pataas` or `lang`, the sign says AND BELOW, AND UP or ONLY: KINDERGARTEN AND BELOW ONLY, SIGNAL NO. 3 AND UP: COLLEGE TOO (a level is written as the narrator and the dossier write it: SIGNAL NO. 3, never SIGNAL 3). When only a later
   level brings somebody in, the sign holds that level too. Code refuses a sign that drops a limit, and a board that leaves out a level already named. A row said in an earlier shot is lit from the start.
+  When the narrator says `pati`, that level adds to the ones before it, and every such row says so (HIGH SCHOOL AND BELOW, PLUS COLLEGE), never a bare list (ELEMENTARY, HIGH SCHOOL).
   Never sum up a rule with a board of short rows (SIGNAL: AUTOMATIC, RAINFALL WARNING: AUTOMATIC): without the levels each row is false. Show the thing to check instead (a gauge, a phone).
 - When nothing reaches the limit, show it: a `gauge` with `stop_below`. When something reaches it, `pass_line`.
 - When one town, office or person may differ from the next, both are seen in one picture (`two_towns`), never one of them alone.

@@ -341,17 +341,22 @@ def row_times(o: Thing, words: list[dict], t0: float, t1: float) -> list[float |
     return out
 
 
+LEANS = {"pa", "na", "ba", "mo", "ko", "ka", "din", "rin", "lang", "nga", "po", "muna", "siya", "niya"}      # lean on the word before them
 CAPTION = 21                                                  # characters on one line of a caption
 
 
 def two_lines(part: list[dict]) -> list[list[dict]] | None:
     """These words on one or two caption lines, or None when they do not fit."""
-    lines: list[list[dict]] = [[]]
-    for w in part:
-        if lines[-1] and len(" ".join(x["w"] for x in lines[-1])) + 1 + len(w["w"]) > CAPTION:
-            lines.append([])
-        lines[-1].append(w)
-    return lines if len(lines) <= 2 else None
+    size = lambda ws: len(" ".join(x["w"] for x in ws))
+    if size(part) <= CAPTION:
+        return [part]
+    cuts = [k for k in range(1, len(part)) if size(part[:k]) <= CAPTION and size(part[k:]) <= CAPTION]
+    if not cuts:
+        return None
+    # even lines, a number stays with its word ("Grade 3"), a small word goes with what follows it, and `pa` or `mo` with what came before
+    k = min(cuts, key=lambda k: abs(size(part[:k]) - size(part[k:])) + 30 * part[k]["w"][0].isdigit() + 4 * (sd._word(part[k - 1]["w"]) in SMALL)
+            + 6 * (sd._word(part[k]["w"]) in LEANS))
+    return [part[:k], part[k:]]
 
 
 def phrases(part: list[dict]) -> list[list[list[dict]]]:
@@ -363,7 +368,7 @@ def phrases(part: list[dict]) -> list[list[list[dict]]]:
             if (lines := two_lines(part[i:j])) is None:
                 break
             end = part[j - 1]["w"]
-            cost = 1 + 3 * (j - i == 1 and len(part) > 1) + 0.6 * (1 - len(" ".join(w["w"] for w in part[i:j])) / (2 * CAPTION + 1)) ** 2
+            cost = 1 + 3 * (j - i == 1 and len(part) > 1) + 3 * (i > 0 and part[i]["w"][0].isdigit()) + 0.6 * (1 - len(" ".join(w["w"] for w in part[i:j])) / (2 * CAPTION + 1)) ** 2
             cost += 0 if j == len(part) else -0.35 if end[-1] in ",;:" else 0.35 * (sd._word(end) in SMALL)
             options.append((best[i][0] + cost, [*best[i][1], lines]))
         best.append(min(options, key=lambda x: x[0]))
