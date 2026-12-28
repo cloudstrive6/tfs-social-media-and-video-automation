@@ -107,10 +107,10 @@ function storm({}) {
 // two town halls side by side, each with its own sign: one place decides one thing and the next another
 function two_towns({text = ''}) {
   const g = new T.Group(), say = text.split('/').map(x => x.trim()), signs = [];
-  [-3.5, 3.5].forEach((x, i) => { const h = new T.Group(), wall = mat(['#cdbb98', '#8fb0c4'][i]), roof = mat(['#8d3226', '#2f5d57'][i], {flatShading: true}); h.position.x = x; g.add(h);
+  [-3.25, 3.25].forEach((x, i) => { const h = new T.Group(), wall = mat(['#cdbb98', '#8fb0c4'][i]), roof = mat(['#8d3226', '#2f5d57'][i], {flatShading: true}); h.position.x = x; g.add(h);
     h.add(box(5.4, .3, 3.4, mat('#5d6678'), [0, .15, 0]), box(4.8, 2.7, 2.4, wall, [0, 1.65, -.2]), mesh(new T.ConeGeometry(3.7, 1.3, 4), roof, [0, 3.65, -.2], [0, Math.PI / 4, 0]), box(1, 1.5, .1, mat('#2a1a10'), [0, 1.05, 1.03]));
     for (const c of [-2, -1.1, 1.1, 2]) h.add(cyl(.15, .17, 2.6, mat('#efe6d2'), [c, 1.6, 1.35], undefined, 14)); for (const w of [-1.6, 1.6]) h.add(box(.7, .8, .08, K.glow('#ffd98a', .7), [w, 1.8, 1.03]));
-    h.children[2].scale.z = .72; const col = ['#c8402f', '#27638a'][i], s = slab(6.2, 2.5, .24, col, (q, W, H) => { q.fillStyle = col; q.fillRect(0, 0, W, H); q.strokeStyle = '#ffe9c9'; q.lineWidth = 14; q.strokeRect(22, 22, W - 44, H - 44); q.fillStyle = '#fff'; q.textAlign = 'center'; const [z, l] = fit(q, say[i] ?? '', W * .86, 210, 2); l.forEach((v, j) => q.fillText(v, W / 2, H / 2 + z * .36 + (j - (l.length - 1) / 2) * z * 1.06)); }, 1000, .1); s.position.set(0, 6, .3); h.add(s, cyl(.09, .09, 1.3, metal('#c9ced6'), [-1.4, 4.2, .2]), cyl(.09, .09, 1.3, metal('#c9ced6'), [1.4, 4.2, .2])); signs.push(s); });
+    h.children[2].scale.z = .72; const col = ['#c8402f', '#27638a'][i], s = slab(6.2, 3, .24, col, (q, W, H) => { q.fillStyle = col; q.fillRect(0, 0, W, H); q.strokeStyle = '#ffe9c9'; q.lineWidth = 14; q.strokeRect(22, 22, W - 44, H - 44); q.fillStyle = '#fff'; q.textAlign = 'center'; const [z, l] = fit(q, say[i] ?? '', W * .88, 230, 2); l.forEach((v, j) => q.fillText(v, W / 2, H / 2 + z * .36 + (j - (l.length - 1) / 2) * z * 1.06)); }, 1000, .1); s.position.set(0, 6, .3); h.add(s, cyl(.12, .12, 4, metal('#c9ced6'), [-1.4, 4.6, .02]), cyl(.12, .12, 4, metal('#c9ced6'), [1.4, 4.6, .02])); signs.push(s); });
   g.does = {differ: k => signs.forEach((s, i) => s.scale.setScalar(1 + .06 * Math.sin(Math.PI * clamp(k * 2 - i))))}; g.flat = true; return g;
 }
 // two to four short lines side by side, lit one after the other: the thing a viewer wants to keep

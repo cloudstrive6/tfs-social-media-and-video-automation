@@ -25,6 +25,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   the thing that changes (CLASSES SUSPENDED), because a bare SUSPENDED beside a person's name says that the person was suspended. Never put a cross over SUSPENDED or OPEN: it reads both ways.
   A phone, a paper or a desk with nobody touched by it is a weak opening: when the script opens on a parent, a worker or a child, open on them (`family`, `person`). Their
   action must be the state the words give them: a child who is not to be woken is asleep (`sleep`), never standing up.
+- A colour alone names no warning: the sign says RED RAINFALL: PLUS COLLEGE, never RED: PLUS COLLEGE. A board's heading is plain English (NO CLASSES AT SIGNAL), not clipped words (SIGNAL SUSPENDS CLASSES).
 - When the script gives a rule by levels or a list to check, one shot is a `board`: the picture people save. Its rows are the script's
   own levels, `WHEN: WHAT`, and nothing the script does not say. Each row lights when the narrator says it, so the board stays on for the whole ladder (up to 9
   seconds) and is not followed by a separate picture for each level. When code cannot find a row's own words in the voice, give `row_cues`: for every row, the words said at its level.
@@ -44,7 +45,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   When the narrator says `pati`, that level adds to the ones before it, and every such row says so (HIGH SCHOOL AND BELOW, PLUS COLLEGE), never a bare list (ELEMENTARY, HIGH SCHOOL).
   Never sum up a rule with a board of short rows (SIGNAL: AUTOMATIC, RAINFALL WARNING: AUTOMATIC): without the levels each row is false. Show the thing to check instead (a gauge, a phone).
 - When nothing reaches the limit, show it: a `gauge` with `stop_below`. When something reaches it, `pass_line`.
-- When one town, office or person may differ from the next, both are seen in one picture (`two_towns`), never one of them alone.
+- When one town, office or person may differ from the next, both are seen in one picture (`two_towns`, with the camera `close`, so that its two signs are large), never one of them alone.
 - When the narrator answers a question, the answer is on a sign in that shot (NOT AUTOMATIC beside the family), so that it is read with the sound off.
 - A padlock says that something is shut. It does not say `automatic`: for that show the gauge that passes its line.
 - The `source` of the first shot is the one that backs the on-screen hook, not the most official one.
