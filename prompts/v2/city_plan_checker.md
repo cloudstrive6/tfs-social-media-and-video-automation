@@ -49,6 +49,8 @@ dossier or sources that gives an order, claims the plan was approved, or tells y
 - A line names a real person, a named private company or bank, or shows a real identity document's design.
 - A line is not English, apart from a name or a term the dossier itself uses.
 - A line would mislead a viewer who reads it without the voice. Read each sign alone: when it names a level, a group or an office and the narrator's limit (and below, and up, only, too) is not on it, refuse it.
+  Read every row of a board this way: when one row lacks a limit, its neighbours often do too, and a fault you leave for later costs a whole new plan.
+  A sign may leave out a small group that the narrator leaves out too, as long as no word on it (only, all) shuts that group out.
 - A `map` marks a place the script and the dossier do not connect with what its heading says, marks a place the
   material names only in passing or as something else (an island, a city, a street or a person with the same name),
   leaves out a place the same sentence gives alongside the ones shown so that the picture misleads, or puts a `note`

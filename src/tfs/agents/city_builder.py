@@ -74,6 +74,21 @@ def _spec(item: dict) -> tuple[dict, list[float]]:
     return {"id": name, "duration": 6.0, "shots": shots, "captions": [], "hook": "", "hook_until": 0, "map_names": [], "made": made}, [1.0, 1.9, 3.0, 3.9, 5.9]
 
 
+SMALL = re.compile(r"^the words on \S+ are (\d+) pixels tall and need (\d+)")
+PLATE = re.compile(r"(k\.plate\(\s*)(\d*\.?\d+)(\s*,\s*)(\d*\.?\d+)(\s*,\s*o\.text)")
+
+
+def larger_plate(code: str, found: list[str]) -> str:
+    """The same code with its plate enlarged, when letters a little too small are all that is wrong; else ''. No try is spent on that."""
+    small = [SMALL.match(x) for x in found]
+    if not found or not all(small):
+        return ""
+    k = max(int(m[2]) / max(int(m[1]), 1) for m in small) * 1.12        # and a little over: a larger plate also moves the camera back
+    if k > 1.7 or not PLATE.search(code):
+        return ""
+    return PLATE.sub(lambda m: f"{m[1]}{float(m[2]) * k:.2f}{m[3]}{float(m[4]) * k:.2f}{m[5]}", code)
+
+
 def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
     """The item, passed and kept, or None after TRIES tries. `new` is the planner's NewItem."""
     from .. import llm
@@ -98,6 +113,15 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
                 except page.PageSlow:                        # a busy computer is no fault of the code: drawn once more
                     pictures, found = draw(*at)
                 problems = [x for f in found for x in f["found"]]
+                for m in range(2):
+                    larger = larger_plate(last, problems)
+                    if not larger or code_problems(larger, new.type, new.has_text, new.levels):
+                        break
+                    last = larger
+                    plan, times = _spec({**item, "code": last})
+                    here = work / f"try{n + 1}_plate{m + 1}"
+                    pictures, found = draw(plan, here, times, here / "stills")
+                    problems = [x for f in found for x in f["found"]]
                 if not problems:
                     shown = {"level_in_each_picture": [1, 1, *[(new.levels + 1) // 2] * 2, new.levels][:len(pictures)]} if new.levels else {}
                     said = judge(json.dumps(body | {"pictures": [p.name for p in pictures]} | shown, ensure_ascii=False, indent=1), pictures)

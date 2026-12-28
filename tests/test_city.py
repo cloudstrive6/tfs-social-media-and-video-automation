@@ -667,3 +667,21 @@ def test_every_action_the_planner_may_name_is_drawn_by_the_page():
     for kind, (_, own) in library.OBJECTS.items():
         assert re.search(rf"\b{kind}\b", source[source.index("export const PROPS"):]), kind
         assert all(f"{a}:" in source for a in own if a != "count"), kind
+
+
+def test_letters_a_little_too_small_are_enlarged_by_code_and_cost_no_try(tmp_path, monkeypatch):
+    from types import SimpleNamespace as N
+    from tfs.agents import city_builder as cb
+    monkeypatch.setattr(cb.library, "keep", lambda item: None)
+    monkeypatch.setattr(cb, "code_problems", lambda *a: [])
+    code, calls, drawn = "const p = k.plate(3.6, 1.4, o.text);", [], []
+
+    def draw(plan, w, times, out):
+        drawn.append(w)
+        wide = float(cb.PLATE.search(plan["made"][0]["code"])[2])
+        return [tmp_path / "a.png"], [{"t": 0, "found": [] if wide > 4.6 else ["the words on mast are 30 pixels tall and need 34: a larger plate"]}]
+    new = N(name="mast", type="object", indoors=False, about="", has_text=True, levels=0, brief="")
+    got = cb.build(new, tmp_path / "w", call=lambda u: calls.append(u) or N(code=code, moves=False), judge=lambda u, p: N(ok=True, problems=[]), draw=draw)
+    assert got and len(calls) == 1 and len(drawn) == 3 and "k.plate(5.8" in got["code"]
+    assert cb.larger_plate(code, ["the words on mast are 30 pixels tall and need 34", "it stands in the ground"]) == ""      # another fault too: back to the builder
+    assert cb.larger_plate(code, ["the words on mast are 12 pixels tall and need 34"]) == ""
