@@ -37,6 +37,9 @@ Name every fault in this one reading. Each reading costs a full rewrite, so neve
 message has `Earlier findings, now mended`, this is a second reading: refuse a line only when an earlier finding on it still stands, or when its new words say
 something false that they did not say before. A smaller gap that was already there and that you let pass then is `ok` now.
 
+What the person of the story does or feels (the child sleeps on, the mother breathes out) is a scene and not a rule, unless its words tell the viewer that something is allowed, free or
+cancelled. Do not list it, and never have a true and warm last line replaced by one more rule.
+
 A Short may leave things out. Leaving out a detail is fine when nobody who acts on the line is misled: "for example", "isa sa mga", "minsan", or a
 line that plainly speaks about one case only. Do not refuse for style, length, missing numbers or a fact that would merely be nice to have.
 

@@ -38,7 +38,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - The turn (pero, kaso, hindi) gets the strongest action: a stamp, a cross, a gate that closes, a scale that tips.
 - The last shot goes back to the object of the first shot, changed by what was learned. But a thing the last lines name is shown first: when the narrator says to check two things, there are two pictures, one
   for each (a storm signal, then a phone with LGU ADVISORY).
-- A sign keeps the whole rule. When the narrator says `pababa`, `pataas` or `lang`, the sign says AND BELOW, AND UP or ONLY: KINDERGARTEN AND BELOW ONLY, SIGNAL 3 AND UP: COLLEGE TOO. When only a later
+- A sign keeps the whole rule. When the narrator says `pababa`, `pataas` or `lang`, the sign says AND BELOW, AND UP or ONLY: KINDERGARTEN AND BELOW ONLY, SIGNAL NO. 3 AND UP: COLLEGE TOO (a level is written as the narrator and the dossier write it: SIGNAL NO. 3, never SIGNAL 3). When only a later
   level brings somebody in, the sign holds that level too. Code refuses a sign that drops a limit, and a board that leaves out a level already named. A row said in an earlier shot is lit from the start.
 - When nothing reaches the limit, show it: a `gauge` with `stop_below`. When something reaches it, `pass_line`.
 - Vary the camera: at most half of the shots `push`.
