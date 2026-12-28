@@ -44,6 +44,7 @@ OUTSIDE = ELSEWHERE | {"house_of_representatives", "senate", "palace", "capitol"
 INDOORS = {"desk", "office", "court", "home", "chamber", "classroom", "jeepney_inside"}
 WEATHER = {"storm", "gauge", "signal_mast"}                   # it rains on these, so they never stand in a room
 CAMERAS = {"push": "moves in, the usual one", "orbit": "goes round it", "low": "from low down, makes it stand tall", "top": "from above", "crane": "comes down from high up", "slide": "passes sideways",
+           "crash": "opening only: rushes straight in", "whip": "opening only: swings fast round to it", "drop": "opening only: falls from high above", "rush": "opening only: races in along the ground",
            "close": "near and calm", "wide": "shows the whole place, with no object in it"}
 NAME = re.compile(r"[a-z][a-z_]{2,24}")
 FOLDERS = (ROOT / "assets/city_library",)                     # in the repo; a run's own folder comes on top

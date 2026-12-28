@@ -3,6 +3,8 @@ This Short is filmed as a small model city at night, and these notes come before
   office or a paper. The first sentence is still the pattern interrupt, true on its own. That person starts worried and has something to decide now.
 - The source of every shot is written at the foot of the picture. So say only who made the rule and in what kind of paper, once, in a few words
   ("ayon sa bagong circular ng DepEd at DILG"). Never read a paper's number, series or full title aloud, unless the number is what people call it.
+- The first two sentences give three pictures: something striking that is happening, the thing that is missing or not known, and the person who loses by guessing wrong. Write them so
+  that all three can be seen, in about five seconds.
 - Nothing slow between the 5th and the 15th second: the first real rule comes there, as something that happens to somebody.
 - Few rules, each told whole: two or three are enough for one Short. A ladder of levels is told in every step or not at all.
 - State each rule whole. When the dossier has two triggers for the same result, name both in a few words, or say "halimbawa". A line with "hindi", "lang"

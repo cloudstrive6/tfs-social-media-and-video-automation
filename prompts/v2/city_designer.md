@@ -11,8 +11,14 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 
 ## Make it worth watching
 - One clear picture for each phrase, showing the very thing that is said. A viewer with the sound off should follow the story.
-- The first shot shows the claim of the hook as something happening to an object, in the first second. Never open on a building.
-  It must not give away the answer: the answer's stamp, tick or number comes when the narrator says it.
+- The first three shots are the opening, and each has its `role`, in this order. Each lasts 1 to 2.4 seconds, so cut inside a line when needed:
+  1. `money`: the most striking picture of the whole story, already happening at full strength in the first second (the storm turning over the houses, the child asleep while the parent holds
+     back). Never a paper, a sign, a phone or an empty building. When the script opens on somebody, they are in it or in the shot after.
+  2. `gap`: the thing that is not known or not there, which makes the viewer ask (the phone with no announcement, the closed counter). It asks and never answers.
+  3. `stakes`: the person who loses if they guess wrong, feeling it (`family` or `person` with `worry` or `ask`), large. A child asleep in the first shot is still asleep: then this is the parent alone,
+     a `person` with `worry` in the `home`. When that line names an hour or a wait, its `card_big` says so (5 A.M.), so it is understood with the sound off.
+  Their cameras are `crash`, `whip`, `drop` and `rush`, three different ones, used nowhere else: the move is over in one second. None of the three gives away the answer: the
+  answer's stamp, tick, cheer or number comes when the narrator says it.
 - Something changes about every 2 seconds. A shot lasts 0.9 to 4.6 seconds: 1.6 to 3 is best. Split longer lines at a `cue`.
 - Follow one object through the story when you can (the same paper, card or person), so the viewer has something to care about.
 - Put the viewer in it: the home, the counter, the street, not only government buildings.
@@ -51,17 +57,17 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - When the rule names groups of people, show those people: `pupils` with `end` 1, 2, 3 as each age is added. Their `label` names the condition and the group together (`NO. 2: UP TO HIGH SCHOOL`), so the picture is right without the voice and without the shot before it: never a
   bare `HIGH SCHOOL AND BELOW`, never a word that leans on an earlier sign (PLUS, ALSO). At most 4 shots in a row without a person.
 - A ladder of three or more levels walked through with people ends on the whole ladder: the last level is shown on the `board` with every row, so there is one picture a viewer can save.
-- People act what the line says: no class is `pupils` with `cheer` or `leave`, never a row that only stands. `kahit walang post` is a phone with no words and the action `cross`, or a family that turns for home.
+- People act what the line says: no class is `pupils` with `leave` (or `cheer` when nothing dangerous is named: nobody cheers at a red warning), never a row that only stands. `kahit walang post` is a phone with no words and the action `cross`, or a family that turns for home.
   A decision that waits on the local government is `lgu` with `decide`; `two_towns` is only for towns that decide differently.
 - The person of the question (`GRADE 9`) got an answer. Later they never stand beside a sign that says the opposite (CLASSES SUSPENDED after "not yet"): a silent viewer takes it as their answer. There, show the
   condition itself (the mast, the warning on the phone) or other people (`pupils`, `leave`).
 - The main takeaway is never a sign alone: put the `family` beside it, or show the thing they check.
 - `signal_mast` in the library is the storm signal: its action is `count`, `end` is the level being said, and its `text` is SIGNAL NO. 1 and so on.
-- Words on a phone, a mast or a paper need a near camera (`close`, `low`, `push`): from the `top` or a `slide` nobody can read them.
+- Words on a phone, a mast or a paper need a near camera (`close`, `low`, `push`, or in the opening `crash`, `rush`): from the `top` or a `slide` nobody can read them.
 - A heading of a board says what brings the rule about (AUTOMATIC: BY STORM SIGNAL), never the whole subject (WHEN CLASSES ARE SUSPENDED), when other causes exist.
 - When nothing reaches the limit, show it: a `gauge` with `stop_below`. When something reaches it, `pass_line`.
 - When one town, office or person may differ from the next, both are seen in one picture (`two_towns`, with the camera `close`, so that its two signs are large), never one of them alone.
-- When the narrator answers a question, the answer is on a sign in that shot (NOT AUTOMATIC beside the family), so that it is read with the sound off.
+- When the narrator answers a question, the answer is read in that shot with the sound off: as the `label` of the family with the condition it holds under (GRADE 9 AT NO. 1: NOT YET), never on a road sign beside them, which makes them small.
 - A padlock says that something is shut. It does not say `automatic`: for that show the gauge that passes its line.
 - The `source` of the first shot is the one that backs the on-screen hook, not the most official one.
 - Vary the camera: at most half of the shots `push`.
@@ -80,10 +86,11 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - `shots`, in script order. Every script scene has at least one, and its shots stand together.
   - `script_scene`: its id. `cue`: two to four words the narrator says in that scene, copied exactly and one after the other, at which this shot begins.
     Empty only for the first shot of a scene.
-  - `place`, `camera`, and `things` (1 to 3 objects, most often 1). Every added object makes all of them smaller on a phone: use two only when the
+  - `place`, `camera`, and `things` (1 to 3 objects, most often 1). Every added object makes all of them smaller on a phone, and a `gauge` always stands alone: use two only when the
     picture is about both, and never add a sign just to name what a `label` or the words on the main object can say. The first object is there when the shot opens. A place with no
     object needs the camera `wide`: use it at most twice, to show where we are.
-  - Never the same place and camera twice running. No place in more than a third of the shots.
+  - `role`: money, gap and stakes for the first three shots, empty for the rest.
+  - Never the same camera twice running. No place in more than a third of the shots.
   - `move`: normally empty. For a camera move of your own, six numbers: turn from and to (-50 to 50 degrees), height from and to (3 to 60
     degrees), distance from and to (1 = fills the screen; 1 to 2.2, then 1 to 1.6).
   - `map_places`: only for the place `map`, 1 to 3 provinces, regions or cities the narrator names; when it names none, do not use the map. `lit`: only for `chamber`.

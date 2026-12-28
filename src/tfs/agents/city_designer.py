@@ -37,6 +37,7 @@ CROSS_WITHIN = 0.6                                            # words that are n
 MOST = {"text": 26, "label": 27, "stamp": 14, "card_big": 9, "card_small": 34, "line": 110, "row": 32}
 MOVE = ((-50, 50), (-50, 50), (3, 60), (3, 60), (1, 2.2), (1, 1.6))   # limits of a camera move of the planner's own
 LOOK = {"barong", "terno", "staff"}
+ONE_LINE = 42                                                 # characters of a source label that fit on one line
 HOOK_FOR = 2.8                                                # seconds the approved hook stays up, at most
 
 
@@ -62,6 +63,7 @@ class Thing(BaseModel):
 class CityShot(BaseModel):
     script_scene: int
     cue: str = ""                 # the narrator's words at which this shot begins; "" only for the first of a scene
+    role: str = ""                # the first three shots only: money, gap, stakes (code sets the order)
     place: str
     elsewhere: bool = False       # the same kind of place, but another town's: drawn in other colours
     camera: str = "push"
@@ -144,6 +146,54 @@ def _named(text: str, names: dict[int, str]) -> str:
 
 
 PEOPLE = {"family", "person", "group", "pupils"}
+# the opening of the owner's course (2026-12-29): the most striking picture, the open question, the person who loses. Fast camera moves, each over in about a second
+OPENING, OPEN_FOR = ("money", "gap", "stakes"), 2.6           # seconds one of them may last, so that a settled camera never stands long
+FAST = ("crash", "whip", "drop", "rush")
+SLOW = ("push", "orbit", "low", "close", "slide", "crane", "top")
+ANSWERS = {"stamp", "tick", "relief", "rest", "cheer", "leave", "turn_back"}
+
+
+def opens(d: CityDesign) -> bool:
+    return len(d.shots) > 5
+
+
+def opening_problems(d: CityDesign) -> list[str]:
+    """The first three pictures: what each must show. Their cameras are set by code (`cameras`)."""
+    if not opens(d):
+        return []
+    out, words = [], lambda o: o.kind in library.WITH_TEXT and o.kind not in ("gate", "two_towns", "gauge")
+    for n, (s, role) in enumerate(zip(d.shots, OPENING)):
+        at = f"shot {n + 1} is the {role} shot"
+        if s.role != role:
+            out.append(f"shot {n + 1}: the first three shots have the `role` money, gap and stakes, in that order")
+        if role == "money" and (not s.things or all(words(o) for o in s.things)):
+            out.append(f"{at}: show the most striking picture of the story, happening, never a paper, a sign, a phone or an empty place")
+        if role == "stakes" and not any(o.kind in PEOPLE for o in s.things):
+            out.append(f"{at}: show the person who loses if the answer is wrong (`family` or `person`), feeling it")
+        if any(o.action in ANSWERS for o in s.things):
+            out.append(f"{at}: it gives the answer or the relief away. The opening only asks: keep that action for later")
+    asleep = [n for n, s in enumerate(d.shots[:3]) if any(o.kind == "family" and o.action == "sleep" for o in s.things)]
+    if asleep and (up := [n for n, s in enumerate(d.shots[:3]) if any(o.kind in ("family", "pupils") and o.action != "sleep" for o in s.things)]):
+        out.append(f"shot {asleep[0] + 1} shows the child asleep and shot {up[0] + 1} shows the child up and about, in the same few seconds: there show the parent alone (`person` with `worry`, in the `home`)")
+    if any(s.role for s in d.shots[3:]):
+        out.append("only the first three shots have a `role`")
+    return out
+
+
+def cameras(d: CityDesign) -> None:
+    """Sets what needs no new plan: a fast move of its own for each opening shot, and never the same move twice running."""
+    if not opens(d):
+        return
+    for n, s in enumerate(d.shots):
+        by = [d.shots[k].camera for k in (n - 1, n + 1) if 0 <= k < len(d.shots)]
+        if n < len(OPENING):
+            used = [x.camera for x in d.shots[:n]]
+            s.move = []
+            if s.camera not in FAST or s.camera in used:
+                s.camera = next(c for c in FAST if c not in used)
+        elif s.camera in FAST or (n and s.camera == by[0] and s.camera != "wide"):
+            words = any(o.text or o.rows or o.lines for o in s.things)
+            s.camera, s.move = ("wide" if not s.things else next(c for c in (("close", "push", "low") if words else ("orbit", "low", "push", "close")) if c not in by)), []
 ALONE = 4                                                     # shots in a row with nobody in them, at most: signs alone felt cold (2026-12-29)
 # a word that narrows or widens a rule when it is said, and the words that keep it on a sign (2026-12-27: "kindergarten pababa lang" over a sign that said KINDERGARTEN)
 LIMITS = {"pababa": {"below", "down", "lower", "under", "younger"}, "pataas": {"up", "higher", "above", "over"}, "lang": {"only", "just"}, "lamang": {"only", "just"}}
@@ -227,9 +277,16 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
             out.append(f"new item {n.name!r} is not used by any shot")
     ids = [sc.id for sc in script.scenes]
     with_family = [any(o.kind == "family" for o in s.things) for s in d.shots]
-    if len(ids) > 3 and with_family[0] and not any(f for f, s in zip(with_family, d.shots) if s.script_scene not in (ids[0], ids[-1])):
+    if len(ids) > 3 and any(with_family[:3 if opens(d) else 1]) and not any(f for k, (f, s) in enumerate(zip(with_family, d.shots)) if (k > 2 or not opens(d)) and s.script_scene not in (ids[0], ids[-1])):
         out.append("the family opens the story and is then forgotten: bring them back in a middle scene, where the rule touches them (`walk`, `turn_back`, `ask`, `sleep`)")
-    first, lastly = ([o for o in d.shots[k].things if o.kind == "family"] for k in (0, -1))
+    out += opening_problems(d)
+    start = len(OPENING) if opens(d) else 1
+    first, lastly = [o for s in d.shots[:start] for o in s.things if o.kind == "family"], [o for o in d.shots[-1].things if o.kind == "family"]
+    told_levels: dict[str, set] = {}
+    for m in LEVEL.finditer(" ".join(sc.text for sc in script.scenes)):
+        told_levels.setdefault(m[1].lower(), set()).add(m[2])
+    if (most := max((len(v) for v in told_levels.values()), default=0)) >= 3 and not any(o.kind == "board" and len(o.rows) >= 3 for s in d.shots for o in s.things):
+        out.append(f"the narrator tells a ladder of {most} levels, and no shot shows it whole: at the last level use a `board` with a row for every level, the one picture a viewer can save")
     if first and len(ids) > 3 and not lastly:
         out.append("the family opened the story, so the last picture shows the same `family`, relieved (`relief`, or `rest` in the `bedroom`): a new item would show a stranger")
     if first and lastly and lastly[0].action not in ("relief", "rest"):
@@ -256,6 +313,8 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
             out.append(f"{at}: {s.camera!r} is not a camera move")
         if s.move and (len(s.move) != 6 or any(not a <= v <= b for v, (a, b) in zip(s.move, MOVE))):
             out.append(f"{at}: `move` is six numbers inside {MOVE}")
+        if s.camera in FAST and n >= len(OPENING):
+            out.append(f"{at}: the camera {s.camera!r} is for the first three shots only")
         if n and s.place == d.shots[n - 1].place and s.elsewhere == d.shots[n - 1].elsewhere and s.camera == d.shots[n - 1].camera:
             out.append(f"{at} has the same place and camera as the shot before it: change one")
         if not s.cue and n and d.shots[n - 1].script_scene == s.script_scene:
@@ -312,7 +371,9 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
             if o.kind == "levels" and not 2 <= o.end <= 5:
                 out.append(f"{it}: `end` is how many levels there are, 2 to 5")
             if any(re.fullmatch(r"(THE )?(HEAVY )?RAINFALL WARNING", x.strip()) for x in (o.text, o.label)):
-                out.append(f"{it}: a rainfall warning is named with its colour (RED RAINFALL WARNING): not every warning counts")
+                out.append(f"{it}: a rainfall warning is named with its colour (RED RAINFALL WARNING): not every warning counts. When two colours count, name both (ORANGE OR RED RAINFALL)")
+            if o.kind == "gauge" and len(s.things) > 1:
+                out.append(f"{it}: a gauge has its own sign beside it, so it stands alone: with people there too, everything is small. Give the people their own shot")
             if o.kind == "lgu" and s.place == "city_hall":
                 out.append(f"{it}: the small hall is lost before the large one: stand it on the `rooftop` or in the `street`")
             if o.kind == "pupils" and not 1 <= o.end <= 3:
@@ -495,6 +556,8 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
         if round(t1 - t0, 2) < SHORT:
             problems.append(f"{at} lasts {t1 - t0:.2f} s, and needs {SHORT} s: join it to another shot or move its cue")
         most = LONG_BOARD if any(o.kind == "board" for o in s.things) else LONG
+        if n < len(OPENING) and opens(d) and t1 - t0 > OPEN_FOR:
+            problems.append(f"{at} opens the video and lasts {t1 - t0:.1f} s, and at most {OPEN_FOR} s may pass there: cut at an earlier `cue`, also inside a line")
         if t1 - t0 > most:
             problems.append(f"{at} lasts {t1 - t0:.1f} s, and at most {most} s may pass before a cut: split it at another cue")
 
@@ -564,9 +627,15 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
         shots.append(shot)
     used = {s.place for s in d.shots} | {o.kind for s in d.shots for o in s.things}
     plan = {"id": re.sub(r"[^A-Za-z0-9_-]", "-", item_id)[:64], "duration": cuts[-1], "shots": shots, "captions": captions(words, d.keys, cuts[-1]), "child": child_size(script),
-            "hook": hook_text.strip(), "hook_until": round(min(HOOK_FOR, shots[0]["t1"]), 3), "map_names": names,
+            "hook": hook_text.strip(), "hook_until": hook_until(shots), "map_names": names,
             "made": [{"name": n, "type": m["type"], "indoors": bool(m.get("indoors")), "code": m["code"], "levels": m.get("levels", 0)} for n, m in extra.items() if n in used]}
     return plan, problems
+
+
+def hook_until(shots: list[dict]) -> float:
+    """The hook leaves with a cut, after at least 1.8 s when it can: the first shot may be too short to read it."""
+    ends = [s["t1"] for s in shots[:3] if s["t1"] <= HOOK_FOR + 0.4 and "card" not in s]
+    return round(min(HOOK_FOR, shots[0]["t1"]) if not ends else next((t for t in ends if t >= 1.8), ends[-1]), 3)
 
 
 WARNING = re.compile(r"\b(?:YELLOW|ORANGE|RED|WARNINGS?)\b", re.I)
@@ -604,7 +673,22 @@ def tidy(d: CityDesign, script: Script, dossier: str, extra: dict[str, dict]) ->
         kept = [b for b in bits if lab.source in lines and not sd._copied(b, [lines[lab.source]], guard=False)]
         if kept and len(kept) < len(bits):
             lab.label = ", ".join(kept)
+        while len(lab.label) > ONE_LINE and len(kept) > 1:   # the end names who published it and when: that part stays
+            kept = kept[1:]
+            lab.label = ", ".join(kept)
     book, new = library.catalogue(extra)["objects"], {n.name for n in made.new}
+    for s in made.shots:                                    # a road sign beside people makes them tiny: its words hang over them instead
+        who = [o for o in s.things if o.kind in PEOPLE]
+        for o in [o for o in s.things if o.kind == "signpost" and who and not who[0].label and o.action == "land" and len(o.text) <= MOST["label"]]:
+            who[0].label = o.text
+            s.things.remove(o)
+    for s in made.shots:
+        if s.place == "desk" and any(o.kind in PEOPLE for o in s.things):
+            s.place = "office"                               # the desk is seen from above it: people there would stand on the desktop
+    if any(o.kind == "family" for s in made.shots[:3] for o in s.things):
+        for o in (o for s in made.shots[:3] for o in s.things if o.kind == "person"):
+            o.look = "terno"                                 # the family's own parent, dressed as in the other pictures: not a stranger
+    cameras(made)
     for s in made.shots:
         if any(o.kind == "levels" for o in s.things):
             s.card_big = s.card_small = ""                 # the steps show the number: a card beside them names another thing
@@ -621,8 +705,10 @@ def nearer(d: CityDesign, problems: list[str]) -> CityDesign | None:
     """The same design with a nearer camera on each shot whose words are too small to read: a matter of framing, so no new plan is asked for."""
     made, done = d.model_copy(deep=True), False
     for n in sorted({int(m[1]) - 1 for p in problems if (m := re.match(r"shot (\d+): .*pixels tall", p))}):
+        if made.shots[n].camera in FAST:
+            continue                                         # an opening shot already ends as near as its object allows
         s, by = made.shots[n], [made.shots[k] for k in (n - 1, n + 1) if 0 <= k < len(made.shots)]
-        free = [c for c in ("close", "low", "push") if c != s.camera and not any(b.place == s.place and b.elsewhere == s.elsewhere and b.camera == c for b in by)]
+        free = [c for c in ("close", "low", "push") if c != s.camera and not any(b.camera == c for b in by)]
         if s.move or free:
             s.camera, s.move, done = (free[0] if free else s.camera), [], True
     return made if done else None

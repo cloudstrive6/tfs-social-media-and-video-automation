@@ -1,11 +1,11 @@
 *{margin:0;box-sizing:border-box}body{width:1080px;height:1920px;overflow:hidden;background:#0b1220;font-family:M;font-weight:800}
 canvas,svg{position:absolute;inset:0}
-#shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,13,26,.88) 0,rgba(8,13,26,.78) 400px,rgba(8,13,26,0) 590px,rgba(8,13,26,0) 1380px,rgba(8,13,26,.8) 1500px,rgba(8,13,26,.9) 1920px)}
+#shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,13,26,.88) 0,rgba(8,13,26,.78) 400px,rgba(8,13,26,0) 590px,rgba(8,13,26,0) 1400px,rgba(8,13,26,.6) 1490px,rgba(8,13,26,.55) 1560px,rgba(8,13,26,.2) 1680px,rgba(8,13,26,.35) 1920px)}
 #cap{position:absolute;left:50px;width:872px;top:232px;color:#fff;letter-spacing:-.5px}#cap div{position:absolute;left:0;right:0;height:84px;text-align:center;white-space:nowrap;font-size:62px;line-height:84px}
 #cap span{display:inline-block;padding:0 8px;border-radius:12px;text-shadow:0 3px 14px rgba(0,0,0,.65)}#cap .key{background:#c8402f;text-shadow:none}
 .lab{position:absolute;transform:translate(-50%,-100%);background:rgba(11,18,32,.94);border:3px solid #ffab3d;border-radius:16px;color:#ffe9c9;font-size:38px;line-height:48px;padding:7px 20px;white-space:nowrap}
 #big{position:absolute;left:50px;width:872px;top:1165px;text-align:center;color:#ffab3d;line-height:1}#big b{display:inline-block;height:200px;line-height:200px;text-shadow:0 0 50px rgba(255,171,61,.45),0 6px 0 rgba(0,0,0,.35)}#big small{display:block;white-space:nowrap;font-size:46px;line-height:60px;color:#ffe9c9;text-shadow:0 3px 10px #000}
-#src{position:absolute;left:60px;top:1484px;max-width:858px;color:#ffe9c9;font-size:28px;line-height:36px;padding-left:16px;border-left:8px solid #c8402f}#src:empty{display:none}
+#src{position:absolute;left:60px;top:1484px;max-width:858px;color:#ffe9c9;font-size:28px;line-height:36px;padding-left:16px;border-left:8px solid #c8402f;text-shadow:0 2px 6px #000}#src:empty{display:none}
 /* the channel's own logo and handle, drawn as in atlas.js and the paper look, with a light ring: its dark disc would vanish in a night sky */
 #tfs{position:absolute;left:60px;top:146px;display:flex;align-items:center;gap:15px}#tfs img{width:64px;height:64px;border-radius:50%;box-shadow:0 0 0 3px rgba(244,236,217,.92),0 2px 10px 3px rgba(0,0,0,.5)}
 #tfs b{color:#fff;font-size:29px;letter-spacing:.5px;white-space:nowrap;text-shadow:2px 0px 0 rgba(15,20,32,.85),-2px 0px 0 rgba(15,20,32,.85),0px 2px 0 rgba(15,20,32,.85),0px -2px 0 rgba(15,20,32,.85),1.4px 1.4px 0 rgba(15,20,32,.85),-1.4px 1.4px 0 rgba(15,20,32,.85),1.4px -1.4px 0 rgba(15,20,32,.85),-1.4px -1.4px 0 rgba(15,20,32,.85),0 3px 8px rgba(0,0,0,.4)}

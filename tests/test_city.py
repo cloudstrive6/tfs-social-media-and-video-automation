@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from pathlib import Path
 
 import pytest
 from test_scene_designer import DOSSIER, LINES, script, timing
@@ -16,6 +17,13 @@ from tfs.agents import scene_designer as sd
 from tfs.media.city import library, page
 
 HOOK = "Kulang daw ang national ID mo?"
+REAL_OPEN_FOR = cd.OPEN_FOR
+
+
+@pytest.fixture(autouse=True)
+def _slow_sample_script(monkeypatch):
+    """The sample script's first sentences are long and have no early cut: only the tests of the opening use the real limit."""
+    monkeypatch.setattr(cd, "OPEN_FOR", 9.0)
 CONE = ("(k, o) => { const g = new k.T.Group(), m = k.mat('#e0662c'); g.add(k.box(4.6, .5, 4.6, m, [0, .25, 0], undefined, .2), "
         "k.cyl(.35, 1.7, 5.4, m, [0, 3.1, 0], undefined, 40)); return g; }")
 KIOSK = ("(k, o) => { const g = new k.T.Group(); g.add(k.box(16, 9, 8, k.mat(k.C.cream), [0, 4.5, 0], undefined, .3), "
@@ -26,9 +34,9 @@ def good() -> cd.CityDesign:
     T, S = cd.Thing, cd.CityShot
     return cd.CityDesign(labels=[sd.Label(source="S1", label="Memorandum No. 2025-012, 6 April 2025"), sd.Label(source="S2", label="Memorandum No. 2024-026"),
                                  sd.Label(source="S3", label="Manual of Regulations Section 921")],
-                         shots=[S(script_scene=1, place="office", camera="push", source="S1", things=[T(kind="id_card", text="NATIONAL ID")]),
-                                S(script_scene=2, place="desk", camera="orbit", source="S1", things=[T(kind="document", text="MEMO")]),
-                                S(script_scene=3, place="bank", camera="low", source="S1", things=[T(kind="document", text="MEMO", lines="valid and sufficient proof of identity")]),
+                         shots=[S(script_scene=1, role="money", place="office", camera="crash", source="S1", things=[T(kind="id_card", text="NATIONAL ID"), T(kind="person")]),
+                                S(script_scene=2, role="gap", place="desk", camera="whip", source="S1", things=[T(kind="document", text="MEMO")]),
+                                S(script_scene=3, role="stakes", place="bank", camera="drop", source="S1", things=[T(kind="document", text="MEMO", lines="valid and sufficient proof of identity"), T(kind="person")]),
                                 S(script_scene=3, cue="proof of identity", place="home", camera="push", source="S1", move=[-20, 20, 10, 14, 1.2, 1.0],
                                   things=[T(kind="id_card", text="NATIONAL ID")]),
                                 S(script_scene=4, place="office", camera="slide", source="S2", things=[T(kind="padlock", action="close")]),
@@ -69,7 +77,7 @@ def test_captions_hold_every_spoken_word_once_and_never_overlap():
     (lambda d: setattr(d.shots[2].things[0], "lines", "valid proof of identity in all"), "copied"),
     (lambda d: setattr(d.shots[1].things[0], "kind", "volcano"), "not an object in the library"),
     (lambda d: setattr(d.shots[3], "move", [90, 0, 10, 10, 1, 1]), "six numbers"),
-    (lambda d: (setattr(d.shots[1], "place", "office"), setattr(d.shots[1], "camera", "push")), "same place and camera"),
+    (lambda d: (setattr(d.shots[1], "place", "office"), setattr(d.shots[1], "camera", "crash")), "same place and camera"),
     (lambda d: setattr(d.shots[8], "script_scene", 5) or setattr(d.shots[7], "script_scene", 5), "cover every script scene"),
 ])
 def test_a_plan_that_breaks_a_rule_is_refused(change, said):
@@ -537,7 +545,7 @@ def test_a_family_that_opens_the_story_comes_back_and_sleeps_in_a_bedroom():
     said = " ".join(cd.shape_problems(d, script(), {}))
     assert "then forgotten" in said and "use the place `bedroom`" in said
     d.shots[0].place = "bedroom"
-    d.shots[2].things = [cd.Thing(kind="family", action="turn_back")]
+    d.shots[4].things = [cd.Thing(kind="family", action="turn_back")]
     d.shots[-1].things = [cd.Thing(kind="family", action="relief")]
     said = " ".join(cd.shape_problems(d, script(), {}))
     assert "forgotten" not in said and "bedroom" not in said
@@ -685,7 +693,9 @@ def test_a_cut_is_silent_and_a_sound_is_heard_only_when_something_moves():
 
     from tfs.media import sfx_v2
     from tfs.media.city import sound
-    plan, _ = _plan()
+    d = good()
+    d.shots[0].things.pop(), d.shots[2].things.pop()
+    plan, _ = _plan(d)
     heard = cd.cues(plan)
     assert [c["sound"] for c in heard] == ["lock", "land", "buzz"]              # nine shots, eight cuts, and three things that move
     lock = next(s for s in plan["shots"] if any(o["kind"] == "padlock" for o in s["objects"]))
@@ -991,3 +1001,94 @@ def test_the_map_marks_only_places_the_narrator_names():
     said = script()
     said.scenes[4].text += " Sa Cebu ito."
     assert not any("marks Cebu City" in p for p in cd.shape_problems(d, said, {}))
+
+
+def test_the_first_three_shots_are_the_picture_the_question_and_the_person_who_loses(monkeypatch):
+    """The owner's course (2026-12-29): Money Shot, Curiosity Gap, Stakes, with fast camera moves."""
+    assert cd.opening_problems(good()) == []
+    for change, said in (
+            (lambda d: setattr(d.shots[0], "things", [cd.Thing(kind="document", text="MEMO")]), "most striking picture"),
+            (lambda d: setattr(d.shots[0], "things", []), "most striking picture"),
+            (lambda d: d.shots[2].things.pop(), "the person who loses"),
+            (lambda d: setattr(d.shots[1].things[0], "action", "stamp"), "gives the answer"),
+            (lambda d: setattr(d.shots[2].things[1], "action", "relief"), "gives the answer"),
+            (lambda d: setattr(d.shots[1], "role", ""), "in that order"),
+            (lambda d: setattr(d.shots[5], "role", "gap"), "only the first three")):
+        d = good()
+        change(d)
+        assert any(said in p for p in cd.shape_problems(d, script(), {})), said
+    monkeypatch.setattr(cd, "OPEN_FOR", REAL_OPEN_FOR)
+    assert REAL_OPEN_FOR <= 2.6 and any("shot 1 opens the video and lasts" in p for p in _plan()[1])
+
+
+def test_code_sets_the_opening_cameras_and_never_the_same_move_twice_running():
+    d = good()
+    d.shots[0].camera, d.shots[1].camera, d.shots[2].camera, d.shots[1].move = "push", "drop", "drop", [0, 0, 10, 10, 1, 1]
+    for s in d.shots[3:8]:
+        s.camera = "crash"
+    made = cd.tidy(d, script(), DOSSIER, {})
+    cams = [s.camera for s in made.shots]
+    assert set(cams[:3]) <= set(cd.FAST) and len(set(cams[:3])) == 3 and not made.shots[1].move
+    assert not set(cams[3:]) & set(cd.FAST) and all(a != b for a, b in zip(cams, cams[1:]))
+    d = good()
+    d.shots[5].camera = "whip"
+    assert any("first three shots only" in p for p in cd.shape_problems(d, script(), {}))
+
+
+def test_an_opening_move_is_over_within_a_second_and_a_half():
+    text = (page.RUNTIME / "city.js").read_text(encoding="utf-8")
+    assert float(re.search(r"OPEN = ([\d.]+)", text)[1]) <= 1.5
+    assert set(re.findall(r"'(\w+)'", re.search(r"FAST = \[(.*?)\]", text)[1])) == set(cd.FAST) <= set(library.CAMERAS)
+    assert all(re.search(rf"\b{c}: \[", text) for c in library.CAMERAS)
+
+
+def test_the_hook_stays_long_enough_to_read_when_the_first_shot_is_short():
+    cut = lambda *t: [{"t0": a, "t1": b} for a, b in zip((0, *t), t)]
+    assert cd.hook_until(cut(1.2, 2.4, 4.0)) == 2.4 and cd.hook_until(cut(2.0, 3.5, 5)) == 2.0
+    assert cd.hook_until(cut(4.0, 6.0)) == cd.HOOK_FOR
+    held = cut(1.2, 2.4)
+    held[1]["card"] = {"big": "5 A.M."}
+    assert cd.hook_until(held) == 1.2                              # never over a number card
+
+
+def test_a_gauge_stands_alone_and_a_ladder_of_levels_is_shown_whole():
+    d = good()
+    d.shots[4].things = [cd.Thing(kind="gauge", text="LIMIT", action="pass_line"), cd.Thing(kind="person")]
+    assert any("stands alone" in p for p in cd.shape_problems(d, script(), {}))
+    told = script().model_copy(deep=True)
+    told.scenes[3].text = "Signal No. 1, kindergarten. Signal No. 2, high school. Signal No. 3, college."
+    assert any("ladder of 3 levels" in p for p in cd.shape_problems(good(), told, {}))
+    d = good()
+    d.shots[4].things = [cd.Thing(kind="board", text="NO CLASS AT SIGNAL", rows=["NO. 1: KINDERGARTEN", "NO. 2: HIGH SCHOOL", "NO. 3: COLLEGE"])]
+    assert not any("ladder of" in p for p in cd.shape_problems(d, told, {}))
+
+
+def test_a_child_asleep_is_not_up_a_moment_later_and_signs_do_not_crowd_people():
+    d = good()
+    d.shots[0].things, d.shots[0].place = [cd.Thing(kind="family", action="sleep")], "bedroom"
+    d.shots[2].things = [cd.Thing(kind="family", action="worry")]
+    assert any("child up and about" in p for p in cd.opening_problems(d))
+    d.shots[2].things = [cd.Thing(kind="person", action="worry")]
+    assert cd.opening_problems(d) == [] and cd.tidy(d, script(), DOSSIER, {}).shots[2].things[0].look == "terno"      # the same parent
+    d = good()
+    d.shots[6].things = [cd.Thing(kind="family", action="ask"), cd.Thing(kind="signpost", text="NOT AUTOMATIC")]
+    made = cd.tidy(d, script(), DOSSIER, {})
+    assert [(o.kind, o.label) for o in made.shots[6].things] == [("family", "NOT AUTOMATIC")]
+
+
+def test_a_source_label_stays_on_one_line_and_keeps_its_end(monkeypatch):
+    d = good()
+    short = d.labels[0].label
+    assert len(short) <= cd.ONE_LINE and cd.tidy(d, script(), DOSSIER, {}).labels[0].label == short
+    monkeypatch.setattr(cd, "ONE_LINE", 20)
+    assert cd.tidy(d, script(), DOSSIER, {}).labels[0].label == "6 April 2025"
+
+
+def test_people_stand_on_the_floor_and_never_on_a_table():
+    d = good()
+    d.shots[6].place, d.shots[6].things = "desk", [cd.Thing(kind="person", action="worry")]
+    assert cd.tidy(d, script(), DOSSIER, {}).shots[6].place == "office"
+    src = (Path(cd.__file__).parents[3] / "engine/runtime/city/places.js").read_text(encoding="utf-8")
+    for place in ("home", "chamber"):                        # their `at` is the top of a table or a lectern
+        body = src.split(f"function {place}()")[1].split("\nfunction ")[0]
+        assert "floor: [" in body, place

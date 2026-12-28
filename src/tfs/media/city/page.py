@@ -115,7 +115,7 @@ def _keys(plan: dict) -> list[dict]:
     for n, s in enumerate(plan["shots"]):
         words = [c for c in plan["captions"] if c["on"] - 0.1 < s["t1"] and c["off"] + 5 > s["t0"]]
         made = [m for m in plan.get("made") or [] if m["name"] in {s["place"], *(o["kind"] for o in s["objects"])}]
-        shows = [code, FPS, s, words, made, plan["hook"] if n == 0 else "", plan.get("map_names") if s["place"] == "map" else ""]
+        shows = [code, FPS, s, words, made, plan["hook"] if s["t0"] < plan["hook_until"] else "", plan.get("map_names") if s["place"] == "map" else ""]
         out.append({"end": round(s["t1"] * FPS), "key": hashlib.sha256(json.dumps(shows, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]})
     return out
 
