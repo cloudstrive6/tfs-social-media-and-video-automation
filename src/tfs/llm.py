@@ -273,7 +273,7 @@ def _claude(agent: str, user: str, extra: list[str], timeout_s: int = 3600) -> d
                "--system-prompt-file", prompt_file, "--permission-mode", "dontAsk",
                *extra]
         # Neither the relay credentials nor platform and API keys belong in the model subprocess.
-        allowed = {"PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "SystemRoot",
+        allowed = {"PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TMP", "TEMP", "SystemRoot", "SYSTEMROOT",
                    "USERPROFILE", "LOCALAPPDATA", "APPDATA", "CLAUDE_CODE_OAUTH_TOKEN"}
         child_env = {k: v for k, v in os.environ.items() if k in allowed}
         proc = subprocess.run(cmd, input=user, capture_output=True, text=True, encoding="utf-8", env=child_env,
