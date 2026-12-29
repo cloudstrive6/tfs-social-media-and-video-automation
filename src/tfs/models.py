@@ -91,6 +91,37 @@ class RuleCheck(BaseModel):
     rules: list[RuleClaim]
 
 
+class HeardLine(BaseModel):
+    id: int
+    text: str
+
+
+class Heard(BaseModel):
+    natural: int
+    clear: int
+    lines: list[HeardLine] = []
+
+
+class Focus(BaseModel):
+    """What one Night City Short is about: one question of one person (owner, 2026-12-29)."""
+    person: str
+    person_words: str
+    question: str
+    answer: str
+    surprise: str
+    turn: str
+    do_next: str
+    opening: str
+    last_line: str
+    cost: str
+    rule_from: str
+    source: str
+    board_title: str
+    board_rows: list[str]
+    never_said: list[str] = []
+    other_shorts: list[str] = []
+
+
 # ---------- Packaging ----------
 class ThumbConcept(BaseModel):
     moment: str

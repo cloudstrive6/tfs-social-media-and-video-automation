@@ -287,10 +287,12 @@ def test_a_thing_the_narrator_says_is_absent_is_crossed_as_the_word_is_said():
     assert cd.absent_at(board, said, 12.3, 14) is None                          # said in another shot
 
 
-def test_an_absent_thing_shown_whole_is_refused_and_a_crossed_one_is_crossed_at_once(monkeypatch):
+def test_an_absent_thing_is_crossed_out_at_once(monkeypatch):
     seen = {}
     monkeypatch.setattr(cd, "absent_at", lambda o, words, t0, t1: t0 + 0.1 if o.kind == "signpost" else None)
-    assert any("not there" in p for p in _plan(_shot(text="ID"))[1])
+    plan, problems = _plan(_shot(text="ID"))                 # never refused eight times over: the code crosses it out itself
+    assert not any("not there" in p for p in problems) and plan["shots"][4]["objects"][0]["action"] == "cross"
+    assert _plan(_shot(text="NO ID"))[0]["shots"][4]["objects"][0]["action"] != "cross"
     plan, problems = _plan(_shot(text="ID", action="cross"))
     seen = plan["shots"][4]["objects"][0]
     assert not any("not there" in p for p in problems) and seen["act_t"] - plan["shots"][4]["t0"] <= 0.1
@@ -328,13 +330,13 @@ def test_a_rule_said_incompletely_is_mended_checked_again_and_never_voiced_if_it
     fixed = script().model_copy(deep=True)
     fixed.scenes[0].text = "Mended."
     told, status = [], []
-    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules: told.append(rules) or NS(script=fixed, on_screen_hook_text="NEW", verdict="pass"))
+    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules, f=None: told.append(rules) or NS(script=fixed, on_screen_hook_text="NEW", verdict="pass"))
     monkeypatch.setattr(writers, "narration_edit", lambda s: s)
     monkeypatch.setattr(pipeline, "_gate", lambda item, fc: True)
     monkeypatch.setattr(pipeline.db, "set_status", lambda *a, **k: status.append(a))
     monkeypatch.setattr(pipeline.notify, "send", lambda *a, **k: None)
-    monkeypatch.setattr(writers, "rule_problems", lambda s, d, h, before: [] if s.scenes[0].text == "Mended." else ["leaves out rain warnings"])
-    monkeypatch.setattr(writers, "story_problems", lambda s, d="": [])
+    monkeypatch.setattr(writers, "rule_problems", lambda s, d, h, before, f=None: [] if s.scenes[0].text == "Mended." else ["leaves out rain warnings"])
+    monkeypatch.setattr(writers, "story_problems", lambda s, d="", f=None: [])
     item = {"id": "sample-1", "kind": "vertical", "data": {}}
     got, h = pipeline._whole_rules(item, tmp_path, DOSSIER, script(), hook)
     assert got.scenes[0].text == "Mended." and h.on_screen_hook_text == "NEW" and told == [["round 1: leaves out rain warnings"]]
@@ -609,17 +611,24 @@ def test_how_it_is_told_is_mended_but_never_stops_or_spoils_a_true_script(tmp_pa
     hook, told = HookReview.model_construct(on_screen_hook_text="OLD"), []
     worse = script().model_copy(deep=True)
     worse.scenes[0].text = "Mended and now untrue."
-    monkeypatch.setattr(writers, "story_problems", lambda s, d="": ["asks nothing"])
-    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules: told.append(rules) or NS(script=worse, on_screen_hook_text="NEW", verdict="pass"))
+    monkeypatch.setattr(writers, "story_problems", lambda s, d="", f=None: ["asks nothing"])
+    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules, f=None: told.append(rules) or NS(script=worse, on_screen_hook_text="NEW", verdict="pass"))
     monkeypatch.setattr(writers, "narration_edit", lambda s: s)
     monkeypatch.setattr(pipeline, "_gate", lambda item, fc: True)
-    monkeypatch.setattr(writers, "rule_problems", lambda s, d, h, before: ["untrue"] if "untrue" in s.scenes[0].text else [])
+    monkeypatch.setattr(writers, "rule_problems", lambda s, d, h, before, f=None: ["untrue"] if "untrue" in s.scenes[0].text else [])
     item = {"id": "sample-1", "kind": "vertical", "data": {}}
     got, h = pipeline._whole_rules(item, tmp_path, DOSSIER, script(), hook)
-    assert got.scenes[0].text == script().scenes[0].text and h.on_screen_hook_text == "OLD" and told == [["asks nothing"]]
+    assert got.scenes[0].text == script().scenes[0].text and h.on_screen_hook_text == "OLD"
+    assert told == [["asks nothing"], ["round 2: untrue", "asks nothing"]]      # one try to put the mend right before the true script stands
+    second = script().model_copy(deep=True)
+    second.scenes[0].text = "Mended and true."
+    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules, f=None: told.append(rules) or NS(script=second if "untrue" in s.scenes[0].text else worse, on_screen_hook_text="NEW", verdict="pass"))
+    (tmp_path / "c").mkdir()
+    assert pipeline._whole_rules(item, tmp_path / "c", DOSSIER, script(), hook)[0].scenes[0].text == "Mended and true."
+    told.clear()
     (tmp_path / "b").mkdir()
     monkeypatch.setattr(writers, "rule_problems", lambda *a: [])
-    assert pipeline._whole_rules(item, tmp_path / "b", DOSSIER, script(), hook)[1].on_screen_hook_text == "NEW" and len(told) == 1 + pipeline.STYLE_FIXES
+    assert pipeline._whole_rules(item, tmp_path / "b", DOSSIER, script(), hook)[1].on_screen_hook_text == "NEW" and len(told) == pipeline.STYLE_FIXES
 
 
 def test_a_good_draft_is_kept_when_one_more_does_not_tell_it_better(tmp_path, monkeypatch):
@@ -628,6 +637,7 @@ def test_a_good_draft_is_kept_when_one_more_does_not_tell_it_better(tmp_path, mo
     from tfs.agents import writers
     asked, scores = [], iter([(9, 9), (1, 1), (1, 1)])
     monkeypatch.setattr(pipeline, "_use_city", lambda item, d: True)
+    monkeypatch.setattr(writers, "focus", lambda i, d: focus())
     monkeypatch.setattr(pipeline, "cached", lambda f, m, make: make())
     monkeypatch.setattr(pipeline.db, "count_before", lambda *a: 0)
     monkeypatch.setattr(pipeline.relative_day, "begin", lambda d: None)
@@ -635,7 +645,7 @@ def test_a_good_draft_is_kept_when_one_more_does_not_tell_it_better(tmp_path, mo
     monkeypatch.setattr(writers, "spoken_words", lambda s: 60)
     monkeypatch.setattr(writers, "max_words", lambda k: 90)
     monkeypatch.setattr(writers, "min_words", lambda k: 0)
-    monkeypatch.setattr(writers, "story_problems", lambda s, d="": ["asks nothing"])
+    monkeypatch.setattr(writers, "story_problems", lambda s, d="", f=None: ["asks nothing"])
     monkeypatch.setattr(writers, "write_script", lambda item, d, i, feedback: asked.append(feedback) or script())
 
     def hooked(item, draft):
@@ -830,6 +840,74 @@ def _line(said: str, place: str, **thing) -> list[str]:
     return cd.make_plan(d, one, words, [0.0], len(words) * .4 + .2, "sample-x", "", {})[1]
 
 
+def test_what_the_narrator_names_is_in_the_picture():
+    assert any("not in the picture" in p for p in _line("baka sarado yung gate.", "home", kind="person"))
+    assert not any("not in the picture" in p for p in _line("baka sarado yung gate.", "school", kind="gate", action="close"))
+    assert any("not in the picture" in p for p in _line("Si mayor o governor ang mag-a-announce.", "street", kind="family"))
+    assert not any("not in the picture" in p for p in _line("Si mayor o governor ang mag-a-announce.", "city_hall", kind="person", label="MAYOR OR GOVERNOR"))
+
+
+def test_the_opening_moves_on_from_its_hook_and_family_shots_do_not_repeat():
+    d = good()
+    d.shots[1].things = [cd.Thing(kind="phone", text="NATIONAL ID MO?")]
+    assert any("repeats the hook" in p for p in _plan(d)[1])
+    d = good()
+    for n in (3, 5):
+        d.shots[n].place, d.shots[n].things = "school", [cd.Thing(kind="family", action="turn_back")]
+    assert any("doing the same thing" in p for p in cd.shape_problems(d, script(), {}))
+    for n in (2, 3, 5):
+        d.shots[n].things = [cd.Thing(kind="phone", text=f"MESSAGE {n}")]
+    assert any("show a phone, and at most 2" in p for p in cd.shape_problems(d, script(), {}))
+
+
+def test_a_refused_row_goes_and_a_mayor_without_his_label_is_still_shown():
+    d, rows = good(), ["NO. 1: KINDER", "NO. 2: HIGH SCHOOL", "NO. 3: ALL LEVELS", "NO SIGNAL: MAYOR"]
+    d.shots[6].things = [cd.Thing(kind="board", text="WHO IS OFF", rows=list(rows))]
+    bad = "shot 7 object 1 (board) row 4 ('NO SIGNAL: MAYOR'): the plan checker refused it: it leaves out the governor"
+    made, gone = cd.without_refused(d, [bad])
+    assert made.shots[6].things[0].rows == rows[:3] and len(gone) == 1 and cd.without_refused(made, [bad.replace("NO SIGNAL: MAYOR", rows[2])]) is None
+    assert not any("not in the picture" in p for p in _line("Si mayor o governor ang mag-a-announce.", "city_hall", kind="turn_sign", text="NO CLASS", action="turn", look="barong"))
+
+
+def test_a_danger_happens_to_somebody_and_a_sign_is_shown_once():
+    one, d = script(), good()
+    for n, a in ((0, "sleep"), (3, "ask"), (8, "relief")):
+        d.shots[n].place, d.shots[n].things = "bedroom" if a == "sleep" else "school", [cd.Thing(kind="family", action=a)]
+    d.shots[6].place, d.shots[6].camera, d.shots[6].things = "street", "wide", []
+    next(s for s in one.scenes if s.id == d.shots[6].script_scene).text = "Pero pag baha lang, hindi automatic."
+    made = cd.tidy(d, one, DOSSIER, {}).shots[6]
+    assert [o.kind for o in made.things] == ["family"] and made.camera != "wide"
+    d = good()
+    for n, place in ((3, "school"), (6, "rooftop")):
+        d.shots[n].place, d.shots[n].things = place, [cd.Thing(kind="signpost", text="SIGNAL NO. 1")]
+    assert any("again, as shot 4 did" in p for p in cd.shape_problems(d, script(), {}))
+
+
+def test_no_signal_or_warning_is_one_sign():
+    one, d = script(), _shot("gauge", text="ORANGE RAINFALL", action="stop_below")
+    next(s for s in one.scenes if s.id == d.shots[4].script_scene).text = "Pero pag baha lang, walang signal o warning, hindi automatic."
+    o = cd.tidy(d, one, DOSSIER, {}).shots[4].things[0]
+    assert o.text == "SIGNAL OR" and cd.none_up(o) and cd.tidy(cd.tidy(d, one, DOSSIER, {}), one, DOSSIER, {}).shots[4].things[0].text == "SIGNAL OR"
+
+
+def test_a_list_to_save_is_lit_whole_at_once():
+    said = "Mas malaki na yung anak mo? I-screenshot mo itong listahan."
+    words = [{"w": w, "t0": i * .4, "t1": i * .4 + .3} for i, w in enumerate(said.split())]
+    one = script().model_copy(update={"scenes": [script().scenes[0].model_copy(update={"text": said})]})
+    board = cd.Thing(kind="board", text="WHO IS OFF", rows=["NO. 1: KINDER", "NO. 2: HIGH SCHOOL", "NO. 3: ALL LEVELS"])
+    d = cd.CityDesign(labels=[], keys=[], shots=[cd.CityShot(script_scene=one.scenes[0].id, place="rooftop", camera="low", source="S1", things=[board])])
+    plan, bad = cd.make_plan(d, one, words, [0.0], 4.2, "sample-x", "", {})
+    assert max(plan["shots"][0]["objects"][0]["rows_t"]) < 1 and not any("row" in p for p in bad), bad
+
+
+def test_two_warnings_that_are_not_up_are_both_on_the_sign_and_the_mayor_has_his_own_clothes():
+    one, d = script(), _shot("gauge", text="ORANGE OR RED RAINFALL", action="stop_below")
+    next(s for s in one.scenes if s.id == d.shots[4].script_scene).text = "Walang signal, wala ring warning sa ulan o storm surge."
+    o = cd.tidy(d, one, DOSSIER, {}).shots[4].things[0]
+    assert o.text == "RAINFALL OR STORM SURGE" and cd.none_up(o)
+    assert cd.tidy(_shot("turn_sign", text="NO CLASS", action="turn", label="MAYOR"), script(), DOSSIER, {}).shots[4].things[0].look == "barong"
+
+
 def test_a_place_belongs_to_the_people_of_its_line():
     said = "Signal No. 2, pati elementary at high school."
     assert any("belong to" in p for p in _line(said, "market", kind="person"))
@@ -917,6 +995,43 @@ def test_words_too_small_bring_the_camera_nearer_and_ask_no_new_plan():
     assert cd.nearer(d, ["shot 2: seen on its picture: wrong"]) is None
 
 
+def test_words_a_little_too_small_on_a_near_camera_bring_it_one_step_nearer():
+    d = good()
+    d.shots[1].camera, d.shots[1].move = "close", []
+    low = "shot 2: the words on document are 33 pixels tall and need 34: a larger plate"
+    near = cd.nearer(d, [low])
+    assert near.shots[1].move == cd.TIGHT and not any("`move`" in p for p in cd.shape_problems(near, script(), {}))
+    assert cd.nearer(near, [low]) is None                                                    # and never nearer than that
+
+
+def test_an_hour_with_a_limit_says_which_classes():
+    one = script()
+    d = good()
+    scene = next(s for s in one.scenes if s.id == d.shots[4].script_scene)
+    scene.text = "Si mayor ang mag-a-announce, hanggang four thirty AM kung umaga yung pasok."
+    d.shots[4].card_big, d.shots[4].card_small = "4:30 AM", "NOT LATER THAN, SAME DAY WHOLE DAY"
+    assert cd.tidy(d, one, DOSSIER, {}).shots[4].card_small == "DEADLINE FOR MORNING CLASSES"
+    scene.text = "Four thirty AM na."
+    assert cd.tidy(d, one, DOSSIER, {}).shots[4].card_small == "NOT LATER THAN, SAME DAY WHOLE DAY"      # no limit said, nothing written
+
+
+def test_the_same_child_is_in_the_whole_story():
+    d = good()
+    for n in (1, 2, 3):
+        d.shots[n].things = [cd.Thing(kind="family", action="worry")]
+    d.shots[4].things = [cd.Thing(kind="pupils", action="leave", label="KINDER IS OFF", start=1, end=1)]
+    o = cd.tidy(d, script(), DOSSIER, {}).shots[4].things[0]
+    assert (o.kind, o.action, o.label) == ("family", "turn_back", "KINDER IS OFF")
+    d.shots[4].things = [cd.Thing(kind="pupils", action="count", start=1, end=3)]
+    assert cd.tidy(d, script(), DOSSIER, {}).shots[4].things[0].kind == "pupils"              # the ladder of ages stays
+
+
+def test_a_closed_gate_is_never_first_seen_open():
+    plan, _ = _plan(_shot("gate", action="close"))
+    gate = plan["shots"][4]["objects"][0]
+    assert gate["act_t"] == gate["in_t"]
+
+
 def test_a_sign_refused_in_the_last_plans_leaves_and_the_rest_stays():
     d = good()
     said = "shot 7 object 2 (id_card) text ('NATIONAL ID'): the plan checker refused it: no"
@@ -929,6 +1044,25 @@ def test_a_sign_refused_in_the_last_plans_leaves_and_the_rest_stays():
     b = ["shot 5 object 1 (board) text ('ALL RULES'): refused"]
     made, _ = cd.without_refused(d, b, True, "NO CLASS? SIGNAL OR WARNING")
     assert made.shots[4].things[0].text == "NO CLASS?" and cd.without_refused(made, b, True, "NO CLASS? SIGNAL OR WARNING") is None
+
+
+def test_one_refused_card_never_costs_the_whole_plan():
+    d = good()
+    d.shots[4].card_big, d.shots[4].card_small = "4:30", "AM DEADLINE"
+    said = "shot 5 card ('4:30 AM DEADLINE'): the plan checker refused it: it drops the morning"
+    assert cd.without_refused(d, [said]) is None                                            # earlier, the planner mends it
+    made, gone = cd.without_refused(d, [said], True, HOOK)
+    assert (made.shots[4].card_big, made.shots[4].card_small, gone) == ("", "", ["shot 5 card"]) and made.shots[4].things
+    d.shots[4].things = []
+    assert cd.without_refused(d, [said], True, HOOK) is None                                 # nothing else would be on the picture
+
+
+def test_a_part_of_the_day_said_in_tagalog_may_be_written_in_english():
+    s = script()
+    s.scenes[0].text = "Kung pang-umaga siya, hanggang four thirty AM pwedeng mag-anunsyo ang mayor."
+    assert "for morning classes." in cd.limits_said(s) and "afternoon" not in cd.limits_said(s)
+    s.scenes[0].text = "Kung panghapon siya, iba ang oras."
+    assert "for afternoon classes." in cd.limits_said(s)
 
 
 def test_no_caption_begins_with_a_word_that_leans_on_the_one_before():
@@ -1168,3 +1302,73 @@ def test_people_stand_on_the_floor_and_never_on_a_table():
     for place in ("home", "chamber"):                        # their `at` is the top of a table or a lectern
         body = src.split(f"function {place}()")[1].split("\nfunction ")[0]
         assert "floor: [" in body, place
+
+
+def focus():
+    from tfs.models import Focus
+    return Focus(person="a parent about to wake a Grade 3 child", person_words="Grade 3", question="Grade 3 ang anak mo: may pasok ba?", answer="Kapag Signal No. 2 sa lugar ninyo, wala nang pasok.",
+                 surprise="Hindi na kailangan ng anunsyo.", turn="Kung Signal No. 1 lang, hindi pa.", do_next="Tingnan ang signal.", opening="Huwag mo munang gisingin ang anak mo.", last_line="Signal No. 2 na? Patulugin mo muna siya.", cost="Baka sarado ang gate.", rule_from="new guidelines", source="S4",
+                 board_title="NO CLASSES, BY SIGNAL", board_rows=["NO. 1: KINDERGARTEN", "NO. 2: PLUS GRADE 1 TO 12", "NO. 3 AND UP: PLUS COLLEGE"], never_said=["kindergarten", "college"])
+
+
+def test_a_short_that_answers_one_question_stays_with_its_person_and_leaves_the_list_to_the_board():
+    from tfs.agents import writers
+    from tfs.models import Script
+    f = focus()
+    assert writers.focus_problems(f) == []
+    assert "never_said" in " ".join(writers.focus_problems(f.model_copy(update={"never_said": ["Signal No. 1"]})))
+    assert "34 characters" in " ".join(writers.focus_problems(f.model_copy(update={"board_rows": ["KINDERGARTEN"]})))
+    assert "only officials" in " ".join(writers.focus_problems(f.model_copy(update={"board_rows": ["NO. 1: CDC", "NO. 2: HIGH SCHOOL"]})))
+    base = script()
+    texts = ["Huwag mo munang gisingin ang anak mo.", "Grade 3 siya, may bagyo: may pasok ba?", "Wala. Hindi na kailangan ng anunsyo. Signal No. 2 sa lugar ninyo? Walang pasok ang Grade 3.",
+             "Pero kung Signal No. 1 lang, hindi pa.", "Ibang level? I-screenshot mo ito.", "Patulugin mo muna siya."]
+    one = Script(**{**base.model_dump(), "scenes": [{**base.scenes[0].model_dump(), "id": i + 1, "text": x} for i, x in enumerate(texts)]})
+    assert writers.off_focus(one, f) == []
+    kept = [s.text for s in one.scenes]
+    one.scenes[1].text = "Nagtaas na ng Signal No. 2 ang PAGASA. Grade 3 siya: may pasok ba?"
+    assert "news of today" in " ".join(writers.off_focus(one, f))
+    one.scenes[1].text = "Pag nagtaas na ng Signal No. 2 ang PAGASA, may pasok ba ang Grade 3?"
+    assert "news of today" not in " ".join(writers.off_focus(one, f))
+    one.scenes[1].text = kept[1]
+    one.scenes[2].text += " Pag may signal na, wala na agad pasok ang Grade 3. Nakasulat yon sa circular ng DepEd at limang ahensya pa. Kaya huwag nang maghintay."
+    one.scenes[3].text = "Paano kung baha lang?"
+    assert "between the question and the turn" in " ".join(writers.off_focus(one, f))
+    one.scenes[2].text, one.scenes[3].text = kept[2], kept[3]
+    one.scenes[3].text = "Pero pag bumaha at walang signal, walang orange o red na rainfall o storm surge warning, si mayor o governor pa ang magdedesisyon."
+    assert "one hearing holds" in " ".join(writers.off_focus(one, f))
+    one.scenes[3].text = "Pero kung Signal No. 1 lang, si mayor ang mag-a-announce, pwedeng four thirty AM pa."
+    assert "earliest or the latest" in " ".join(writers.off_focus(one, f))
+    one.scenes[3].text = "Pero kung Signal No. 1 lang, dapat mag-announce si mayor bago mag-four thirty AM."
+    assert "earliest or the latest" not in " ".join(writers.off_focus(one, f))
+    one.scenes[3].text = kept[3]
+    one.scenes[3].text += " Sa kindergarten, suspendido na."
+    one.scenes[2].text = "Pero minsan, suspendido na ang Grade 3 sa lugar ninyo."
+    one.scenes[4].text = "I-screenshot mo ito."
+    said = " ".join(writers.off_focus(one, f))
+    assert "not answered at once" in said and "who the board is for" in said and "minsan" in said
+    one.scenes[4].text = "Tapos na."
+    one.scenes[5].text = "Gisingin mo na siya."
+    said = " ".join(writers.off_focus(one, f))
+    assert "last line" in said
+    assert "never read aloud" in said and "points to the board" in said
+    note = cd.board_note(f)
+    assert "NO. 1: KINDERGARTEN" in note and f.board_title in note
+
+
+def test_a_first_listener_rewords_a_stiff_line_and_a_wording_that_breaks_a_rule_is_never_kept(monkeypatch, tmp_path):
+    from types import SimpleNamespace as NS
+
+    from tfs import pipeline
+    from tfs.agents import writers
+    from tfs.models import Heard, Script
+    base, f = script(), focus()
+    s = Script(**{**base.model_dump(), "scenes": [{**base.scenes[0].model_dump(), "id": i, "text": x} for i, x in ((1, "Epektibo ang suspensyon. [S4]"), (2, "Grade 3 siya? Patulugin mo muna siya."))]})
+    answers = iter([Heard(natural=3, clear=3, lines=[{"id": 1, "text": "Laging walang pasok."}, {"id": 2, "text": "Gisingin mo na."}]),
+                    Heard(natural=3, clear=3, lines=[{"id": 1, "text": "Wala nang pasok."}]), Heard(natural=4, clear=4)])
+    asked = []
+    monkeypatch.setattr(writers, "heard", lambda s, f, refused=(): asked.append(list(refused)) or next(answers))
+    monkeypatch.setattr(writers, "story_problems", lambda s, d="", f=None: [])
+    monkeypatch.setattr(writers, "rule_problems", lambda s, d, h, before, f=None: ["not always"] if "Laging" in s.scenes[0].text else [])
+    done = pipeline._by_ear({"id": "x"}, tmp_path, "", s, NS(on_screen_hook_text=""), f)
+    assert [x.text for x in done.scenes] == ["Wala nang pasok. [S4]", "Grade 3 siya? Patulugin mo muna siya."]
+    assert asked[0] == [] and "not always" in asked[1] and asked[2] == []

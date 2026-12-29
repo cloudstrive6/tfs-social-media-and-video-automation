@@ -72,6 +72,10 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - When the narrator answers a question, the answer is read in that shot with the sound off: as the `label` of the family with the condition it holds under (GRADE 9 AT NO. 1: NOT YET: who, at what, a colon, the answer), never on a road sign beside them, which makes them small.
   When the answer holds only under a condition too long for the label, the label asks the case (GRADE 3 AT NO. 1?) and the next shot answers with what is done.
 - A padlock says that something is shut. It does not say `automatic`: for that show the gauge that passes its line.
+- What the narrator names is what the viewer sees, at that word: the gate, the mayor (a `person`, `turn_sign` or `lgu` labelled MAYOR OR GOVERNOR), the bed. When a line names two things, cut between them.
+- The second and third shots move the story on. They never write the hook again: the sleeping child, the uniform and bag that wait, the shut `gate`.
+- A case the narrator puts with `pag` or `kung` is never shown as if it were so today: a card says WHEN SIGNAL NO. 1 IS UP, never SIGNAL RAISED.
+- After good news the family looks relieved.
 - The `source` of the first shot is the one that backs the on-screen hook, not the most official one.
 - Vary the camera: at most half of the shots `push`.
 

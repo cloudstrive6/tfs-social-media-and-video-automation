@@ -20,7 +20,7 @@ from .config import channel, data_dir, env, item_dir, media, now, paused_kinds, 
 from .llm import UsageLimitError
 from .media.tts_voxcpm import VoiceDeferred
 from .media import compose, render, tts
-from .models import (FactCheck, HookReview, PackagingCheck, ReviewReport, Scene, Script, SeoPack, ShotList,
+from .models import (FactCheck, Focus, HookReview, PackagingCheck, ReviewReport, Scene, Script, SeoPack, ShotList,
                      ThumbnailPlan,
                      TitlePlan)
 
@@ -127,26 +127,64 @@ def _current_rules(item: dict, d: Path, dossier: str) -> str | None:
 
 
 STYLE_FIXES = 2                                     # of those, the times that how it is told is mended too
+EAR_TRIES = 3
+EAR_ROOM = 15                          # words the listener may add over the length asked of the writer: talk takes a few more than a memo, about three seconds
 RULE_FIXES = 4                                      # times a script with an incomplete rule is put right before it is skipped
+
+
+def _focus(item: dict, d: Path, dossier: str = "") -> Focus | None:
+    """Night City samples answer one question of one person: chosen once, before the script, and kept with the video."""
+    if (kept := d / "focus.json").exists():
+        return Focus.model_validate_json(kept.read_text(encoding="utf-8"))
+    return cached(kept, Focus, lambda: writers.focus(item, dossier)) if dossier else None
+
+
+def _by_ear(item: dict, d: Path, dossier: str, script: Script, hook: HookReview, one: Focus) -> Script:
+    """A first listener rewords what sounds read aloud. A wording is kept only when every check of the script still passes."""
+    log_file, rounds, refused = d / "ear_check.json", [], []
+    for _ in range(EAR_TRIES):
+        said = writers.heard(script, one, refused)
+        rounds.append({"natural": said.natural, "clear": said.clear, "script": [s.text for s in script.scenes], "lines": [x.model_dump() for x in said.lines], "refused": refused})
+        log_file.write_text(json.dumps(rounds, ensure_ascii=False, indent=1), encoding="utf-8")
+        if min(said.natural, said.clear) >= 4 and not refused:
+            break
+        made, refused = script, []
+        for x in said.lines:                                     # line by line: one refused wording never takes the good ones with it
+            tried = writers.reworded(made, said.model_copy(update={"lines": [x]}))
+            bad = writers._amounts_changed(made, tried) + [p for p in writers.story_problems(tried, dossier, one)
+                                                           if "spoken words" not in p or writers.spoken_words(tried) > writers.FOCUS_WORDS + EAR_ROOM + 5 * bool(writers.KEEP.search(x.text))]
+            if bad:
+                refused.append(f"{x.id}. {x.text!r}: {'; '.join(bad)}")
+            else:
+                made = tried
+        if made == script:
+            break
+        if found := writers.rule_problems(made, dossier, hook.on_screen_hook_text, (), one):
+            refused += [f"{s.id}. {s.text}" for s, was in zip(made.scenes, script.scenes) if s.text != was.text] + found
+        else:
+            script = made
+    return script
 
 
 def _whole_rules(item: dict, d: Path, dossier: str, script: Script, hook: HookReview) -> tuple[Script, HookReview] | None:
     """Night City samples: a second reader tests each rule, as it will be voiced, against every case in the dossier. A line
     that fails goes back to the fact desk; one that still fails is never voiced."""
-    log_file, rounds, told, ready = d / "rule_check.json", [], [], None
+    log_file, rounds, told, ready, one = d / "rule_check.json", [], [], None, _focus(item, d)
     if (kept := d / "narration_whole.json").exists():
         saved = json.loads(kept.read_text(encoding="utf-8"))
         return Script.model_validate(saved["script"]), hook.model_copy(update={"on_screen_hook_text": saved["hook"]})
     for n in range(RULE_FIXES + 1):
         script = writers.unnumbered(script)
-        found = writers.rule_problems(script, dossier, hook.on_screen_hook_text, told)
-        style = writers.story_problems(script, dossier) if n < STYLE_FIXES else []      # how it is told is mended with the rest, and never stops a script that is true
+        found = writers.rule_problems(script, dossier, hook.on_screen_hook_text, told, one)
+        style = writers.story_problems(script, dossier, one) if n < STYLE_FIXES else []      # how it is told is mended with the rest, and never stops a script that is true
         rounds.append({"script": [s.text for s in script.scenes], "hook": hook.on_screen_hook_text, "problems": found, "style": style})
         log_file.write_text(json.dumps(rounds, ensure_ascii=False, indent=1), encoding="utf-8")
         if not found:
             ready = script, hook
-        if ready and (not style or found):                       # true and well told; or a mend of the telling broke a rule, so the true one stands
+        if ready and (not style and not found or found and n >= STYLE_FIXES):      # true and well told; or a mend of the telling still breaks a rule after a second try, so the true one stands
             script, hook = ready
+            if one:
+                script = _by_ear(item, d, dossier, script, hook, one)
             kept.write_text(json.dumps({"script": script.model_dump(), "hook": hook.on_screen_hook_text}, ensure_ascii=False,
                                        indent=1), encoding="utf-8")
             return script, hook
@@ -155,7 +193,7 @@ def _whole_rules(item: dict, d: Path, dossier: str, script: Script, hook: HookRe
             break
         told += [f"round {n + 1}: {p}" for p in found]           # earlier findings stay in view, so a mend never brings one back
         last = ["This is the last mend: take the claim named last out of the script, or narrow it to one plain case that is true as it stands."]
-        fc = writers.fact_check(script, dossier, item["kind"], hook.on_screen_hook_text, told + style + last * (n == RULE_FIXES - 1))
+        fc = writers.fact_check(script, dossier, item["kind"], hook.on_screen_hook_text, told + style + last * (n == RULE_FIXES - 1), one)
         if not _gate(item, fc):
             return None
         hook = hook.model_copy(update={"on_screen_hook_text": fc.on_screen_hook_text.strip() or hook.on_screen_hook_text})
@@ -169,7 +207,8 @@ def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | No
     """Writer drafts, Hook Master rewrites; up to MAX_REWRITES rounds to reach the quality bar."""
     city, told_well_enough = _use_city(item, d), None
     if city:
-        item = writers.with_city_notes(item)
+        one = _focus(item, d, dossier)
+        item = writers.with_city_notes(item, one)
     q = channel()["quality"]
     issue = db.count_before("long_form", item["id"]) + 1
     feedback, why, days = "", "below quality bar", []
@@ -194,7 +233,7 @@ def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | No
                         "chapter, a historical root or a concrete case from the dossier — never padding.\n"
                         + "\n".join(hook.fixes) + day_note)
             continue
-        style = writers.story_problems(hook.script, dossier) if city else []
+        style = writers.story_problems(hook.script, dossier, one) if city else []
         if not days and hook.hook_score >= q["min_hook_score"] and hook.retention_score >= q["min_script_score"]:
             if not style:
                 return hook.script, hook
@@ -829,6 +868,8 @@ def _city_video(item: dict, d: Path, script: Script, hook_text: str = "") -> lis
     words = sorted(sd.in_order(atlas_plan.caption_words(clips, starts)), key=lambda w: w["t0"])
     total = round(voiced + 0.6, 3)
     notes = "".join(f"\n- script scene {k}: {n}" for k, n in sorted(_fixes(d)["images"].items()))
+    if one := _focus(item, d):
+        notes += cd.board_note(one)
     plan, _ = cd.design(item, script, _dossier(d), words, starts, total, hook_text, drawn, saved=d / "city_design.json",
                         notes=notes, days=relative_day.judged(d))
     total = plan["duration"]
@@ -1031,7 +1072,8 @@ def _produce_video(item: dict, d: Path, dossier: str) -> None:
         return
     script, hook = result
     fc = cached(d / "factcheck.json", FactCheck,
-                lambda: writers.fact_check(script, dossier, kind, hook.on_screen_hook_text))
+                lambda: writers.fact_check(script, dossier, kind, hook.on_screen_hook_text, f=_focus(item, d)) if _use_city(item, d)
+                else writers.fact_check(script, dossier, kind, hook.on_screen_hook_text))
     if not _gate(item, fc):
         return
     if fc.on_screen_hook_text.strip():                                     # the checked version goes on screen

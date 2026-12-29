@@ -9,7 +9,7 @@ from datetime import date
 from .. import llm
 from ..amounts import amount_changes, range_problems
 from ..config import channel, load_prompt
-from ..models import FactCheck, HookReview, RuleCheck, Script
+from ..models import FactCheck, Focus, Heard, HookReview, RuleCheck, Script
 from ..taglish_lint import TL_BARE, TL_NUM, TL_ORD, script_problems
 
 log = logging.getLogger(__name__)
@@ -134,9 +134,99 @@ def hook_pass(item: dict, script: Script) -> HookReview:
     return review
 
 
-def with_city_notes(item: dict) -> dict:
-    """The item with the Night City Diorama look's own notes in its brief."""
-    return {**item, "data": {**item["data"], "look_notes": load_prompt("city_script_notes")}}
+def with_city_notes(item: dict, focus: Focus | None = None) -> dict:
+    """The item with the Night City Diorama look's own notes in its brief, and the one question it answers."""
+    return {**item, "data": {**item["data"], "look_notes": load_prompt("city_script_notes") + ("\n\n" + focus_text(focus) if focus else "")}}
+
+
+def focus_problems(f: Focus) -> list[str]:
+    out = []
+    if not 2 <= len(f.board_rows) <= 4 or any(len(r) > 34 or ":" not in r for r in f.board_rows):
+        out.append("`board_rows` holds two to four rows, each CASE: RESULT in at most 34 characters")
+    if len(f.board_title) > 28:
+        out.append("`board_title` has at most 28 characters")
+    if "?" not in f.question or len(f.question.split()) > 14:
+        out.append("`question` is one question of under 12 words")
+    if m := OFFICIAL.search(" ".join((f.board_title, *f.board_rows))):
+        out.append(f"the board says {m.group()!r}, an initial only officials use: name the group as a family does (day care), or leave a small group out")
+    needed = " ".join((f.person_words, f.question, f.answer, f.turn, f.do_next)).lower()
+    if both := [w for w in f.never_said if w.strip() and w.lower() in needed]:
+        out.append(f"{', '.join(both)}: in `never_said` and yet needed in the answer, the turn or what to do next")
+    return out
+
+
+def focus(item: dict, dossier: str) -> Focus:
+    """The one question of one person that a Night City Short answers. Told every level and office, viewers left in the middle (2026-12-29)."""
+    ask = f"Brief:\n{_brief(item)}\n\n# Dossier\n{dossier}"
+    made = llm.structured("city_focus", ask, Focus)
+    for _ in range(2):
+        if not (bad := focus_problems(made)):
+            return made
+        made = llm.structured("city_focus", f"{ask}\n\n# Your last choice\n{made.model_dump_json()}\n\n# Mend this in it\n- " + "\n- ".join(bad), Focus)
+    if bad := focus_problems(made):
+        raise ValueError(f"no usable question for the Short: {'; '.join(bad)}")
+    return made
+
+
+def focus_text(f: Focus) -> str:
+    return ("# The one question of this Short (chosen from the dossier; the dossier stays the only evidence)\n"
+            f"Person: {f.person}\nSaid as: {f.person_words}\nQuestion: {f.question}\nAnswer: {f.answer}\nSurprise: {f.surprise}\nTurn: {f.turn}\n"
+            f"What they do next: {f.do_next}\nOpening: {f.opening}\nLast line, kept as it is: {f.last_line}\nWhat a wrong guess costs: {f.cost}\nThe rule comes from: {f.rule_from} [{f.source}]\n"
+            f"On the board, shown and never read aloud: {f.board_title} | " + " | ".join(f.board_rows)
+            + (f"\nNever voiced: {', '.join(f.never_said)}" if f.never_said else ""))
+
+
+ANSWER = re.compile(r"\W*(?:wala|oo|hindi|meron|mayroon|may|puwede|pwede|bawal|libre)\b", re.I)
+KEEP = re.compile(r"\bi-?(?:screenshot|save|share|send)\b|\b(?:screenshot|nasa (?:board|listahan|larawan))\b", re.I)
+
+
+LIVE = re.compile(r"\b(?:nagtaas|itinaas|nakataas|nagdeklara|idineklara|nag-?announce|nag-?anunsyo|inanunsyo|nagsuspinde|sinuspinde)\s+na\b", re.I)
+BETWEEN = 30                                                 # words from the answer to the turn: both reviews found this stretch slow, the rule told twice and then its paper (2026-12-29)
+
+
+LOOSE_HOUR = re.compile(r"\bp(?:u|w)?wedeng?\b(?:(?!\b(?:bago|by|hanggang|dapat)\b)[^.?!])*?\b(?:\d{1,2}:\d\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: (?:fifteen|thirty|forty-five))?)\s*(?:AM|PM)\b", re.I)
+
+
+BREATH = 18                                                  # words in one spoken sentence: a list of three conditions was lost on the first hearing (2026-12-29)
+
+
+def off_focus(script: Script, f: Focus, dossier: str = "") -> list[str]:
+    """Where a script leaves its one question."""
+    texts = [re.sub(r"\[S\d+\w?\]", "", s.text) for s in script.scenes]
+    whole, out = " ".join(texts), []
+    if whole.lower().count(f.person_words.lower()) < 2:
+        out.append(f"the Short is about one person, and {f.person_words!r} is said fewer than twice: say it in the question and again with the answer")
+    if not any("?" in t for t in texts[:4]):
+        out.append(f"the one question is not asked in the first four scenes: {f.question!r}")
+    if said := [w for w in f.never_said if w.strip() and re.search(r"(?<!\w)" + re.escape(w.strip()) + r"(?!\w)", whole, re.I)]:
+        out.append(f"{', '.join(said)}: these are on the board and are never read aloud. Take them out of the voice, and use the time for the person of the question")
+    plain = lambda x: re.sub(r"\W+", " ", x).strip().lower()
+    end = re.split(r"(?<=[.?!])\s+", f.last_line.strip())[-1]
+    if not plain(texts[-1]).endswith(plain(end)):
+        out.append(f"the last line is not the one chosen: close with {f.last_line!r}, which keeps the promise of the opening")
+    if not (board := [t for t in texts if KEEP.search(t)]):
+        out.append("nothing points to the board: one short line hands it to everybody else (`Mas malaki na yung anak mo? I-screenshot mo itong listahan.`)")
+    elif all(len(t.split()) < 5 for t in board):
+        out.append(f"{board[0]!r} does not say who the board is for: `Mas malaki na yung anak mo? I-screenshot mo itong listahan.`")
+    if (q := whole.find("?")) >= 0 and not ANSWER.match(whole[q + 1:]):
+        out.append(f"the question is not answered at once: the very next words are the plain answer (`Wala.` `Oo.` `Hindi pa.`), and then why, from this: {f.answer!r}. The surprise belongs in the same breath: {f.surprise!r}")
+    for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\bNo\.", "No", " ".join(texts[:-1]))):
+        if (m := LIVE.search(x)) and not re.search(r"\b(?:pag|kapag|kung|sakaling|halimbawa)\b", x[:m.start()], re.I):
+            out.append(f"{x!r} sounds like news of today, and the Short is watched on days with no such thing: put it as a case (`Pag nagtaas ng Signal No. 1 ang PAGASA, may pasok ba siya?`)")
+    if q >= 0 and (m := re.compile(r"(?<=[.?!])\s+(?:pero|paano|eh)\b", re.I).search(whole, q + 1)):      # the turn opens with one of these, as a question or not
+        turn = m.start()
+        if (n := len(whole[q + 1:turn].split())) > BETWEEN:
+            out.append(f"{n} words stand between the question and the turn, and at most {BETWEEN} may: the answer with its trigger, the surprise, and one short line that opens the turn (`Pero may isang kaso na hindi automatic.`). "
+                       "Say the result once, and leave out the sentence about the paper: the foot of the picture names it")
+    out += [f"{x!r} is {n} words, and one hearing holds at most {BREATH}: one condition and one result in a sentence. When nothing at all is up, say so in one word (`Pero pag baha lang, walang signal o warning, hindi automatic.`), then who decides in the next sentence"
+            for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\bNo\.", "No", whole)) if (n := len(x.split())) > BREATH]
+    if (m := LOOSE_HOUR.search(whole)) and re.search(r"\bnot later than\b|\bno later than\b|\bdeadline\b|\bbago\b|\bby \d", dossier or "deadline", re.I):
+        out.append(f"{m.group()!r}: a listener cannot tell whether that hour is the earliest or the latest. A deadline is said as one, with who acts: `Kung pang-umaga yung pasok, dapat mag-announce si mayor bago mag-four thirty AM.`")
+    if re.search(r"\b(?:pero )?minsan\b", whole, re.I):
+        out.append("`minsan` makes a sure answer sound unsure: this Short is about one case, so say it flatly")
+    if (n := spoken_words(script)) > FOCUS_WORDS:
+        out.append(f"{n} spoken words, and one question needs at most {FOCUS_WORDS}: take out what does not answer it")
+    return out
 
 
 PAPER_NUMBER = re.compile(r"\b(?:series of|s\.)\s*(?:19|20)\d\d\b|\b(?:Order|Circular|Memorandum|Memo|EO|DO|JMC|AO)\s+(?:No\.?|Number|Blg\.?)\s*\d+", re.I)
@@ -153,7 +243,7 @@ def unnumbered(script: Script) -> Script:
     return made
 
 
-SOMEBODY = re.compile(r"\b(?:anak|bata|bunso|panganay|nanay|tatay|ina|ama|magulang|lola|lolo|asawa|kapatid|pamilya|estudyante|mag-aaral|guro|teacher|manggagawa|empleyado|kasambahay|drayber|driver|"
+SOMEBODY = re.compile(r"\b(?:anak|bata|kinder|bunso|panganay|nanay|tatay|ina|ama|magulang|lola|lolo|asawa|kapatid|pamilya|estudyante|mag-aaral|guro|teacher|manggagawa|empleyado|kasambahay|drayber|driver|"
                       r"rider|pasahero|tindera|tindero|vendor|magsasaka|mangingisda|pasyente|nurse|OFW|senior|kapitbahay|botante|aplikante|borrower|nangungupahan|child|parent|mother|father|worker|student)\w*",
                       re.I)
 
@@ -161,7 +251,10 @@ SOMEBODY = re.compile(r"\b(?:anak|bata|bunso|panganay|nanay|tatay|ina|ama|magula
 OFFICIAL = re.compile(r"\b(?:ALS|TVI|HEI|ADM|CDC|LCE|TCWS|JMC)s?\b")
 
 
-def story_problems(script: Script, dossier: str = "") -> list[str]:
+FOCUS_WORDS = 105
+
+
+def story_problems(script: Script, dossier: str = "", f: Focus | None = None) -> list[str]:
     """Night City scripts: what the notes ask for and a writer leaves out all the same (2026-12-27: an order's number and series read
     aloud over a still page was where viewers would leave, and nothing was ever asked of them)."""
     out = [f"scene {s.id} reads a paper's number aloud ({m.group()!r}): the foot of the picture shows it. Say only who made the rule and in what kind of paper, in at most six words"
@@ -175,7 +268,7 @@ def story_problems(script: Script, dossier: str = "") -> list[str]:
     whole = " ".join(re.sub(r"\[S\d+\w?\]", "", s.text) for s in script.scenes)
     if len(papers := re.findall(r"\b(?:executive order|(?:joint |memorandum )*circular|memorandum order|administrative order|department order)\b", whole, re.I)) > 1:
         out.append(f"the viewer is told of {len(papers)} papers ({', '.join(papers)}): name one, once, where the first rule is told, and drop the others. The foot of the picture names every source")
-    if re.search(r"\bwithout (?:the )?need (?:of|for)\b|\bno (?:further )?(?:declaration|announcement|application) (?:is )?(?:needed|required)", dossier, re.I) and not re.search(r"\bkailangan|\bkahit wala", whole, re.I):
+    if not f and re.search(r"\bwithout (?:the )?need (?:of|for)\b|\bno (?:further )?(?:declaration|announcement|application) (?:is )?(?:needed|required)", dossier, re.I) and not re.search(r"\bkailangan|\bkahit wala", whole, re.I):
         out.append("the biggest surprise of the dossier is not said aloud: that nobody has to announce, declare or ask for it. Say it in the 3rd scene in plain words (`Pero minsan, hindi na kailangan ng anunsyo.`)")
     if m := re.search(r"\bkung wala(?:\s+(?:pa|na|pa rin))?\s*(?:,|at\b|ay\b|may\b)[^.?!]*", whole, re.I):
         out.append(f"{m.group()[:60]!r}: a listener cannot tell what is missing. Name it (`Kung walang anunsyo ang LGU`), and never promise that there is class: a school or another warning may still decide")
@@ -186,15 +279,17 @@ def story_problems(script: Script, dossier: str = "") -> list[str]:
     if (q := whole.rfind("?")) >= 0 and re.match(r"\W*(?:hindi|wala|depende)\b", whole[q + 1:], re.I) and not re.search(r"\b(?:kapag|kung|hanggang|saka|alas|bago)\b", whole[q + 1:], re.I):
         out.append("the question is answered with a no, and then the viewer is not told what to do: say who still decides, by what hour or on what sign (as the dossier gives it), and what to do if it does not come, before the last line")
     said = [x for s in script.scenes[1:] for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\[S\d+\w?\]|\bNo\.", "", s.text).strip()) if x]
-    if not any("?" in x for x in said[1:-1]):
+    if f:
+        out += off_focus(script, f, dossier)
+    elif not any("?" in x for x in said[1:-1]):
         out.append("after the opening the viewer is never asked anything that is then answered: put one real case as a question once the rule has been told (a level that is up, a child in a "
                    "named grade, is there class?), in words the dossier answers, and give its true answer in the very next sentence. Take the words from a line that can be shorter")
     return out
 
 
-def rule_problems(script: Script, dossier: str, hook_text: str = "", earlier: list[str] = ()) -> list[str]:
+def rule_problems(script: Script, dossier: str, hook_text: str = "", earlier: list[str] = (), f: Focus | None = None) -> list[str]:
     """Lines a second reader finds untrue in some case the dossier itself describes, each with what must change."""
-    said = llm.structured("rule_checker", f"# Dossier\n{dossier}\n\n# On-screen hook\n{hook_text}\n\n# Script\n"
+    said = llm.structured("rule_checker", f"# Dossier\n{dossier}\n\n{focus_text(f) + chr(10) * 2 if f else ''}# On-screen hook\n{hook_text}\n\n# Script\n"
                           + "\n".join(f"{s.id}. {s.text}" for s in script.scenes)
                           + ("\n\n# Earlier findings, now mended (this is a second reading)\n- " + "\n- ".join(earlier) if earlier else ""), RuleCheck)
     if not said.rules:
@@ -202,8 +297,29 @@ def rule_problems(script: Script, dossier: str, hook_text: str = "", earlier: li
     return [f"{r.line!r}: {r.fix or 'not true in every case'} (harm: {r.harm}; dossier: {r.dossier_cases})" for r in said.rules if not r.ok]
 
 
-def fact_check(script: Script, dossier: str, kind: str = "", hook_text: str = "", rules: list[str] = ()) -> FactCheck:
+def heard(script: Script, f: Focus, refused: list[str] = ()) -> Heard:
+    """A first listener's scores for the script as talk, and a wording for each line that sounds like a memo (3 of 5 four times running, 2026-12-29)."""
+    return llm.structured("city_ear", f"# The question it answers\n{f.question}\n\n# The lines, as voiced\n" + "\n".join(f"{s.id}. {_TAG.sub('', s.text).strip()}" for s in script.scenes)
+                          + ("\n\n# Refused wordings\n- " + "\n- ".join(refused) if refused else ""), Heard)
+
+
+def reworded(script: Script, said: Heard) -> Script:
+    """The script with the listener's wordings. Each line keeps its sources, and the last sentence of all stays as it was."""
+    made, new = script.model_copy(deep=True), {x.id: _TAG.sub("", x.text).strip() for x in said.lines}
+    for n, s in enumerate(made.scenes):
+        if not (text := new.get(s.id)):
+            continue
+        end = re.split(r"(?<=[.?!])\s+", _TAG.sub("", s.text).strip())[-1]
+        if n == len(made.scenes) - 1 and not text.endswith(end):
+            continue
+        s.text = " ".join([text, *_TAG.findall(s.text)])
+    return made
+
+
+def fact_check(script: Script, dossier: str, kind: str = "", hook_text: str = "", rules: list[str] = (), f: Focus | None = None) -> FactCheck:
     fmt = f"# Format\n{_length(kind)}\n\n" if kind in ("long_form", "vertical") else ""
+    if f:
+        fmt += focus_text(f) + "\nStay inside this question. A level, group or office that stands only on the board is never put into the voice to make a line complete.\n\n"
     if rules:
         fmt += ("# Rules said incompletely (a second reader's findings, oldest first: settle each from the dossier and never go back "
                 "to an earlier fault)\nChange only the lines named and keep the length. What holds the viewer stays, in its short plain words, unless it is itself named here: the opening, the surprise said early, what a wrong guess costs the person (as a risk, with 'baka'), the question and its one plain answer, what the person watches for and until when, the last line. Every sentence keeps its verb and names its subject: drop a lesser rule before you clip a line. When the answer to the question is untrue only because a second trigger may be up as well, put into the question that it is not up ('Signal No. 1, walang rainfall warning, Grade 3 ang anak mo?'): never answer no and yes in one breath. When an hour holds only in one case, keep the hour and say the case ('kung pang-umaga siya, hanggang 4:30 ng umaga'), never drop it for a vague 'sa umaga'. The best mend is the shortest true line: narrow it to one plain "

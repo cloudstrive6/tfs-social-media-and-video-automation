@@ -21,6 +21,7 @@ Give one verdict for every shot, no more and no fewer. Refuse a shot (`ok` false
 - a thing the words say is absent stands there whole, or a thing the words affirm is crossed;
 - another town, office or family is spoken of, and the picture is the same set as an earlier shot with nothing to tell them apart;
 - something is broken: floating, poking through, black, empty.
+The hands of a `clock` are set by the program from its `text` and are right: never read the hour off them.
 Do not refuse for taste, for a picture that is plain but clear, or for captions that come in word by word. A made-up document,
 card or person is meant to be generic. In `problem` say in one sentence what is wrong and what to change (place, object,
 action, camera, words). Leave it empty when `ok` is true.

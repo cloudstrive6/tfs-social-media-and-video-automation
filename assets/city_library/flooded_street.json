@@ -1,0 +1,10 @@
+{
+ "name": "flooded_street",
+ "type": "place",
+ "indoors": false,
+ "about": "a residential street under knee-deep floodwater during a storm night",
+ "has_text": false,
+ "levels": 0,
+ "moves": false,
+ "passed": true
+}

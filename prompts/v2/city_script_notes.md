@@ -8,9 +8,15 @@ This Short is filmed as a small model city at night, and these notes come before
 - Say what the wrong guess costs that person, in something a family can picture (a child who wades through the rain to a gate that is shut), when the dossier shows that it happens. One short clause, before the rule, said as a risk (`baka`), so that it is true.
 - What surprises people most in the dossier is said aloud before the 12th second, in the plainest words (`Pero minsan, hindi na kailangan ng anunsyo.`), as a sentence of its own before any paper is named, never left to a sign. It is why they stay.
 - Nothing slow between the 5th and the 15th second: the first real rule comes there, as something that happens to somebody.
-- Tell the rule through the person of the opening, never as a list. Give them the one detail the rule turns on (Grade 3 siya), take their case first (`Grade 3 siya? Kapag Signal No. 2 sa lugar ninyo, wala nang pasok, kahit walang anunsyo.`),
-  then the others in one short line (`Kindergarten, Signal No. 1 pa lang. College, Signal No. 3 pataas.`), then the case where their answer changes. Viewers left when a second list of rules began.
-- Few rules, each told whole: two or three are enough for one Short. A ladder of levels is told in every step or not at all.
+- **One question, one person.** The brief ends with `The one question of this Short`. The script answers it for that person and nobody else, in at most 105 spoken words, in this order:
+  1. the person, stopped in the middle of something (the first sentence is the pattern interrupt), and what a wrong guess costs them;
+  2. the question, said aloud, with the detail it turns on, before the 10th second. It is a case and never news of today (`Pag nagtaas ng Signal No. 1 ang PAGASA, may pasok ba siya?`, never `Nagtaas na ng Signal No. 1`);
+  3. the plain answer as the very next word (`Wala.`), the surprise in the same breath (`Hindi na kailangang may mag-announce pa.`), then what triggers it and where. All of it in at most 30 words, with the result said once and no sentence about the paper (the foot of the picture names it), closed by a short line that opens the turn (`Pero may isang kaso na hindi automatic.`). Never `minsan`: the case is one, so the answer is flat;
+  4. the turn: the one case in which this same person's answer changes, begun as something that happens to them now (`Pero paano kung Signal No. 1 lang?`). When it is the case where nothing is up, one word covers it (`Pero pag baha lang, walang signal o warning, hindi automatic.`), never a list of warnings; no sentence of the Short is over 18 words;
+  5. the board, handed to everybody else in one short line (`Mas malaki na yung anak mo? I-screenshot mo itong listahan.`). Its rows are never read aloud, and no group or level on it is named in the voice;
+  6. the last line given with the question, condition and all, tied back to the opening. What the person watches for and until when is said just before the board, with the turn.
+- Let the feeling move with it: worry at the start, a breath of hope at the answer, doubt again at the turn, calm at the end. Talk to the person, never about "ang mga magulang".
+- Never credit a level or an hour to a paper that did not set it. When the dossier says an order left the levels to its guidelines, say `sa bagong guidelines` or `sa bagong rules`.
 - It is heard once and nobody can go back. Every sentence has its own verb and names its own subject: never `Sa ulan, orange hanggang high school`, `Kung wala, ...` or `hanggang 4:30 ang LGU`, always who does what
   (`Kapag orange ang rainfall warning, wala ring pasok ang Grade 3.` `Hanggang 4:30 AM puwedeng mag-anunsyo ang LGU.`). When it does not fit, take out a rule, never the verb.
 - Say where or for whom a rule holds when it does not hold everywhere (`sa lugar ninyo`), once, as the first rule is told.
@@ -18,15 +24,11 @@ This Short is filmed as a small model city at night, and these notes come before
   or "kung wala" must hold in every case the dossier describes.
 - The middle has one turn that changes how the first rule looks. The payoff gives more than the opening did: a thing to check, in order, that is worth
   sending to family.
-- Once the rule is told, ask the viewer one real case as a question and answer it in the next sentence ("Signal No. 1, Grade 3 ang anak mo: may pasok ba?"). Take a case that people get wrong, with the
-  true answer in the dossier, worded so that one plain answer holds in every case it describes: a second trigger that would change it is named as not up (`Signal No. 1, walang rainfall warning, Grade 3 ang anak mo?`) ("hindi pa awtomatikong suspendido", not a flat "may pasok").
-- When the dossier has two ladders for the same result (wind and rain), tell the one the Short is about in every step and give the other one full, short sentence about the same person; never let the closing advice forget it.
 - The ending settles what the opening asked. The person had to decide: say what they do now, and until when or on what sign, with the hour or the sign the dossier gives. An hour that holds for one case is said with that case (`Kung pang-umaga ang klase, hanggang 4:30 AM puwedeng mag-anunsyo ang LGU`). It must agree with the answer to
   the question just before it: after "hindi pa awtomatiko", say who still decides and until what hour to watch for it, then the relieved last line, tied to that hour (`Bago mag-4:30, patulugin mo muna siya.`). Never promise the other way round (`Kung wala, may pasok`): a school or another warning may still decide.
 - End on the person of the opening, relieved, doing what they can now do (the child sleeps on). The last sentence is about them or the viewer, never a flat list of offices.
 - When the story leaves a child asleep, the last sentence speaks to the parent and ends with these words: "patulugin mo muna siya." Never "Matulog muna siya", which tells the child to do it.
 - The on-screen hook opens the question and does not hand over the whole answer.
 - The on-screen hook is read alone, with the sound off: it names its subject (classes, a permit, a fee) and promises no more than the rule gives. At most 28 characters and 8 words.
-- The highest level of a ladder is said with `pataas` (No. 3 pataas), because the levels above it have the same result.
 - Name groups the way a family does (day care, kindergarten, high school, college). No initials that only officials use (ALS, TVI, ADM): leave that small group out, without `lang` or a word that shuts it out.
 - Say "LGU" as "LGU". Write every line so that something can be seen happening while it is said.

@@ -53,7 +53,7 @@ export function lamps(scene0,curve,n,off=3){const scene={add:(...o)=>o.forEach(x
 export function person(kind='barong',wear=''){const g=new T.Group(),skin=mat('#a9714b',{emissive:'#a9714b',emissiveIntensity:.16}),head=new T.Group(),dark=mat('#17100c'),top=mat(wear||(kind=='barong'?'#e9dfc6':kind=='terno'?'#7d9bb8':'#27406e'),{roughness:.6}),tr=mat('#141b2b'),hair=mat('#15110f');
   g.add(mesh(new T.CapsuleGeometry(.52,.95,6,16),top,[0,1.95,0]),head);head.position.y=2.8;head.add(mesh(new T.SphereGeometry(.46,24,16),skin,[0,.4,0]),mesh(new T.SphereGeometry(.485,24,12,0,7,0,1.5),hair,[0,.43,-.03],[-.42,0,0]));
   const eyes=[-1,1].map(s=>mesh(new T.SphereGeometry(.056,10,8),dark,[s*.165,.4,.425])),brows=[-1,1].map(s=>mesh(new T.BoxGeometry(.17,.036,.04),dark,[s*.17,.535,.435])),lips=mesh(new T.TorusGeometry(.1,.02,6,14,Math.PI),dark,[0,.215,.425]);for(const x of[...eyes,...brows,lips]){x.castShadow=false;head.add(x)}
-  g.mood=k=>{brows.forEach((b,i)=>{b.rotation.z=(i?1:-1)*Math.min(0,k)*.5;b.position.y=.535+Math.abs(k)*.02});lips.scale.y=Math.abs(k)<.12?.12:-k*.8;lips.position.y=.215-Math.min(0,k)*-.05+Math.max(0,k)*.03};g.mood(0);
+  g.mood=k=>{brows.forEach((b,i)=>{b.rotation.z=(i?1:-1)*Math.min(0,k)*.5;b.position.y=.535+Math.abs(k)*.02});lips.scale.y=Math.abs(k)<.12?.12:k>0?-k*1.05:-k*.8;lips.position.y=.215-Math.min(0,k)*-.05+Math.max(0,k)*.03};g.mood(0);
   g.sleep=()=>{eyes.forEach(e=>e.scale.set(1.5,.25,1));brows.forEach(b=>b.visible=false)};g.nod=(x,y=0,z=0)=>head.rotation.set(x,y,z);
   if(kind=='barong'){g.add(box(.2,1.15,.04,mat('#d2c39c'),[0,2.05,.515]));}
   if(kind=='girl'){g.add(cyl(.42,.86,1.25,top,[0,1.3,0]));for(const s of[-1,1]){const h=mesh(new T.SphereGeometry(.2,14,10),hair,[s*.5,.5,-.12]);h.scale.set(1,1.35,1);head.add(h)}}
