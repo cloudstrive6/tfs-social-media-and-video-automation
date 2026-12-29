@@ -1417,7 +1417,7 @@ def _publish_due() -> int:
         if not _due(post):
             continue
         held = db.get_item(post["item_id"])
-        out = any(o["status"] in ("submitted", "published") or (o["error"] or "").startswith(MAYBE)
+        out = any(o["status"] in ("submitted", "published") or (o.get("error") or "").startswith(MAYBE)
                   for o in db.posts_for_item(post["item_id"]))
         # a Short already out on one platform goes to the rest too (owner, 2026-12-16): never half a release
         if held and _scenes_only(held) and _look(held["id"]) not in _short_looks() and not out:

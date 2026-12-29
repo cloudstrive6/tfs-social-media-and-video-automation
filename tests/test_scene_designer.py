@@ -2306,7 +2306,7 @@ def test_with_both_looks_in_turn_an_atlas_short_is_posted_and_a_mixed_one_is_not
     monkeypatch.setattr(pipeline, "reconcile", lambda: None)
     monkeypatch.setattr(pipeline, "_alert_once", lambda *a, **k: None)
     pipeline._publish_due()
-    assert [s for s, _ in done] == (["published"] if posted else ["skipped"])
+    assert [s for s, _ in done] == (["sending", "published"] if posted else ["skipped"])
     if not posted:
         assert done[0][1] == "not in a look Shorts post in"
 
@@ -2455,7 +2455,7 @@ def test_only_a_short_in_the_scene_look_is_posted(tmp_path, monkeypatch, lock, o
     told = []
     monkeypatch.setattr(pipeline, "_alert_once", lambda key, text, **k: told.append(key))
     pipeline._publish_due()
-    assert done == (["published"] if posted else ["skipped"])
+    assert done == (["sending", "published"] if posted else ["skipped"])
     assert told == ([] if posted else [f"look_{it['id']}"])            # the owner hears of a held post, once
 
 
