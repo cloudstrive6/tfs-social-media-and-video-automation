@@ -1320,7 +1320,7 @@ def test_a_short_that_answers_one_question_stays_with_its_person_and_leaves_the_
     assert "34 characters" in " ".join(writers.focus_problems(f.model_copy(update={"board_rows": ["KINDERGARTEN"]})))
     assert "only officials" in " ".join(writers.focus_problems(f.model_copy(update={"board_rows": ["NO. 1: CDC", "NO. 2: HIGH SCHOOL"]})))
     base = script()
-    texts = ["Huwag mo munang gisingin ang anak mo.", "Grade 3 siya, may bagyo: may pasok ba?", "Wala. Hindi na kailangan ng anunsyo. Signal No. 2 sa lugar ninyo? Walang pasok ang Grade 3.",
+    texts = ["Huwag mo munang gisingin ang anak mo.", "Grade 3 siya, may bagyo: may pasok ba?", "Wala. Hindi na kailangan ng anunsyo. Signal No. 2 sa lugar ninyo? Walang pasok ang Grade 3. Mamaya, may listahan.",
              "Pero kung Signal No. 1 lang, hindi pa.", "Ibang level? I-screenshot mo ito.", "Patulugin mo muna siya."]
     one = Script(**{**base.model_dump(), "scenes": [{**base.scenes[0].model_dump(), "id": i + 1, "text": x} for i, x in enumerate(texts)]})
     assert writers.off_focus(one, f) == []
@@ -1391,6 +1391,10 @@ def test_a_story_about_a_price_is_answered_with_the_amount_and_a_rule_is_not():
     assert asked(f) == [] and asked(f.model_copy(update={"about": "rule"}))
     one.scenes[2].text = "Isipin mo muna ito."
     assert asked(f)
+    one.scenes[2].text = texts[2]                            # a truth pass took the turn and the promise out, and nothing objected (2026-12-29)
+    gone = lambda n, x: " ".join(writers.off_focus(Script(**{**one.model_dump(), "scenes": [{**s.model_dump(), "text": x if i == n else s.text} for i, s in enumerate(one.scenes)]}), f))
+    assert "the turn is gone" not in gone(9, "") and "lost its amount" not in gone(9, "") and "the list is coming" not in gone(9, "")
+    assert "the turn is gone" in gone(4, "Walang nagbebenta ng isang metro.") and "lost its amount" in gone(4, "Pero walang nagbebenta ng isang metro.") and "the list is coming" in gone(3, "Maliit lang ito.")
 
 
 def test_the_bright_ring_is_gone_while_a_number_card_is_up():

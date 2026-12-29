@@ -35,13 +35,14 @@ Choose:
 
 `about` is `rule` for a rule, a right or a deadline, and `price` for what something costs. A price story keeps every field above, read this way:
 - `person` is a worker who earns the pay in the dossier, at the end of a long day, looking at the price (`Minimum wage ka?`); `person_words` is that pay in everyday words (minimum wage).
-- `question`: how long this person must work for the smallest part of the thing (`Ilang taong sahod mo ang isang metro kuwadrado?`).
+- `question`: how long this person must work for the smallest part of the thing (`Ilang taong minimum wage ang isang square meter?`).
 - `answer`: the time first, then the sum's condition in a few words (`Mahigit dalawang taon, kahit wala kang gastusin.`). Use the dossier's own sum. Never work out a new figure.
 - `surprise`: how small the thing is that all this pay buys, or that this is only its asking price: whichever a viewer can picture best.
 - `turn`: the one step that makes it far bigger for the same person (the whole lot instead of one metre), with the dossier's sum. This is the peak of the feeling.
 - `cost`: what those years are for a family (rice, rent, a child's school), as a picture and never as a figure the dossier lacks.
 - `do_next`: the viewer finds their own pay on the board. `board_rows`: a day's pay and its time (`P1,000 A DAY: 1.8 YEARS`), from the dossier's own table.
-- `last_line`: back to the person of the opening, in dignity and never in pity, true as it stands. No call for anger at the people who own the thing; they are not the story.
+- `opening` puts the case into the question, so that nobody hears a pay that is not theirs (`Minimum wage earner ka, P755 isang araw?`). The pay is named, the person is never labelled by it twice: a bare `Minimum wage ka?` said again at the end points a finger.
+- `last_line`: back to the person of the opening, in dignity and never in pity, true as it stands. Best is one day of their work as a thing they hold every day, when the dossier has that sum (`Buong araw kang magtatrabaho, para sa lupang mas maliit pa sa ID mo.`). It is never the answer said again. No call for anger at the people who own the thing; they are not the story.
 - An asking price is always called one (`hinihinging presyo`), never what it sold for or what it is worth.
 
 Use only what the dossier supports. When it calls something disputed or not confirmed, do not build the question on it.

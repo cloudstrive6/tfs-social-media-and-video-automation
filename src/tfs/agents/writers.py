@@ -180,6 +180,7 @@ def focus_text(f: Focus) -> str:
 ANSWER = re.compile(r"\W*(?:wala|oo|hindi|meron|mayroon|may|puwede|pwede|bawal|libre)\b", re.I)
 AMOUNT = re.compile(r"\W*(?:(?:mga|halos|mahigit|higit|kulang|around|about|almost|more than)\s+)*(?:sa\s+)?(?:P?\d|isa|dalawa|tatlo|apat|lima|anim|pito|walo|siyam|sampu|"
                     r"one|two|three|four|five|six|seven|eight|nine|ten|twelve)", re.I)      # a question about a price is answered with the amount
+LIST_COMES = re.compile(r"\b(?:mamaya|susunod|sa dulo)\b", re.I)      # a few words that promise the list to everybody else
 KEEP = re.compile(r"\bi-?(?:screenshot|save|share|send)\b|\b(?:screenshot|nasa (?:board|listahan|larawan))\b", re.I)
 
 
@@ -211,7 +212,10 @@ def off_focus(script: Script, f: Focus, dossier: str = "") -> list[str]:
         out.append("nothing points to the board: one short line hands it to everybody else (`Mas malaki na yung anak mo? I-screenshot mo itong listahan.`)")
     elif all(len(t.split()) < 5 for t in board):
         out.append(f"{board[0]!r} does not say who the board is for: `Mas malaki na yung anak mo? I-screenshot mo itong listahan.`")
-    if (q := whole.find("?")) >= 0 and not (ANSWER.match(whole[q + 1:]) or f.about == "price" and AMOUNT.match(whole[q + 1:])):
+    q = whole.find("?")
+    if f.about == "price" and (m := re.search(r"\b(?:ilan|ilang|magkano|gaano)\b[^.?!]*\?", whole, re.I)):      # `Minimum wage ka?` names the viewer, and is not the question
+        q = m.end() - 1
+    if q >= 0 and not (ANSWER.match(whole[q + 1:]) or f.about == "price" and AMOUNT.match(whole[q + 1:])):
         out.append(f"the question is not answered at once: the very next words are the plain answer (`Wala.` `Oo.` `Hindi pa.`), and then why, from this: {f.answer!r}. The surprise belongs in the same breath: {f.surprise!r}")
     for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\bNo\.", "No", " ".join(texts[:-1]))):
         if (m := LIVE.search(x)) and not re.search(r"\b(?:pag|kapag|kung|sakaling|halimbawa)\b", x[:m.start()], re.I):
@@ -223,6 +227,13 @@ def off_focus(script: Script, f: Focus, dossier: str = "") -> list[str]:
                        "Say the result once, and leave out the sentence about the paper: the foot of the picture names it")
     out += [f"{x!r} is {n} words, and one hearing holds at most {BREATH}: one condition and one result in a sentence. When nothing at all is up, say so in one word (`Pero pag baha lang, walang signal o warning, hindi automatic.`), then who decides in the next sentence"
             for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\bNo\.", "No", whole)) if (n := len(x.split())) > BREATH]
+    after = re.compile(r"(?<=[.?!])\s+(?:pero|paano|eh)\b", re.I).search(whole, q + 1) if q >= 0 else None
+    if q >= 0 and not after:
+        out.append(f"the turn is gone: after the answer, a line that opens with `Pero` makes the story bigger or turns it round: {f.turn!r}. Narrow it until it is true, and never leave it out")
+    elif f.about == "price" and after and not re.search(r"\d|\b(?:libo|thousand|hundred|daan|milyon|million)", whole[after.start():].split("listahan")[0]):
+        out.append(f"the turn has lost its amount, and it is the peak of the story: {f.turn!r}. Narrow it until it is true, and never leave the amount out")
+    if q >= 0 and not LIST_COMES.search(whole[q:after.start() if after else None]):
+        out.append("everybody the answer does not concern leaves after it: before the turn, a few words say the list is coming (`Mamaya, may listahan para sa ibang sahod.`)")
     if (m := LOOSE_HOUR.search(whole)) and re.search(r"\bnot later than\b|\bno later than\b|\bdeadline\b|\bbago\b|\bby \d", dossier or "deadline", re.I):
         out.append(f"{m.group()!r}: a listener cannot tell whether that hour is the earliest or the latest. A deadline is said as one, with who acts: `Kung pang-umaga yung pasok, dapat mag-announce si mayor bago mag-four thirty AM.`")
     if re.search(r"\b(?:pero )?minsan\b", whole, re.I):
@@ -264,7 +275,7 @@ def story_problems(script: Script, dossier: str = "", f: Focus | None = None) ->
            for s in script.scenes if (m := PAPER_NUMBER.search(s.text))]
     if not any(SOMEBODY.search(s.text) for s in script.scenes[:2]):
         out.append("the opening shows no person with something to lose: begin with somebody in the middle of it and what they must decide now (a parent about to wake a child in a storm), named in the first two scenes")
-    elif not SOMEBODY.search(script.scenes[-1].text) and not re.search(r"\b(?:siya|sila|niya|nila|kan[iy]+ya|kanila)\b", script.scenes[-1].text, re.I):
+    elif not SOMEBODY.search(script.scenes[-1].text) and not re.search(r"\b(?:siya|sila|niya|nila|kan[iy]+ya|kanila)\b", script.scenes[-1].text, re.I) and not (f and f.about == "price" and re.search(r"\b(?:ka|kang|mo)\b", script.scenes[-1].text, re.I)):
         out.append("the last scene leaves out the person of the opening: end on them, relieved, with what they can now do")
     if m := re.search(r"\bmatulog\s+(?:na\s+)?muna\s+(?:siya|ang\s+\w+)", script.scenes[-1].text, re.I):      # the channel owner's correction, 2026-12-28
         out.append(f"the last line says {m.group()!r}, which tells the child to sleep: speak to the parent, \"Patulugin mo muna siya.\"")
