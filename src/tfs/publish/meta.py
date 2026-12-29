@@ -15,6 +15,7 @@ from pathlib import Path
 import requests
 
 from ..config import env, require_env
+from .unclear import Unclear, last_step
 
 
 def _graph() -> str:
@@ -34,11 +35,22 @@ def _call(method: str, path: str, files: dict | None = None, **params) -> dict:
         e = data["error"]
         detail = "; ".join(f"{k}={e[k]}" for k in ("code", "error_subcode", "error_user_title", "error_user_msg")
                            if e.get(k) not in (None, ""))
-        raise RuntimeError(f"Graph API {path}: {e.get('message')}" + (f" ({detail})" if detail else ""))
+        raise GraphError(f"Graph API {path}: {e.get('message')}" + (f" ({detail})" if detail else ""),
+                         e.get("code"), getattr(r, "status_code", 400))
     return data
 
 
 TRANSIENT = ("unknown error", "unexpected error", "retry your request", "temporarily unavailable", "please try again")
+
+
+class GraphError(RuntimeError):
+    """An error Meta sent back. `refused`: a clear no. Codes 1 and 2 ("unknown", "temporary"), a server fault and
+    Meta's temporary wordings are not one: a post has gone out behind them before."""
+
+    def __init__(self, message: str, code: object = None, status: int = 400):
+        super().__init__(message)
+        self.refused = (type(code) is int and code > 2 and status < 500
+                        and not any(t in message.lower() for t in TRANSIENT))
 
 
 def _create(path: str, attempts: int = 4, **params) -> dict:
@@ -71,7 +83,8 @@ def _publish(ig: str, container: str, attempts: int = 5) -> str:
     after the container reports FINISHED (seen on a carousel): wait and try again rather than fail the post."""
     for attempt in range(attempts):
         try:
-            return _call("POST", f"{ig}/media_publish", creation_id=container)["id"]
+            with last_step("Instagram"):
+                return _call("POST", f"{ig}/media_publish", creation_id=container)["id"]
         except RuntimeError as e:
             if attempt == attempts - 1 or "not available" not in str(e).lower() and "not ready" not in str(e).lower():
                 raise
@@ -191,17 +204,20 @@ def fb_reel(video: Path, description: str) -> str:
     up = requests.post(start["upload_url"], data=data, timeout=1800, headers={
         "Authorization": f"OAuth {_token()}", "offset": "0", "file_size": str(len(data))})
     up.raise_for_status()
-    for attempt in range(3):          # Meta sometimes answers "An unknown error occurred" to the finish step
-        try:
-            _call("POST", f"{page}/video_reels", upload_phase="finish", video_id=start["video_id"],
-                  video_state="PUBLISHED", description=description)
-            return start["video_id"]
-        except RuntimeError as e:
-            if "unknown error" not in str(e).lower() or attempt == 2:
-                raise
-            time.sleep(30 * (attempt + 1))
-            if _existing_reel(page, description):   # it went through after all
+    with last_step("Facebook"):           # the look-up between tries is inside too: it can lose its answer as well
+        for attempt in range(3):          # Meta sometimes answers "An unknown error occurred" to the finish step
+            try:
+                _call("POST", f"{page}/video_reels", upload_phase="finish", video_id=start["video_id"],
+                      video_state="PUBLISHED", description=description)
                 return start["video_id"]
+            except RuntimeError as e:
+                if "unknown error" not in str(e).lower() or attempt == 2:
+                    if attempt:           # an earlier try had no clear answer, whatever this one says
+                        raise Unclear("Facebook", str(e)[:200]) from e
+                    raise
+                time.sleep(30 * (attempt + 1))
+                if _existing_reel(page, description):   # it went through after all
+                    return start["video_id"]
     raise AssertionError("unreachable")
 
 
@@ -215,7 +231,8 @@ def _video_call(page: str, files: dict | None = None, **params) -> dict:
                       data=params, files=files, timeout=1800)
     data = r.json()
     if "error" in data:
-        raise RuntimeError(f"Graph API {page}/videos: {data['error'].get('message')}")
+        raise GraphError(f"Graph API {page}/videos: {data['error'].get('message')}", data["error"].get("code"),
+                         getattr(r, "status_code", 400))
     return data
 
 
@@ -255,17 +272,20 @@ def fb_video(video: Path, title: str, description: str) -> str:
             step = _video_call(page, files={"video_file_chunk": ("chunk", chunk, "application/octet-stream")},
                                upload_phase="transfer", upload_session_id=session, start_offset=str(offset))
             offset, end = int(step["start_offset"]), int(step["end_offset"])
-    for attempt in range(3):                     # same unknown-error behaviour as Reels on the finish step
-        try:
-            _video_call(page, upload_phase="finish", upload_session_id=session, title=title, description=description,
-                        published="true")
-            return start["video_id"]
-        except RuntimeError as e:
-            if not any(t in str(e).lower() for t in TRANSIENT) or attempt == 2:
-                raise
-            time.sleep(30 * (attempt + 1))
-            if _existing_video(page, title):
+    with last_step("Facebook"):
+        for attempt in range(3):                 # same unknown-error behaviour as Reels on the finish step
+            try:
+                _video_call(page, upload_phase="finish", upload_session_id=session, title=title,
+                            description=description, published="true")
                 return start["video_id"]
+            except RuntimeError as e:
+                if not any(t in str(e).lower() for t in TRANSIENT) or attempt == 2:
+                    if attempt:                  # an earlier try had no clear answer, whatever this one says
+                        raise Unclear("Facebook", str(e)[:200]) from e
+                    raise
+                time.sleep(30 * (attempt + 1))
+                if _existing_video(page, title):
+                    return start["video_id"]
     raise AssertionError("unreachable")
 
 
@@ -273,7 +293,8 @@ def fb_photos(images: list[Path], message: str) -> str:
     page = require_env("META_PAGE_ID")
     ids = [_page_photo(p) for p in images]
     attached = {f"attached_media[{i}]": json.dumps({"media_fbid": pid}) for i, pid in enumerate(ids)}
-    return _call("POST", f"{page}/feed", message=message, **attached)["id"]
+    with last_step("Facebook"):
+        return _call("POST", f"{page}/feed", message=message, **attached)["id"]
 
 
 # ---------- insights (for the analyst) ----------

@@ -51,7 +51,8 @@ def main() -> None:
     for name in ("produce", "approve", "reject", "requeue"):
         sp = sub.add_parser(name)
         sp.add_argument("item_id")
-    sub.add_parser("retry", help="re-queue a post (id), an item's held/failed posts (item id), or 'failed' = every failed post ahead"
+    sub.add_parser("retry", help="re-queue a post (id), an item's held/failed posts (item id), or 'failed' = every failed post ahead; "
+                   "checked:<id> = one that may have gone out, after a look at the platform"
                    ).add_argument("post_id")
     sub.add_parser("auth").add_argument("service", choices=["youtube"])
     pl = sub.add_parser("playlists", help="YouTube playlists: show scopes, playlists and every upload with its "
@@ -86,16 +87,27 @@ def main() -> None:
 
             from . import state
             from .config import now
+            from .publish.unclear import MAYBE
             if state.enabled():
                 state.pull()
-            if a.post_id == "failed":
+            checked = a.post_id.startswith("checked:")   # someone looked at the platform and the post isn't there
+            if checked:
+                ids = [int(a.post_id.removeprefix("checked:"))]
+            elif a.post_id == "failed":
                 ids = [p["id"] for p in db.posts_with_status("failed") if datetime.fromisoformat(p["slot_at"]) > now()]
             elif a.post_id.isdigit():
                 ids = [int(a.post_id)]
             else:                                    # an item id: its held (skipped) or failed posts go out again
                 ids = [p["id"] for p in db.posts_for_item(a.post_id) if p["status"] in ("skipped", "failed")]
+            maybe = {p["id"] for st in ("failed", "submitted", "published") for p in db.posts_with_status(st)
+                     if st != "failed" or (p["error"] or "").startswith(MAYBE)}
+            held = [] if checked else [pid for pid in ids if pid in maybe]
+            ids = [pid for pid in ids if pid not in held]
             for pid in ids:
                 db.retry_post(pid)
+            if held:
+                print(f"NOT re-queued, they are out or may be: {held}. Check the platform; if a post isn't there, "
+                      "retry with checked:<post id>")
             print(f"re-queued posts: {ids}")
             if state.enabled():
                 state.push()

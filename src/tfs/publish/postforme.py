@@ -16,6 +16,7 @@ from pathlib import Path
 import requests
 
 from ..config import env, now, require_env
+from .unclear import Unclear, last_step
 
 log = logging.getLogger(__name__)
 API = "https://api.postforme.dev/v1"
@@ -67,6 +68,8 @@ class ApiError(RuntimeError):
     def __init__(self, message: str, status: int):
         super().__init__(message)
         self.status = status
+        # a clear no. Not a 408 (it timed out) or a 409 (a clash, perhaps with the post itself)
+        self.refused = 400 <= status < 500 and status not in (408, 409)
 
 
 def _call(method: str, path: str, platform: str | None = None, **kw) -> dict:
@@ -170,10 +173,20 @@ def create_post(platform_key: str, caption: str, media: list[Path], slot: dateti
             slot = now() + timedelta(minutes=4)
     if slot > now():
         body["scheduled_at"] = slot.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    post_id = _call("POST", "/social-posts", platform, json=body)["id"]
+    with last_step("Post for Me"):
+        post_id = _call("POST", "/social-posts", platform, json=body)["id"]
     if len(items) > 1:
-        _ensure_order(post_id, body, platform)
+        try:
+            _ensure_order(post_id, body, platform)
+        except Cancelled:
+            raise
+        except Exception as e:                     # noqa: BLE001 - the post is there, only its order isn't checked
+            raise Unclear("Post for Me's slide check", f"post {post_id}, {type(e).__name__}") from e
     return post_id
+
+
+class Cancelled(RuntimeError):
+    """We took the post back before it went out."""
 
 
 def _ensure_order(post_id: str, body: dict, platform: str) -> None:
@@ -189,7 +202,7 @@ def _ensure_order(post_id: str, body: dict, platform: str) -> None:
     got = [m.get("url") for m in _call("GET", f"/social-posts/{post_id}", platform).get("media", [])]
     if got != want:
         _call("DELETE", f"/social-posts/{post_id}", platform)
-        raise RuntimeError("Post for Me kept the slides out of order; the post was cancelled, not published")
+        raise Cancelled("Post for Me kept the slides out of order; the post was cancelled, not published")
 
 
 def results(post_id: str, platform_key: str) -> list[dict]:

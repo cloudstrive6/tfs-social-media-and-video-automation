@@ -11,6 +11,7 @@ from pathlib import Path
 import requests
 
 from ..config import data_dir, env, require_env
+from .unclear import last_step
 
 API = "https://open.tiktokapis.com/v2"
 TOKEN_FILE = "tiktok_token.json"
@@ -42,7 +43,8 @@ def post_video(video: Path, caption: str) -> str:
     }).json()
     if init.get("error", {}).get("code") not in (None, "ok"):
         raise RuntimeError(f"TikTok init failed: {init['error']}")
-    up = requests.put(init["data"]["upload_url"], data=video.read_bytes(), timeout=600, headers={
-        "Content-Type": "video/mp4", "Content-Range": f"bytes 0-{size - 1}/{size}"})
-    up.raise_for_status()
+    with last_step("TikTok"):                      # TikTok posts the video by itself once the file is in
+        up = requests.put(init["data"]["upload_url"], data=video.read_bytes(), timeout=600, headers={
+            "Content-Type": "video/mp4", "Content-Range": f"bytes 0-{size - 1}/{size}"})
+        up.raise_for_status()
     return init["data"]["publish_id"]

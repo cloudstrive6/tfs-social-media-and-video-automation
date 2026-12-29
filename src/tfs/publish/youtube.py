@@ -17,6 +17,7 @@ from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 
 from ..config import now, require_env
+from .unclear import Unclear, last_step
 
 log = logging.getLogger(__name__)
 
@@ -84,20 +85,33 @@ def upload(video: Path, title: str, description: str, tags: list[str], publish_a
     request = api().videos().insert(part="snippet,status", body=body, notifySubscribers=True,
                                     media_body=MediaFileUpload(str(video), mimetype="video/mp4",
                                                                chunksize=16 * 1024 * 1024, resumable=True))
-    response, failures = None, 0
+    response, failures, lost = None, 0, False
     while response is None:
         try:
             _, response = request.next_chunk()
         except (OSError, ConnectionError, HttpError) as e:     # e.g. an SSL "EOF occurred in violation of protocol"
-            status = getattr(getattr(e, "resp", None), "status", 500)
+            status = int(getattr(getattr(e, "resp", None), "status", 500))
             failures += 1
-            if failures > 5 or (isinstance(e, HttpError) and int(status) < 500):
+            # YouTube makes the video when the last part is in, so an answer lost once the upload has begun (it has
+            # its own address) can hide a finished video, whatever a later try says
+            lost = lost or (status >= 500 and getattr(request, "resumable_uri", "") is not None)
+            if failures > 5 or status < 500:
+                if lost:
+                    raise Unclear("YouTube", type(e).__name__) from e
                 raise
             log.warning("YouTube upload interrupted (%s); resuming in %ds", e, 10 * failures)
             time.sleep(10 * failures)                          # the resumable upload continues where it stopped
-    video_id = response["id"]
+        except Exception as e:                                 # noqa: BLE001 - a library's own network errors
+            if getattr(request, "resumable_uri", "") is None and not lost:
+                raise
+            raise Unclear("YouTube", type(e).__name__) from e
+    with last_step("YouTube"):
+        video_id = response["id"]
     if thumbnail:
-        api().thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(thumbnail))).execute()
+        try:
+            api().thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(thumbnail))).execute()
+        except Exception as e:                                 # noqa: BLE001 - the video itself is on YouTube
+            raise Unclear("YouTube's thumbnail step", f"video {video_id} is uploaded, {type(e).__name__}") from e
     return video_id
 
 

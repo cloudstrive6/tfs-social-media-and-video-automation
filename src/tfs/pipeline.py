@@ -1302,13 +1302,14 @@ def _confirm_youtube(post: dict, late: timedelta) -> None:
     """A direct upload is only 'published' once YouTube reports it public. If it's still private well after
     its publishAt, YouTube has most likely locked it (unaudited API project) — alert instead of assuming."""
     from .publish import youtube
+    from .publish.unclear import MAYBE
 
     status = youtube.video_status(post["remote_id"])
     if status.get("privacyStatus") == "public":
         db.finish_post(post["id"], "published", post["remote_id"])
         _notify_live(post, post["remote_id"])
     elif late > timedelta(hours=2):
-        db.finish_post(post["id"], "failed", post["remote_id"], f"still {status.get('privacyStatus')} after slot")
+        db.finish_post(post["id"], "failed", post["remote_id"], f"{MAYBE}still {status.get('privacyStatus')} after slot")
         notify.send(f"⚠️ YouTube video {post['remote_id']} ({post['item_id']}) is still "
                     f"{status.get('privacyStatus')} 2h after its slot — check YouTube Studio for a 'Locked' notice. "
                     f"If YouTube is locking API uploads, set publishing.overrides.youtube: postforme.")
@@ -1317,6 +1318,7 @@ def _confirm_youtube(post: dict, late: timedelta) -> None:
 def reconcile() -> None:
     """Confirm posts whose slot has passed; record the platform's own id for analytics."""
     from .publish import postforme
+    from .publish.unclear import MAYBE
 
     for post in db.posts_with_status("submitted"):
         late = now() - datetime.fromisoformat(post["slot_at"])
@@ -1328,8 +1330,9 @@ def reconcile() -> None:
         res = postforme.results(post["remote_id"], post["platform"])
         if not res:
             if late > timedelta(hours=3):
-                db.finish_post(post["id"], "failed", post["remote_id"], "no result from Post for Me after 3h")
-                notify.send(f"❌ {post['item_id']} → {post['platform']}: no result from Post for Me")
+                db.finish_post(post["id"], "failed", post["remote_id"], MAYBE + "no result from Post for Me after 3h")
+                notify.send(f"❌ {post['item_id']} → {post['platform']}: no result from Post for Me. It may be out: "
+                            f"check the platform first. Only if it isn't there: retry → checked:{post['id']}")
             continue
         r = res[0]
         if r.get("success"):
@@ -1348,6 +1351,7 @@ def publish_due() -> int:
 
 
 def _publish_due() -> int:
+    from .publish.unclear import MAYBE, Unclear
     done = 0
     for post in db.queued_posts():
         if not _due(post):
@@ -1373,6 +1377,11 @@ def _publish_due() -> int:
             log.info("%s %s → %s (%s)", status, post["item_id"], post["platform"], remote_id)
         except Exception as e:
             log.exception("publish failed")
+            if isinstance(e, Unclear):                   # it may be out: `tfs retry` refuses it until it is checked
+                db.finish_post(post["id"], "failed", error=MAYBE + str(e))
+                notify.send(f"? May have gone out: {post['item_id']} → {post['platform']}: {e}\nCheck the platform "
+                            f"first. Only if it isn't there: GitHub → Actions → retry → checked:{post['id']}")
+                continue
             db.finish_post(post["id"], "failed", error=str(e))
             notify.send(f"❌ Publish failed: {post['item_id']} → {post['platform']}: {e}\n"
                         f"Retry: GitHub → Actions → retry → {post['id']}")

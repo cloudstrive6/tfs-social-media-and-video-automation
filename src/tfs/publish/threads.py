@@ -17,6 +17,7 @@ from pathlib import Path
 import requests
 
 from ..config import data_dir, env, now, require_env
+from .unclear import last_step
 
 API = "https://graph.threads.net/v1.0"
 REFRESH_EVERY = timedelta(days=7)
@@ -54,7 +55,9 @@ def _call(method: str, path: str, **params) -> dict:
                          data=params if method == "POST" else None, params=params if method == "GET" else None)
     data = r.json()
     if "error" in data:
-        raise RuntimeError(f"Threads API {path}: {data['error'].get('message')}")
+        from .meta import GraphError
+        raise GraphError(f"Threads API {path}: {data['error'].get('message')}", data["error"].get("code"),
+                         getattr(r, "status_code", 400))
     return data
 
 
@@ -105,7 +108,8 @@ def carousel(images: list[Path], text: str) -> str:
         container = _create(f"{user}/threads", media_type="CAROUSEL", children=",".join(items),
                           text=text)["id"]
     _wait_ready(container)
-    return _call("POST", f"{user}/threads_publish", creation_id=container)["id"]
+    with last_step("Threads"):
+        return _call("POST", f"{user}/threads_publish", creation_id=container)["id"]
 
 
 def permalink(media_id: str) -> str:

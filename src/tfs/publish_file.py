@@ -9,7 +9,10 @@ post.json: {"title", "youtube_description", "tags", "facebook", "instagram", "ti
             "platforms": ["youtube_shorts", "facebook_reel", "instagram_reel", "tiktok"]}
 Threads is not supported here (the Threads publisher only posts image carousels).
 
-A request is posted once. <key>/published.json in the same bucket records each platform as it goes out
+A request is posted once. A platform that gave no clear answer may have the post, so it keeps its `started` and no
+rerun tries it again (publish/unclear.py). Once the platform has been checked by hand, its entry in published.json is
+set right: {"ok": true, "id", "link"} if the post is there, {"ok": false} if it isn't, and a rerun goes on from that.
+<key>/published.json in the same bucket records each platform as it goes out
 ({"key", "complete", "updated", "platforms": {name: {"ok", "id", "link"}}}); see run().
 """
 from __future__ import annotations
@@ -67,7 +70,7 @@ class MarkerError(RuntimeError):
 
 
 class ByHand(RuntimeError):
-    """A post was started on an earlier run and never recorded: the owner checks it by hand. The run fails."""
+    """A post may have gone out without us knowing: the owner checks it by hand. The run fails."""
 
 
 TOP, ENTRY = {"key", "complete", "updated", "platforms"}, {"ok", "id", "link", "error", "started"}
@@ -114,10 +117,11 @@ def run(key: str) -> dict:
     and after every platform, so a request that was completed posts nothing, and a run that died midway posts only
     what is still missing when it is started again.
 
-    A platform whose post was started and never recorded as done or failed is not tried again: it may have gone
-    out. Every run that finds one does the rest of its work, tells the owner which to check by hand, and fails
+    A platform whose post was started and never recorded as done or failed, or that gave no clear answer, is not
+    tried again: it may have gone out. Every run that finds one does the rest of its work, tells the owner which to check by hand, and fails
     (ByHand). When the marker or the result cannot be saved, the run stops there, tells the owner what went out,
     and fails (MarkerError)."""
+    from .publish.unclear import Unclear
     s3, bucket = state._s3(), state._bucket()
     marker = _marker(s3, bucket, key)
     posted = dict(marker.get("platforms", {}))
@@ -125,7 +129,7 @@ def run(key: str) -> dict:
         log.info("publish-file %s: already published (%s), nothing posted", key, MARKER)
         return posted
     before = [pl for pl, r in posted.items() if r["ok"]]     # out on an earlier run
-    results, trouble = {}, ""
+    results, trouble, unclear = {}, "", []
     with tempfile.TemporaryDirectory() as td:
         video, meta_file = Path(td) / "video.mp4", Path(td) / "post.json"
         s3.download_file(bucket, f"{key}/post.json", str(meta_file))
@@ -139,8 +143,9 @@ def run(key: str) -> dict:
         if todo:
             s3.download_file(bucket, f"{key}/video.mp4", str(video))
         for platform in todo:
+            began = {"ok": False, "started": now().isoformat()}
             try:
-                _mark(s3, bucket, key, posted | {platform: {"ok": False, "started": now().isoformat()}}, wanted)
+                _mark(s3, bucket, key, posted | {platform: began}, wanted)
             except Exception as e:                           # noqa: BLE001 - nothing goes out without its record
                 trouble = (f"{key}/{MARKER} could not be written before {platform} ({type(e).__name__}: "
                            f"{str(e)[:200]}), so it was not posted")
@@ -149,6 +154,10 @@ def run(key: str) -> dict:
                 rid, link = _post(platform, video, p)
                 results[platform] = {"ok": True, "id": rid, "link": link}
                 log.info("published %s: %s", platform, link)
+            except Unclear as e:                             # it keeps its `started`, so no rerun sends it again
+                log.exception("no clear answer from %s", platform)
+                results[platform] = began | {"error": str(e)[:500]}
+                unclear.append(platform)
             except Exception as e:
                 log.exception("publish failed on %s", platform)
                 results[platform] = {"ok": False, "error": str(e)[:500]}
@@ -166,17 +175,20 @@ def run(key: str) -> dict:
         except Exception as e:                               # noqa: BLE001
             trouble = f"{key}/result.json could not be saved ({type(e).__name__}: {str(e)[:200]})"
     went = [pl for pl, r in results.items() if r["ok"]]
-    failed = [pl for pl, r in results.items() if not r["ok"]]
-    lines = [f"{chr(0x1F7E2) if r['ok'] else chr(0x274C)} {pl}: {r.get('link') or r.get('error', '')[:160]}"
+    failed = [pl for pl, r in results.items() if not r["ok"] and pl not in unclear]
+    lines = [f"? {pl}: MAY HAVE GONE OUT, a rerun will not try it: check it by hand. {r['error'][:160]}"
+             if pl in unclear else f"{chr(0x1F7E2) if r['ok'] else chr(0x274C)} {pl}: {r.get('link') or r.get('error', '')[:160]}"
              for pl, r in results.items()]
     if failed:
         lines.append(f"Failed: {', '.join(failed)}. A rerun will try only {'that one' if len(failed) == 1 else 'those'}.")
-    lines += [f"? {pl}: started on an earlier run and never recorded, not tried again: check it by hand"
+    lines += [f"? {pl}: {_why_stuck(posted[pl])}, not tried again: check it by hand"
               for pl in stuck]
     if trouble:
         lines.append(f"RECORD NOT SAVED: {trouble}. Went out on this run: {', '.join(went) or 'nothing'}. Went out "
                      f"before: {', '.join(before) or 'nothing'}. Check the platforms before any rerun.")
-    if not went:
+    if unclear and not went:
+        head = "? Not sure if anything was posted"
+    elif not went:
         head = f"{chr(0x274C)} Nothing new was posted"
     elif _at(p) > now():
         head = f"{chr(0x1F5D3)} Held by Post for Me until {p['at']}"
@@ -187,6 +199,11 @@ def run(key: str) -> dict:
     print(json.dumps(results, indent=1))
     if trouble:
         raise MarkerError(trouble)
-    if stuck:
-        raise ByHand(f"{key}: {', '.join(stuck)} started on an earlier run and never recorded; check by hand")
+    if stuck or unclear:
+        why = [f"{pl} {_why_stuck(posted[pl])}" for pl in stuck] + [f"{pl} gave no clear answer" for pl in unclear]
+        raise ByHand(f"{key}: {', '.join(why)}; check by hand")
     return results
+
+
+def _why_stuck(entry: dict) -> str:
+    return "gave no clear answer on an earlier run" if entry.get("error") else "started on an earlier run and never recorded"
