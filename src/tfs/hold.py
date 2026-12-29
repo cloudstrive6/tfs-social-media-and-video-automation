@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 
 def run(reason: str = "held", item_id: str = "") -> list[str]:
     from .pipeline import _provider
+    from .publish.unclear import MAYBE
 
     if not state.enabled():
         raise SystemExit("hold: no R2 state bucket configured")
@@ -45,6 +46,12 @@ def run(reason: str = "held", item_id: str = "") -> list[str]:
         except Exception as e:
             log.exception("hold failed for post %s", post["id"])
             done.append(f"⚠️ {post['item_id']} → {post['platform']}: could not hold ({e}) — check it by hand")
+    maybe = db.posts_with_status("sending") + [p for p in db.posts_with_status("failed")
+                                               if (p["error"] or "").startswith(MAYBE)]
+    for post in maybe:                                 # we don't know its id there, so it can't be cancelled from here
+        if (not item_id or post["item_id"] == item_id) and datetime.fromisoformat(post["slot_at"]) > now():
+            done.append(f"⚠️ {post['item_id']} → {post['platform']}: may be waiting on the platform, NOT held. "
+                        "Check Post for Me or YouTube Studio by hand")
     state.push()
     notify.send(f"⏸️ Hold ({reason}):\n" + ("\n".join(done) if done else "nothing was waiting to go out"))
     return done

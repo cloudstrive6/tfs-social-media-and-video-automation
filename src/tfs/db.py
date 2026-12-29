@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE TABLE IF NOT EXISTS posts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   item_id TEXT, platform TEXT, slot_at TEXT,
-  status TEXT,                  -- queued, submitted (Post for Me), published, failed, skipped
+  status TEXT,                  -- queued, sending (noted before the send), submitted (Post for Me), published, failed, skipped
   remote_id TEXT, error TEXT, updated_at TEXT,
   UNIQUE(item_id, platform)
 );

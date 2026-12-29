@@ -26,6 +26,8 @@ SKIP_TOP = {"music"}                             # data/music: the music library
 REQUESTS = "requests/"
 KEEP_MEDIA_DAYS = 10                             # after that only an item's text files stay in R2
 _lock = threading.Lock()
+_db_lock = threading.Lock()                      # one DB upload at a time: an older copy must never land after a newer
+_pulled = False                                  # this process works on the bucket's state, so it may write it back
 _seen: dict[str, tuple[int, float]] = {}         # rel path -> (size, mtime) as of the last pull/push
 
 
@@ -68,12 +70,13 @@ def _keys(prefix: str) -> list[str]:
 def _active_items() -> set[str]:
     """Items a run may still need the files of: in production, or with posts not yet confirmed."""
     ids = {i["id"] for i in db.items_with_status("planned", "approved", "awaiting_approval")}
-    for status in ("queued", "submitted"):
+    for status in ("queued", "sending", "submitted"):
         ids |= {p["item_id"] for p in db.posts_with_status(status)}
     return ids
 
 
 def pull() -> None:
+    global _pulled
     if not enabled():
         log.warning("state: S3_BACKUP_BUCKET not set — starting from an empty state")
         return
@@ -90,6 +93,7 @@ def pull() -> None:
         parts = key[len(PREFIX):].split("/")
         if parts[0] == "items" and len(parts) > 2 and parts[1] in active:
             _download(key)
+    _pulled = True
     log.info("state: pulled %d files (%d active items)", len(_seen), len(active))
 
 
@@ -132,13 +136,26 @@ def _snapshot() -> Path:
     return snap
 
 
+def _upload_db(key: str) -> None:
+    with _db_lock:                                # the copy is made inside the lock too
+        _s3().upload_file(str(_snapshot()), _bucket(), key)
+
+
+def save_db() -> None:
+    """Upload the DB alone, at once: the note that a post is about to be sent must be in the bucket before the post is.
+    It does not wait for a push() that is busy with media. Raises when the upload fails. A process that never pulled
+    (`tfs publish` on a PC) writes nothing, or its own DB would replace the real one."""
+    if enabled() and _pulled:
+        _upload_db(f"{PREFIX}{DB}")
+
+
 def push() -> int:
     """Upload the DB and every new/changed file. Safe to call from several threads."""
     if not enabled() or not (data_dir() / DB).exists():
         return 0
     with _lock:
         s3, bucket, sent = _s3(), _bucket(), 0
-        s3.upload_file(str(_snapshot()), bucket, f"{PREFIX}{DB}")
+        _upload_db(f"{PREFIX}{DB}")
         for path in data_dir().rglob("*"):
             rel = _rel(path)
             folders = rel.split("/")[:-1]
@@ -185,7 +202,7 @@ def daily_backup() -> None:
     key = f"backups/tfs-{now().strftime('%Y%m%d')}.sqlite3"
     if _keys(key):
         return
-    _s3().upload_file(str(_snapshot()), _bucket(), key)
+    _upload_db(key)
     log.info("state: daily backup %s", key)
 
 

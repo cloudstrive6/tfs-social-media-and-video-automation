@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
+import requests
+
 MAYBE = "MAY BE OUT: "           # how such a post's error starts in the posts table; `tfs retry` refuses these
 
 
@@ -31,3 +33,13 @@ def last_step(where: str):
             raise
         # a RuntimeError is worded by us; a library's own text can hold a signed link or a token, so only its name
         raise Unclear(where, str(e)[:200] if isinstance(e, RuntimeError) else type(e).__name__) from e
+
+
+@contextmanager
+def no_link_in_errors(what: str):
+    """Put this around a request whose address carries a key. A dropped connection's own text shows the whole address,
+    and error texts go to Telegram, the state and the public log. The error keeps its type, not its text."""
+    try:
+        yield
+    except requests.RequestException as e:
+        raise type(e)(f"{what}: {type(e).__name__}") from None

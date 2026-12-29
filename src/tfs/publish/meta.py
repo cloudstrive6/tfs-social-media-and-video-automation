@@ -15,7 +15,7 @@ from pathlib import Path
 import requests
 
 from ..config import env, require_env
-from .unclear import Unclear, last_step
+from .unclear import Unclear, last_step, no_link_in_errors
 
 
 def _graph() -> str:
@@ -28,8 +28,9 @@ def _token() -> str:
 
 def _call(method: str, path: str, files: dict | None = None, **params) -> dict:
     params["access_token"] = _token()
-    r = requests.request(method, f"{_graph()}/{path}", data=params if method == "POST" else None,
-                         params=params if method == "GET" else None, files=files, timeout=300)
+    with no_link_in_errors(f"Graph API {path}"):
+        r = requests.request(method, f"{_graph()}/{path}", data=params if method == "POST" else None,
+                             params=params if method == "GET" else None, files=files, timeout=300)
     data = r.json()
     if "error" in data:                  # keep Meta's code, subcode and user message: "Fatal" alone says nothing
         e = data["error"]

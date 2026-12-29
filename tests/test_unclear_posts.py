@@ -361,12 +361,14 @@ def test_a_record_that_does_not_save_never_sends_the_post_again(monkeypatch, ans
     monkeypatch.setattr(pipeline, "_publish_one", publish)
     real = db.finish_post
 
-    def locked(*a, **k):
-        raise RuntimeError("database is locked")
+    def locked(post_id, status, *a, **k):
+        if status != "sending":                                # the note saves, the record after the send does not
+            raise RuntimeError("database is locked")
+        return real(post_id, status, *a, **k)
     monkeypatch.setattr(db, "finish_post", locked)
     pipeline._publish_due()
     pipeline._publish_due()
-    assert len(went) == 1 and [p["id"] for p in db.queued_posts()] == went
+    assert len(went) == 1 and db.queued_posts() == [] and [p["id"] for p in db.posts_with_status("sending")] == went
     monkeypatch.setattr(db, "finish_post", real)
     pipeline._publish_due()
     row = db.posts_for_item("it1")[0]
@@ -405,7 +407,7 @@ def test_a_late_save_is_not_turned_into_a_missed_slot(monkeypatch):
     db, pipeline, sent, went = one_post(monkeypatch)
     row = db.queued_posts()[0]
     with db.conn() as c:
-        c.execute("UPDATE posts SET slot_at=?", ((now() - timedelta(hours=7)).isoformat(),))
+        c.execute("UPDATE posts SET status='sending', slot_at=?", ((now() - timedelta(hours=7)).isoformat(),))
     monkeypatch.setattr(pipeline, "_sent", {row["id"]: ("submitted", "r1", "")})
     monkeypatch.setattr(pipeline, "_publish_one", lambda p: pytest.fail("sent again"))
     pipeline._publish_due()

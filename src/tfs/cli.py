@@ -99,7 +99,7 @@ def main() -> None:
                 ids = [int(a.post_id)]
             else:                                    # an item id: its held (skipped) or failed posts go out again
                 ids = [p["id"] for p in db.posts_for_item(a.post_id) if p["status"] in ("skipped", "failed")]
-            maybe = {p["id"] for st in ("failed", "submitted", "published") for p in db.posts_with_status(st)
+            maybe = {p["id"] for st in ("failed", "sending", "submitted", "published") for p in db.posts_with_status(st)
                      if st != "failed" or (p["error"] or "").startswith(MAYBE)}
             held = [] if checked else [pid for pid in ids if pid in maybe]
             ids = [pid for pid in ids if pid not in held]
@@ -181,7 +181,7 @@ def main() -> None:
                     print(f"{it['anchor_at'][:16]}  {status:<17} {it['id']:<22} "
                           f"{it['data'].get('title') or it['data'].get('working_title', '')[:60]}  "
                           f"{json.dumps(posts) if posts else ''}")
-            for status in ("failed", "submitted", "published"):
+            for status in ("failed", "sending", "submitted", "published"):
                 for post in db.posts_with_status(status)[-20:]:
                     print(f"  post {post['id']:>3} {post['item_id']:<18} {post['platform']:<18} {status:<9} "
                           f"{post['slot_at'][:16]}  {(post.get('error') or '')[:160]}")

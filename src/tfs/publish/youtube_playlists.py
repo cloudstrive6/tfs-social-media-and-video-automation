@@ -38,10 +38,13 @@ def keys_for(kind: str, pillar: str | None) -> list[str]:
 def granted_scopes() -> set[str]:
     from .youtube import _creds
     from google.auth.transport.requests import Request
+    from .unclear import no_link_in_errors
 
     c = _creds()
     c.refresh(Request())
-    info = requests.get("https://oauth2.googleapis.com/tokeninfo", params={"access_token": c.token}, timeout=20).json()
+    with no_link_in_errors("tokeninfo"):
+        info = requests.get("https://oauth2.googleapis.com/tokeninfo", params={"access_token": c.token},
+                            timeout=20).json()
     return set(info.get("scope", "").split())
 
 

@@ -1345,19 +1345,51 @@ def reconcile() -> None:
                         f"Retry: GitHub → Actions → retry → {post['id']}")
 
 
-_sent: dict[int, tuple[str, str, str]] = {}      # sent in this run, but the record could not be saved yet
+_sent: dict[int, tuple[str, str, str]] = {}      # how it ended, for posts whose record could not be saved yet
 
 
-def _record(post: dict, status: str, remote_id: str, error: str = "") -> None:
-    """Save what happened to a post that was sent. If that fails (a locked database), it is kept in memory and saved
-    on the next pass, so the row that still says queued is not sent again."""
+def _record(post: dict, status: str, remote_id: str = "", error: str = "") -> None:
+    """Save how a post ended. If that fails (a locked database), it is kept in memory and saved on the next pass; the
+    row says `sending` until then, so nothing sends it again."""
     _sent[post["id"]] = (status, remote_id, error)
     try:
         db.finish_post(post["id"], status, remote_id, error)
         del _sent[post["id"]]
     except Exception:
-        log.exception("%s: %s was sent (%s %s) but its record could not be saved", post["item_id"], post["platform"],
+        log.exception("%s: %s ended as %s (%s) but its record could not be saved", post["item_id"], post["platform"],
                       status, remote_id)
+
+
+def _note_sending(post: dict) -> bool:
+    """Write `sending` on the row and get it into the bucket before anything is sent. A run that dies during the send
+    leaves that note behind, and the next run asks for a look instead of sending the post again. No note, no send:
+    the post goes back to queued and the next pass tries again, until its slot is 6 hours old."""
+    from . import state
+    try:
+        db.finish_post(post["id"], "sending")
+        state.save_db()
+        return True
+    except Exception as e:
+        log.exception("%s: %s not sent, its note could not be saved", post["item_id"], post["platform"])
+        _record(post, "queued")
+        _alert_once("sending_note", f"\u26a0\ufe0f Posts are waiting: the note before a post could not be saved "
+                    f"({type(e).__name__}), so nothing was sent. Every pass tries again.")
+        return False
+
+
+def _settle_sending() -> bool:
+    """Rows still at `sending` when a pass begins (passes never overlap). One this run sent gets its record; one left by
+    a run that died may be out, so it is never sent again until someone has looked."""
+    from .publish.unclear import MAYBE
+    rows = db.posts_with_status("sending")
+    for post in rows:
+        if post["id"] in _sent:
+            _record(post, *_sent[post["id"]])
+            continue
+        why = "the run stopped while this post was being sent"
+        db.finish_post(post["id"], "failed", error=MAYBE + why)
+        notify.send(f"? May have gone out: {post['item_id']} → {post['platform']}: {why}\n{_look_first(post)}")
+    return bool(rows)
 
 
 def _look_first(post: dict) -> str:
@@ -1374,12 +1406,10 @@ def publish_due() -> int:
 
 
 def _publish_due() -> int:
+    from . import state
     from .publish.unclear import MAYBE, Unclear
-    done = 0
+    done, changed = 0, _settle_sending()
     for post in db.queued_posts():
-        if post["id"] in _sent:                          # sent on an earlier pass, only its record didn't save: before any other check
-            _record(post, *_sent[post["id"]])
-            continue
         if not _due(post):
             continue
         held = db.get_item(post["item_id"])
@@ -1395,6 +1425,11 @@ def _publish_due() -> int:
             db.finish_post(post["id"], "skipped", error="missed slot by >6h")
             continue
         try:                                             # only the send: nothing after it may call the post failed
+            if held:                                     # can take minutes: done before the note, not under it
+                _ensure_packaging_checked(held, item_dir(held["id"]))
+            changed = True
+            if not _note_sending(post):
+                break
             status, remote_id = _publish_one(post)
         except Unclear as e:                             # it may be out: `tfs retry` refuses it until it is checked
             log.exception("no clear answer")
@@ -1403,7 +1438,7 @@ def _publish_due() -> int:
             continue
         except Exception as e:
             log.exception("publish failed")
-            db.finish_post(post["id"], "failed", error=str(e))
+            _record(post, "failed", "", str(e))
             notify.send(f"❌ Publish failed: {post['item_id']} → {post['platform']}: {e}\n"
                         f"Retry: GitHub → Actions → retry → {post['id']}")
             continue
@@ -1415,6 +1450,11 @@ def _publish_due() -> int:
                 _notify_live(post, remote_id)
             except Exception:                            # the post is out, whatever happens to the message
                 log.exception("live message failed")
+    if changed:
+        try:                                             # so a run that dies now doesn't leave the last one in doubt
+            state.save_db()
+        except Exception:
+            log.exception("records not saved to the bucket yet; the next save has them")
     try:
         reconcile()
     except Exception:

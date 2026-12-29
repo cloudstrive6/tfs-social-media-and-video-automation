@@ -17,7 +17,7 @@ from pathlib import Path
 import requests
 
 from ..config import data_dir, env, now, require_env
-from .unclear import last_step
+from .unclear import last_step, no_link_in_errors
 
 API = "https://graph.threads.net/v1.0"
 REFRESH_EVERY = timedelta(days=7)
@@ -51,8 +51,9 @@ def token() -> str:
 
 def _call(method: str, path: str, **params) -> dict:
     params["access_token"] = token()
-    r = requests.request(method, f"{API}/{path}", timeout=120,
-                         data=params if method == "POST" else None, params=params if method == "GET" else None)
+    with no_link_in_errors(f"Threads API {path}"):
+        r = requests.request(method, f"{API}/{path}", timeout=120,
+                             data=params if method == "POST" else None, params=params if method == "GET" else None)
     data = r.json()
     if "error" in data:
         from .meta import GraphError
