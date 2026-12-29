@@ -34,6 +34,9 @@ the wrong office). When you cannot name all three, `ok` is true. Which paper a r
 third route, a group the script never addresses: these are not grounds. A line that names the main groups without `lang` or `only` may leave out a small one
 (the alternative learning system beside elementary and high school), and may name one trigger without saying that it is the only one.
 
+One more thing makes `ok` false for any line, a rule or not: a parent who hears it once, while cooking, takes a wrong or no meaning from it, because its verb, its subject or what a word points back to is missing (`Sa ulan, orange hanggang high school, red ang
+lahat`; `hanggang 4:30 ang LGU`; `Kung wala, ...`). List such a line too; its `harm` is what that parent would think it says, and its `fix` is the shortest full sentence, with a lesser rule dropped when there is no room.
+
 Name every fault in this one reading. Each reading costs a full rewrite, so never keep one back for the next, and put the gravest first. When the
 message has `Earlier findings, now mended`, this is a second reading: refuse a line only when an earlier finding on it still stands, or when its new words say
 something false that they did not say before. A smaller gap that was already there and that you let pass then is `ok` now.

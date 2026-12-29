@@ -37,6 +37,8 @@ CROSS_WITHIN = 0.6                                            # words that are n
 MOST = {"text": 26, "label": 27, "stamp": 14, "card_big": 9, "card_small": 34, "line": 110, "row": 32}
 MOVE = ((-50, 50), (-50, 50), (3, 60), (3, 60), (1, 2.2), (1, 1.6))   # limits of a camera move of the planner's own
 LOOK = {"barong", "terno", "staff"}
+DATE = r"(?:(?:signed|issued|released|published|approved|accessed|dated|updated)\s+)?(?:(?:[A-Z][a-z]+\s+\d{1,2},?\s+)?(?:19|20)\d\d|\d{1,2}\s+[A-Z][a-z]+\s+(?:19|20)\d\d)"
+PAPER_NAME = re.compile(r"\b(?:Order|Circular|Memorandum|Memo|Act|Code|Manual|Resolution|Ordinance|Proclamation|Constitution|Bulletin|Advisory|Rules?|Regulations?|G\.R\.|Decision)\b")
 ONE_LINE = 42                                                 # characters of a source label that fit on one line
 HOOK_FOR = 2.8                                                # seconds the approved hook stays up, at most
 
@@ -146,6 +148,7 @@ def _named(text: str, names: dict[int, str]) -> str:
 
 
 PEOPLE = {"family", "person", "group", "pupils"}
+READ = {"phone", "receipt", "id_card", "book", "signpost"}      # things a viewer reads: never blank (2026-12-29: an empty phone in the hook)
 # the opening of the owner's course (2026-12-29): the most striking picture, the open question, the person who loses. Fast camera moves, each over in about a second
 OPENING, OPEN_FOR = ("money", "gap", "stakes"), 2.6           # seconds one of them may last, so that a settled camera never stands long
 FAST = ("crash", "whip", "drop", "rush")
@@ -161,7 +164,7 @@ def opening_problems(d: CityDesign) -> list[str]:
     """The first three pictures: what each must show. Their cameras are set by code (`cameras`)."""
     if not opens(d):
         return []
-    out, words = [], lambda o: o.kind in library.WITH_TEXT and o.kind not in ("gate", "two_towns", "gauge")
+    out, words = [], lambda o: o.kind in library.WITH_TEXT and o.kind not in ("gate", "two_towns", "gauge", "clock")
     for n, (s, role) in enumerate(zip(d.shots, OPENING)):
         at = f"shot {n + 1} is the {role} shot"
         if s.role != role:
@@ -196,7 +199,7 @@ def cameras(d: CityDesign) -> None:
             s.camera, s.move = ("wide" if not s.things else next(c for c in (("close", "push", "low") if words else ("orbit", "low", "push", "close")) if c not in by)), []
 ALONE = 4                                                     # shots in a row with nobody in them, at most: signs alone felt cold (2026-12-29)
 # a word that narrows or widens a rule when it is said, and the words that keep it on a sign (2026-12-27: "kindergarten pababa lang" over a sign that said KINDERGARTEN)
-LIMITS = {"pababa": {"below", "down", "lower", "under", "younger"}, "pataas": {"up", "higher", "above", "over"}, "lang": {"only", "just"}, "lamang": {"only", "just"}}
+LIMITS = {"pababa": {"below", "down", "lower", "under", "younger"}, "pataas": {"up", "higher", "above", "over"}, "lang": {"only", "just", "up"}, "lamang": {"only", "just", "up"}}      # UP TO KINDERGARTEN is a limit too, and shuts out no smaller child
 
 
 def limits_said(script: Script) -> str:
@@ -212,6 +215,10 @@ def limits_said(script: Script) -> str:
                 out.append(f"{a} only.")
             elif b in ("pati", "kasama"):
                 out.append(f"{c} too.")
+            if (b == "hindi" and c == "pa") or (b in ("wala", "walang") and c == "pa"):
+                out.append("not yet.")
+            if b in ("walang", "wala") and c in ("anunsyo", "announcement", "abiso", "advisory", "post"):
+                out.append("no announcement yet. no announcement.")
     return "\n".join(out)
 
 
@@ -372,8 +379,20 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
                 out.append(f"{it}: `end` is how many levels there are, 2 to 5")
             if any(re.fullmatch(r"(THE )?(HEAVY )?RAINFALL WARNING", x.strip()) for x in (o.text, o.label)):
                 out.append(f"{it}: a rainfall warning is named with its colour (RED RAINFALL WARNING): not every warning counts. When two colours count, name both (ORANGE OR RED RAINFALL)")
+            if o.kind in READ and not (o.text or o.words_taken_off):
+                out.append(f"{it} is blank, and a viewer reads it: give it `text` ({'the message, or NO ANNOUNCEMENT YET when the narrator says there is none' if o.kind == 'phone' else 'its heading'})")
+            if o.kind == "storm" and len(s.things) > 1:
+                out.append(f"{it}: the storm is the danger of the story and stands alone, filling the picture. Give the other thing its own shot")
+            if o.kind == "gauge" and re.search(r"\b(?:SUSPEN|AUTOMATIC|APPROV|ALLOW|REQUIRE)", o.text):
+                out.append(f"{it}: a gauge measures something real (rain, wind, a score). {o.text!r} is a result, which nobody can read off a tube: show what is measured, or the people it happens to")
+            if re.search(r"\bNOT\b|\bNO\b(?!\.)", o.label) and re.search(r"\d", o.label) and ":" not in o.label:
+                out.append(f"{it}: the label {o.label!r} runs its case and its answer together: write WHO AT WHAT, a colon, then the answer (GRADE 9 AT NO. 1: NOT YET)")
             if o.kind == "gauge" and len(s.things) > 1:
                 out.append(f"{it}: a gauge has its own sign beside it, so it stands alone: with people there too, everything is small. Give the people their own shot")
+            if o.kind == "clock" and o.text and not re.fullmatch(r"(?:1[0-2]|[1-9]):[0-5]\d", o.text):
+                out.append(f"{it}: the `text` of a clock is only the hour, as H:MM (4:30), or empty")
+            if o.kind == "lgu" and o.text and not re.search(r"\d", o.text):
+                out.append(f"{it}: the hall carries its name already. Its `text` is only the hour until which it may decide (UNTIL 4:30 AM), else empty")
             if o.kind == "lgu" and s.place == "city_hall":
                 out.append(f"{it}: the small hall is lost before the large one: stand it on the `rooftop` or in the `street`")
             if o.kind == "pupils" and not 1 <= o.end <= 3:
@@ -396,6 +415,10 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
     out += [f"{p!r} is the place of {k} of {len(d.shots)} shots, and at most {most} may share one" for p, k in used.items() if k > most]
     if (k := sum(s.camera == "push" and not s.move for s in d.shots)) > len(d.shots) / 2:
         out.append(f"{k} of {len(d.shots)} shots push in, and at most half may: change some to orbit, low, crane, slide or close")
+    if (k := sum(o.kind == "gauge" and o.action == "stop_below" for s in d.shots for o in s.things)) > 1:
+        out.append(f"{k} shots show a gauge that stays under its line, and one is enough: show the others with the people of the line (`family`, `person`) or the sky they look at")
+    if (k := sum(o.kind == "clock" for s in d.shots for o in s.things)) > 1:
+        out.append(f"{k} shots show a clock, and one is enough: show the others with the people who watch for that hour (`person`, `family`)")
     if (k := sum(bool(s.card_big) for s in d.shots)) > CARDS:
         out.append(f"{k} shots have a number card, and at most {CARDS} may: show the others with objects")
     return out
@@ -406,6 +429,7 @@ def fact_problems(d: CityDesign, script: Script, dossier: str, hook_text: str, d
     out = [_named(p, names) for p in sd.fact_problems(dark, script, f"{dossier}\n\n{limits_said(script)}", hook_text, (), days)]
     known = {lab.source for lab in d.labels}
     out += [f"shot {n + 1}: its source {s.source!r} has no label" for n, s in enumerate(d.shots) if s.source not in known]
+    out += [f"label for {lab.source} is only a date ({lab.label!r}): name the paper, or who published it" for lab in d.labels if re.fullmatch(DATE, lab.label.strip())]
     out += [f"label for {lab.source} is {len(lab.label)} characters, and at most 60 fit" for lab in d.labels if len(lab.label) > 60]
     return out
 
@@ -607,7 +631,7 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
                                     "when it is said, after the row above it. Keep the board on until then, drop the row, or give `row_cues` with the narrator's own words for every row")
                 elif t1 - x < ROW_FOR:
                     problems.append(f"{at} object {i + 1} (board) row {j + 1} ({o.rows[j]!r}) lights {t1 - x:.1f} s before the cut: keep the board on until that line is finished")
-            things.append({"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": f"{o.start}:00" if o.kind == "clock" and 1 < o.start <= 12 else o.text,
+            things.append({"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": f"{o.start}:00" if o.kind == "clock" and not o.text and 1 < o.start <= 12 else o.text,
                            "lines": [o.lines] if o.lines else [], "mark": o.stamp if o.action == "stamp" else o.mark, "colour": o.colour,
                            "from": o.start, "to": o.end, "look": o.look,
                            "rows": [re.sub(r"^NO\.\s*(?=\d)", "", r) for r in o.rows] if o.text.upper().endswith("NO.") else o.rows} | ({"rows_t": [round(max(lands, (x or t0) - 0.05), 3) for x in lit]} if lit else {}))
@@ -653,6 +677,9 @@ def without_new(d: CityDesign, failed: dict[str, str]) -> CityDesign:
                     o.action = "land"
                 if o.text and o.kind not in library.WITH_TEXT:   # the stand-in has no plate: its words become its label
                     o.label, o.text = o.label or (o.text if len(o.text) <= MOST["label"] else ""), ""
+        for o in s.things:
+            if o.kind in failed.values() and o.kind in READ and not o.text:
+                o.words_taken_off = True                         # no words were checked for it: the shot judge decides whether it may stand there
         once: list[Thing] = []                                   # two items with one stand-in: it stands there once
         for o in s.things:
             if o.kind not in failed.values() or not any((o.kind, o.action, o.text) == (x.kind, x.action, x.text) for x in once):
@@ -662,6 +689,14 @@ def without_new(d: CityDesign, failed: dict[str, str]) -> CityDesign:
     return made
 
 
+NO_CLASS = re.compile(r"\bsuspendido\b|\bwala(?:ng| nang| rin(?:g| siyang)?| na) pasok\b", re.I)
+
+
+def none_up(o) -> bool:
+    """A gauge whose named warning is not up: its sign reads NO and the name, written by the drawing itself."""
+    return o.kind == "gauge" and o.action == "stop_below" and bool(re.search(r"\b(?:YELLOW|ORANGE|RED)\b", o.text))
+
+
 def tidy(d: CityDesign, script: Script, dossier: str, extra: dict[str, dict]) -> CityDesign:
     """Small slips that need no new plan: a part of a source label that is not in that source's own line goes, and an
     object told to do what it cannot simply lands. Everything is checked afterwards as usual."""
@@ -669,12 +704,12 @@ def tidy(d: CityDesign, script: Script, dossier: str, extra: dict[str, dict]) ->
     for o in (o for s in made.shots for o in s.things):
         o.words_taken_off = False                            # set by code alone
     for lab in made.labels:
-        bits = [b.strip() for b in lab.label.split(",") if b.strip()]
+        bits = [b.strip() for b in re.split(r",(?!\s*(?:19|20)\d\d\b)", lab.label) if b.strip()]      # a date keeps its year
         kept = [b for b in bits if lab.source in lines and not sd._copied(b, [lines[lab.source]], guard=False)]
         if kept and len(kept) < len(bits):
             lab.label = ", ".join(kept)
-        while len(lab.label) > ONE_LINE and len(kept) > 1:   # the end names who published it and when: that part stays
-            kept = kept[1:]
+        while len(lab.label) > ONE_LINE and len(kept) > 1:   # a law or an order keeps its name (2026-12-29: only "signed October 28, 2026" was left); a news item keeps who published it and when
+            kept = kept[:-1] if PAPER_NAME.search(kept[0]) and len(kept[0]) <= 60 else kept[1:]
             lab.label = ", ".join(kept)
     book, new = library.catalogue(extra)["objects"], {n.name for n in made.new}
     for s in made.shots:                                    # a road sign beside people makes them tiny: its words hang over them instead
@@ -683,6 +718,17 @@ def tidy(d: CityDesign, script: Script, dossier: str, extra: dict[str, dict]) ->
             who[0].label = o.text
             s.things.remove(o)
     for s in made.shots:
+        if s.place == "city_hall" and any(o.kind == "lgu" for o in s.things):
+            s.place = "rooftop"                            # the small hall is lost before the large one
+        for o in s.things:
+            if o.kind == "lgu" and o.action == "decide" and not re.search(r"\b(?:report|ulat)\w*", next((c.text for c in script.scenes if c.id == s.script_scene), ""), re.I):
+                o.action, o.action_cue = "land", ""           # the paper REPORT comes only when the narrator speaks of one
+            if none_up(o):
+                o.text = re.sub(r"^NO ", "", o.text)          # the sign writes its own NO
+            if o.kind == "pupils" and o.action in ("land", "count") and (o.action == "land" or o.start == o.end) and NO_CLASS.search(next((c.text for c in script.scenes if c.id == s.script_scene), "")):
+                o.action, o.action_cue = "leave", ""          # no class for them: they go home, and never stand there as if it were open
+            if s.card_big and o.kind in ("phone", "signpost") and s.card_big.upper() in o.text.upper() and (hm := re.search(r"\d{1,2}:\d\d", s.card_big)):
+                o.kind, o.text, o.action, o.action_cue = "clock", hm.group(), "land", ""      # the card says the hour: the clock shows it, and nothing says it twice
         if s.place == "desk" and any(o.kind in PEOPLE for o in s.things):
             s.place = "office"                               # the desk is seen from above it: people there would stand on the desktop
     if any(o.kind == "family" for s in made.shots[:3] for o in s.things):
@@ -715,13 +761,13 @@ def nearer(d: CityDesign, problems: list[str]) -> CityDesign | None:
 
 
 def without_small_words(d: CityDesign, problems: list[str]) -> CityDesign:
-    """The same design with no words on a phone that no camera brings near enough: a blank message says a message as well."""
+    """The same design with no words on a phone that no camera brings near enough: the phone then shows a plain bell, never a blank card."""
     made = d.model_copy(deep=True)
     for p in problems:
         if m := re.match(r"shot (\d+): the words on phone are .*pixels tall", p):
             for o in made.shots[int(m[1]) - 1].things:
                 if o.kind == "phone":
-                    o.text = ""
+                    o.text, o.words_taken_off = "", True
     return made
 
 
@@ -777,6 +823,8 @@ def _checker_ask(d: CityDesign, script: Script, dossier: str, hook_text: str, re
     for ln in body["lines"]:
         ln["where"] = _named(ln["where"], names)
         n = re.match(r"shot (\d+)", ln["where"])
+        if (g := re.match(r"shot (\d+) object (\d+) \(gauge\) text", ln["where"])) and none_up(d.shots[int(g[1]) - 1].things[int(g[2]) - 1]):
+            ln["text"] = "NO " + ln["text"]                   # as a viewer reads it
         if n and ln["kind"] == "free line":
             ln["shown_under"] = {lab.source: lab.label for lab in d.labels}.get(d.shots[int(n.group(1)) - 1].source, "")
     body["pictures"] = [f"shot {n + 1} (script scene {s.script_scene}): {s.place}{' (another town)' if s.elsewhere else ''}; " + ", ".join(f"{o.kind} {o.action} {o.stamp}".strip() for o in s.things)

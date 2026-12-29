@@ -16,6 +16,7 @@ Give one verdict for every shot, no more and no fewer. Refuse a shot (`ok` false
 - a sign states a rule and leaves out its limit (and below, and up, only);
 - a tick stands on something the viewer is only told to check, so it reads as approved or all clear;
 - the main object cannot be told at a glance on a phone, or is hidden, cut off or too small;
+- a phone card, a sign or a page that a viewer would read is blank;
 - words on screen are cut, covered, too small or too faint to read;
 - a thing the words say is absent stands there whole, or a thing the words affirm is crossed;
 - another town, office or family is spoken of, and the picture is the same set as an earlier shot with nothing to tell them apart;

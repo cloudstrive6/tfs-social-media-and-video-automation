@@ -334,7 +334,7 @@ def test_a_rule_said_incompletely_is_mended_checked_again_and_never_voiced_if_it
     monkeypatch.setattr(pipeline.db, "set_status", lambda *a, **k: status.append(a))
     monkeypatch.setattr(pipeline.notify, "send", lambda *a, **k: None)
     monkeypatch.setattr(writers, "rule_problems", lambda s, d, h, before: [] if s.scenes[0].text == "Mended." else ["leaves out rain warnings"])
-    monkeypatch.setattr(writers, "story_problems", lambda s: [])
+    monkeypatch.setattr(writers, "story_problems", lambda s, d="": [])
     item = {"id": "sample-1", "kind": "vertical", "data": {}}
     got, h = pipeline._whole_rules(item, tmp_path, DOSSIER, script(), hook)
     assert got.scenes[0].text == "Mended." and h.on_screen_hook_text == "NEW" and told == [["round 1: leaves out rain warnings"]]
@@ -563,14 +563,34 @@ def _script(*lines):
     return made
 
 
+def test_a_papers_number_is_taken_out_of_the_voice_by_code():
+    from tfs.agents import writers
+    said = [s.text for s in writers.unnumbered(_script("Sa Executive Order No. 130, series of 2026, awtomatiko ito. [S4]", "Ayon sa bagong Joint Memorandum Circular No. 01 ng 2026, oo.", "Republic Act No. 9262 ito.")).scenes]
+    assert said == ["Sa bagong executive order, awtomatiko ito. [S4]", "Ayon sa bagong joint memorandum circular, oo.", "Republic Act No. 9262 ito."]
+
+
 def test_a_papers_number_read_aloud_and_a_story_that_asks_nothing_are_sent_back():
     from tfs.agents import writers
     dull = _script("Huwag mo munang gisingin ang anak mo. Bakit?", "Ayon sa Executive Order No. 130, series of 2026, awtomatiko ito. [S1]", "Tingnan mo ang signal.")
     said = " ".join(writers.story_problems(dull))
     assert "scene 2 reads a paper's number" in said and "never asked anything" in said
-    good_one = _script("Huwag mo munang gisingin ang anak mo.", "Ayon sa bagong executive order, awtomatiko ito sa Signal No. 1. [S1]",
-                       "Signal No. 1, Grade 3 ang anak mo: may pasok ba? Hindi pa awtomatikong suspendido.", "Tulog lang, anak.")
+    good_one = _script("Huwag mo munang gisingin ang anak mo.", "Ayon sa bagong executive order, awtomatiko ito sa lugar ninyo sa Signal No. 1. [S1]",
+                       "Signal No. 1, Grade 3 ang anak mo: may pasok ba? Hindi pa awtomatikong suspendido. LGU pa ang magpapasya, hanggang 4:30 ng umaga.", "Tulog lang, anak.")
     assert writers.story_problems(good_one) == []
+    law = "shall automatically take effect, without need of further declaration"
+    assert "biggest surprise" in " ".join(writers.story_problems(good_one, law))
+    good_one.scenes[1].text += " Hindi na kailangan ng anunsyo."
+    assert writers.story_problems(good_one, law) == []
+    kept, good_one.scenes[2].text = good_one.scenes[2].text, "Signal No. 1, Grade 3 ang anak mo: may pasok ba? Hindi pa awtomatikong suspendido."
+    assert "not told what to do" in " ".join(writers.story_problems(good_one))      # a no, and then no decision (2026-12-29)
+    good_one.scenes[2].text = kept + " Ayon din ito sa circular ng DepEd."
+    assert "told of 2 papers" in " ".join(writers.story_problems(good_one))
+    good_one.scenes[2].text = kept + " Kung wala, may pasok."
+    assert "cannot tell what is missing" in " ".join(writers.story_problems(good_one))
+    good_one.scenes[2].text = kept
+    good_one.scenes[1].text = "Awtomatiko ito sa Signal No. 1, hanggang ALS. [S1]"
+    assert "only officials use" in " ".join(writers.story_problems(good_one)) and "sa lugar ninyo" in " ".join(writers.story_problems(good_one))
+    good_one.scenes[1].text = "Ayon sa bagong executive order, awtomatiko ito sa lugar ninyo sa Signal No. 1. [S1]"
     good_one.scenes[3].text = "Tingnan mo ang signal. Matutulog pa siya."
     assert writers.story_problems(good_one) == []
     good_one.scenes[3].text = "Tingnan ang signal."
@@ -589,7 +609,7 @@ def test_how_it_is_told_is_mended_but_never_stops_or_spoils_a_true_script(tmp_pa
     hook, told = HookReview.model_construct(on_screen_hook_text="OLD"), []
     worse = script().model_copy(deep=True)
     worse.scenes[0].text = "Mended and now untrue."
-    monkeypatch.setattr(writers, "story_problems", lambda s: ["asks nothing"])
+    monkeypatch.setattr(writers, "story_problems", lambda s, d="": ["asks nothing"])
     monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules: told.append(rules) or NS(script=worse, on_screen_hook_text="NEW", verdict="pass"))
     monkeypatch.setattr(writers, "narration_edit", lambda s: s)
     monkeypatch.setattr(pipeline, "_gate", lambda item, fc: True)
@@ -615,7 +635,7 @@ def test_a_good_draft_is_kept_when_one_more_does_not_tell_it_better(tmp_path, mo
     monkeypatch.setattr(writers, "spoken_words", lambda s: 60)
     monkeypatch.setattr(writers, "max_words", lambda k: 90)
     monkeypatch.setattr(writers, "min_words", lambda k: 0)
-    monkeypatch.setattr(writers, "story_problems", lambda s: ["asks nothing"])
+    monkeypatch.setattr(writers, "story_problems", lambda s, d="": ["asks nothing"])
     monkeypatch.setattr(writers, "write_script", lambda item, d, i, feedback: asked.append(feedback) or script())
 
     def hooked(item, draft):
@@ -1081,7 +1101,63 @@ def test_a_source_label_stays_on_one_line_and_keeps_its_end(monkeypatch):
     short = d.labels[0].label
     assert len(short) <= cd.ONE_LINE and cd.tidy(d, script(), DOSSIER, {}).labels[0].label == short
     monkeypatch.setattr(cd, "ONE_LINE", 20)
-    assert cd.tidy(d, script(), DOSSIER, {}).labels[0].label == "6 April 2025"
+    assert cd.tidy(d, script(), DOSSIER, {}).labels[0].label == "Memorandum No. 2025-012"      # the paper's own name stays, its date goes
+
+
+def test_a_date_keeps_its_year_and_a_report_comes_only_when_it_is_spoken_of():
+    d = good()
+    d.labels[0].label = "Memorandum No. 2025-012, issued by the whole of the office, April 6, 2025"
+    lab = cd.tidy(d, script(), DOSSIER, {}).labels[0].label
+    assert not lab.endswith("April 6")
+    d.shots[6].things = [cd.Thing(kind="lgu", action="decide")]
+    assert cd.tidy(d, script(), DOSSIER, {}).shots[6].things[0].action == "land"
+
+
+def test_a_warning_that_is_not_up_reads_no_and_pupils_without_class_go_home():
+    d = good()
+    d.shots[6].things = [cd.Thing(kind="gauge", action="stop_below", text="NO ORANGE RAINFALL")]
+    d.shots[5].things, d.shots[5].card_big = [cd.Thing(kind="phone", action="land", text="UNTIL 4:30 AM")], "4:30 AM"
+    d.shots[4].things = [cd.Thing(kind="pupils", action="count", start=1, end=1)]
+    sc = script()
+    next(c for c in sc.scenes if c.id == d.shots[4].script_scene).text += " Suspendido ang kindergarten."
+    got = cd.tidy(d, sc, DOSSIER, {})
+    assert got.shots[6].things[0].text == "ORANGE RAINFALL"
+    assert "NO ORANGE RAINFALL" in cd._checker_ask(got, sc, DOSSIER, "HOOK")
+    assert (got.shots[5].things[0].kind, got.shots[5].things[0].text) == ("clock", "4:30")
+    assert got.shots[4].things[0].action == "leave"
+    assert not any("clock" in p for p in cd.shape_problems(got, sc, {}))
+    got.shots[6].things = [cd.Thing(kind="clock", action="land", text="UNTIL FOUR")]
+    bad = " ".join(cd.shape_problems(got, sc, {}))
+    assert "only the hour" in bad and "2 shots show a clock" in bad
+
+
+def test_a_source_label_is_never_only_a_date():
+    for text in ("signed October 28, 2026", "6 April 2025", "2026"):
+        d = good()
+        d.labels[0].label = text
+        assert any("only a date" in p for p in cd.fact_problems(d, script(), DOSSIER, HOOK)), text
+    assert not any("only a date" in p for p in cd.fact_problems(good(), script(), DOSSIER, HOOK))
+
+
+def test_the_small_town_hall_leaves_the_large_one_and_up_to_is_a_limit():
+    d = good()
+    d.shots[6].place, d.shots[6].things = "city_hall", [cd.Thing(kind="lgu")]
+    assert cd.tidy(d, script(), DOSSIER, {}).shots[6].place == "rooftop"
+    on = [{"w": w} for w in "kindergarten lang ang awtomatiko".split()]
+    assert cd.limits_missing("NO. 1: UP TO KINDERGARTEN", on) == [] and cd.limits_missing("NO. 1: KINDERGARTEN", on) == ["lang"]
+
+
+def test_nothing_a_viewer_reads_is_blank_and_the_storm_stands_alone():
+    def said(*things):
+        d = good()
+        d.shots[6].things = list(things)
+        return " ".join(cd.shape_problems(d, script(), {}))
+    T = cd.Thing
+    assert "is blank" in said(T(kind="phone")) and "is blank" in said(T(kind="signpost"))
+    assert "is blank" not in said(T(kind="phone", text="ID")) + said(T(kind="phone", words_taken_off=True))
+    assert "stands alone, filling" in said(T(kind="storm"), T(kind="lgu")) and "stands alone, filling" not in said(T(kind="storm"))
+    assert "measures something real" in said(T(kind="gauge", text="AUTOMATIC SUSPENSION", action="stop_below"))
+    assert "runs its case" in said(T(kind="family", label="GRADE 3 NO. 1 NOT AUTOMATIC")) and "runs its case" not in said(T(kind="family", label="GRADE 3 AT NO. 1: NOT YET")) + said(T(kind="family", label="GRADE 3 AT NO. 1?"))
 
 
 def test_people_stand_on_the_floor_and_never_on_a_table():

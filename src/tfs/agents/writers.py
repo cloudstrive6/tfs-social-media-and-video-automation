@@ -142,12 +142,26 @@ def with_city_notes(item: dict) -> dict:
 PAPER_NUMBER = re.compile(r"\b(?:series of|s\.)\s*(?:19|20)\d\d\b|\b(?:Order|Circular|Memorandum|Memo|EO|DO|JMC|AO)\s+(?:No\.?|Number|Blg\.?)\s*\d+", re.I)
 
 
+NUMBERED = re.compile(r"\b(Executive Order|(?:Joint )?(?:Memorandum )?Circular|Department Order|Administrative Order)\s+(?:No\.?|Number|Blg\.?)\s*[\d-]+(?:,?\s*(?:series of|s\.|ng)\s*(?:19|20)\d\d)?", re.I)
+
+
+def unnumbered(script: Script) -> Script:
+    """The kind of paper without its number, which nobody says aloud and the foot of the picture shows: a mend kept bringing it back (2026-12-29)."""
+    made = script.model_copy(deep=True)
+    for s in made.scenes:
+        s.text = NUMBERED.sub(lambda m: m[1].lower() if re.search(r"\bbagong\s*$", s.text[:m.start()], re.I) else "bagong " + m[1].lower(), s.text)
+    return made
+
+
 SOMEBODY = re.compile(r"\b(?:anak|bata|bunso|panganay|nanay|tatay|ina|ama|magulang|lola|lolo|asawa|kapatid|pamilya|estudyante|mag-aaral|guro|teacher|manggagawa|empleyado|kasambahay|drayber|driver|"
                       r"rider|pasahero|tindera|tindero|vendor|magsasaka|mangingisda|pasyente|nurse|OFW|senior|kapitbahay|botante|aplikante|borrower|nangungupahan|child|parent|mother|father|worker|student)\w*",
                       re.I)
 
 
-def story_problems(script: Script) -> list[str]:
+OFFICIAL = re.compile(r"\b(?:ALS|TVI|HEI|ADM|CDC|LCE|TCWS|JMC)s?\b")
+
+
+def story_problems(script: Script, dossier: str = "") -> list[str]:
     """Night City scripts: what the notes ask for and a writer leaves out all the same (2026-12-27: an order's number and series read
     aloud over a still page was where viewers would leave, and nothing was ever asked of them)."""
     out = [f"scene {s.id} reads a paper's number aloud ({m.group()!r}): the foot of the picture shows it. Say only who made the rule and in what kind of paper, in at most six words"
@@ -158,6 +172,19 @@ def story_problems(script: Script) -> list[str]:
         out.append("the last scene leaves out the person of the opening: end on them, relieved, with what they can now do")
     if m := re.search(r"\bmatulog\s+(?:na\s+)?muna\s+(?:siya|ang\s+\w+)", script.scenes[-1].text, re.I):      # the channel owner's correction, 2026-12-28
         out.append(f"the last line says {m.group()!r}, which tells the child to sleep: speak to the parent, \"Patulugin mo muna siya.\"")
+    whole = " ".join(re.sub(r"\[S\d+\w?\]", "", s.text) for s in script.scenes)
+    if len(papers := re.findall(r"\b(?:executive order|(?:joint |memorandum )*circular|memorandum order|administrative order|department order)\b", whole, re.I)) > 1:
+        out.append(f"the viewer is told of {len(papers)} papers ({', '.join(papers)}): name one, once, where the first rule is told, and drop the others. The foot of the picture names every source")
+    if re.search(r"\bwithout (?:the )?need (?:of|for)\b|\bno (?:further )?(?:declaration|announcement|application) (?:is )?(?:needed|required)", dossier, re.I) and not re.search(r"\bkailangan|\bkahit wala", whole, re.I):
+        out.append("the biggest surprise of the dossier is not said aloud: that nobody has to announce, declare or ask for it. Say it in the 3rd scene in plain words (`Pero minsan, hindi na kailangan ng anunsyo.`)")
+    if m := re.search(r"\bkung wala(?:\s+(?:pa|na|pa rin))?\s*(?:,|at\b|ay\b|may\b)[^.?!]*", whole, re.I):
+        out.append(f"{m.group()[:60]!r}: a listener cannot tell what is missing. Name it (`Kung walang anunsyo ang LGU`), and never promise that there is class: a school or another warning may still decide")
+    if m := OFFICIAL.search(whole):
+        out.append(f"{m.group()!r} is an initial only officials use: leave that small group out, without `lang` or a word that shuts it out")
+    if len(re.findall(r"\b(?:Signal|Alert Level)\s+(?:No\.?\s*)?\d", whole, re.I)) > 1 and not re.search(r"\b(?:lugar|bayan|siyudad|lungsod|probinsya|lalawigan|barangay|area)\b", whole, re.I):
+        out.append("the levels hold only for the place under the warning, and the script never says so: add `sa lugar ninyo` where the first level is told")
+    if (q := whole.rfind("?")) >= 0 and re.match(r"\W*(?:hindi|wala|depende)\b", whole[q + 1:], re.I) and not re.search(r"\b(?:kapag|kung|hanggang|saka|alas|bago)\b", whole[q + 1:], re.I):
+        out.append("the question is answered with a no, and then the viewer is not told what to do: say who still decides, by what hour or on what sign (as the dossier gives it), and what to do if it does not come, before the last line")
     said = [x for s in script.scenes[1:] for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\[S\d+\w?\]|\bNo\.", "", s.text).strip()) if x]
     if not any("?" in x for x in said[1:-1]):
         out.append("after the opening the viewer is never asked anything that is then answered: put one real case as a question once the rule has been told (a level that is up, a child in a "
@@ -179,7 +206,7 @@ def fact_check(script: Script, dossier: str, kind: str = "", hook_text: str = ""
     fmt = f"# Format\n{_length(kind)}\n\n" if kind in ("long_form", "vertical") else ""
     if rules:
         fmt += ("# Rules said incompletely (a second reader's findings, oldest first: settle each from the dossier and never go back "
-                "to an earlier fault)\nChange only the lines named and keep the length. The best mend is the shortest true line: narrow it to one plain "
+                "to an earlier fault)\nChange only the lines named and keep the length. What holds the viewer stays, in its short plain words, unless it is itself named here: the opening, the surprise said early, what a wrong guess costs the person (as a risk, with 'baka'), the question and its one plain answer, what the person watches for and until when, the last line. Every sentence keeps its verb and names its subject: drop a lesser rule before you clip a line. When the answer to the question is untrue only because a second trigger may be up as well, put into the question that it is not up ('Signal No. 1, walang rainfall warning, Grade 3 ang anak mo?'): never answer no and yes in one breath. When an hour holds only in one case, keep the hour and say the case ('kung pang-umaga siya, hanggang 4:30 ng umaga'), never drop it for a vague 'sa umaga'. The best mend is the shortest true line: narrow it to one plain "
                 "case, say 'halimbawa', or cut the claim. Never add a new rule, level or paper to mend another. A ladder of levels is told "
                 "whole or as one example, never by its ends.\n- " + "\n- ".join(rules) + "\n\n")
     if kind == "carousel":

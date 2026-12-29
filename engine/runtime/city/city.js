@@ -23,7 +23,7 @@ const LEFT = 90, RIGHT = 888, TOP = 480, BOTTOM = 1420, SOURCE = 1476;
 const {islands, deg} = P;
 // items built for this script by the builder agent (see city_builder.py): plain functions that get the kit and nothing else
 const made = {}; for (const m of S.made ?? []) made[m.name] = {...m, build: (await import(new URL(`made_${m.name}.js`, location.href).href)).default};
-const kit = Object.freeze({T, C: K.C, mat: K.mat, glow: K.glow, box: K.box, cyl: K.cyl, mesh: K.mesh, person: K.person, flag: K.flag, palm: B.palm, hip: B.hip, plate: (w, h, text) => P.sign(w, h, String(text ?? '')), water: K.water, wake: K.wake, rng: K.rng, clamp: K.clamp, lerp: K.lerp, ss: K.ss});
+const kit = Object.freeze({T, C: K.C, mat: K.mat, glow: K.glow, box: K.box, cyl: K.cyl, mesh: K.mesh, person: K.person, pack: K.pack, flag: K.flag, palm: B.palm, hip: B.hip, plate: (w, h, text) => P.sign(w, h, String(text ?? '')), water: K.water, wake: K.wake, rng: K.rng, clamp: K.clamp, lerp: K.lerp, ss: K.ss});
 function madePlace(m) {
   if (!m.indoors) {                                     // the story's object stands on whatever ground the place lays there
     let own; const p = P.outdoors(() => own = m.build(kit), {seed: 31}); p.scene.updateMatrixWorld(true);
@@ -36,12 +36,12 @@ const places = {}, fresh = n => n == 'map' ? islands(S.map) : made[n] ? madePlac
 const seen = {}, shots = S.shots.map((s, i) => {
   const p = need(s.place, s.elsewhere), root = new T.Group(), things = [], folk = s.objects.some(o => ['family', 'person', 'group', 'pupils'].includes(o.kind)); root.position.set(...(folk && p.floor || p.at));      // people stand on the floor, never on the table that carries a phone
   if (s.place == 'street') root.position.x += [0, -10, 10][(seen.street = (seen.street ?? -1) + 1) % 3];      // another corner of the street each time
-  root.scale.setScalar(p.size); p.scene.add(root); const m = s.move ?? MOVES[s.camera];
+  root.scale.setScalar(p.size); p.scene.add(root); if (S.shots.some(x => x.objects.some(y => y.kind == 'storm'))) p.rain?.(); const m = s.move ?? MOVES[s.camera];
   const n = s.objects.length, wide = [], words = s.objects.some(o => o.text), lap = words ? -.35 : .5;   // two objects overlap a little in depth, so both stay large; never over words
   s.objects.forEach(o => { const g = made[o.kind] ? made[o.kind].build(kit, o) : PROPS[o.kind]({...o, child: S.child ?? 0, wet: S.shots.some(x => x.objects.some(y => y.kind == 'storm')), inside: made[s.place] ? !!made[s.place].indoors : ['home', 'classroom', 'jeepney_inside', 'office', 'desk', 'court', 'chamber'].includes(s.place)}), h = new T.Group(); if (o.kind == 'signpost' && s.objects.some(x => ['family', 'person', 'group', 'pupils'].includes(x.kind))) g.scale.setScalar(.78);      // beside people the sign gives way: their faces carry the feeling
     h.add(g); const b = new T.Box3().setFromObject(g); g.act?.(1, 0); if (made[o.kind]) b.union(new T.Box3().setFromObject(g)); wide.push(b.max.x - b.min.x); const lift = p.water && (o.text || o.label) ? Math.max(0, (p.water - p.at[1]) / p.size + .12) : 0; h.position.y = lift; things.push({o, g, h, b, lift}); root.add(h); });
   let x = -(wide.reduce((a, b) => a + b, 0) - (n - 1) * lap) / 2; things.forEach((q, j) => { q.x = x + wide[j] / 2 - (q.b.max.x + q.b.min.x) / 2; q.h.position.x = q.x; x += wide[j] - lap; q.h.position.z = q.z = j % 2 && !words ? 1.5 : 0;
-    if (q.g.flat) q.h.rotation.set(-m[3] * deg * .55, m[1] * deg * .8, 0); if (['stamp', 'tick', 'cross'].includes(q.o.action)) { q.k = mark(q.o.action, q.o.mark ?? '', q.o.colour); const z = q.b.max.z + .25, y = q.o.action == 'stamp' ? (q.b.max.y - q.b.min.y) * (q.o.kind == 'phone' ? .08 : .3) + .4 : q.b.max.y + .1; q.k.position.set(q.o.action == 'stamp' ? 0 : q.b.max.x + (q.o.text ? .75 : .1), y + (q.o.action != 'stamp' && q.o.text ? .65 : 0), z); q.h.add(q.k); } });
+    if (q.g.flat) q.h.rotation.set(-m[3] * deg * .55, m[1] * deg * .8, 0); if (['stamp', 'tick', 'cross'].includes(q.o.action)) { q.k = mark(q.o.action, q.o.mark ?? '', q.o.colour); const z = q.b.max.z + .25, y = q.o.action == 'stamp' ? (q.b.max.y - q.b.min.y) * (q.o.kind == 'phone' ? .08 : .3) + .4 : q.b.max.y + .1; q.k.position.set(q.o.action == 'stamp' ? 0 : q.b.max.x + (q.o.text ? .75 : .1), y + (q.o.action != 'stamp' && q.o.text ? .65 : 0), z); if (q.o.kind == 'phone' && q.o.text && q.o.action != 'stamp') q.k.position.set(2.7, 5.5, z); q.h.add(q.k); } });
   if (p.water) things.forEach((q, j) => { const w = K.wake(Math.max(.8, Math.min(3.2, wide[j] * .5)), (p.water - p.at[1]) / p.size); w.position.x = q.x + (q.b.max.x + q.b.min.x) / 2; root.add(w); if (q.lift) root.add(K.box(Math.max(2.4, Math.min(6, wide[j] * .8)), q.lift + .3, 3.2, K.mat('#8d8676'), [q.x + (q.b.max.x + q.b.min.x) / 2, q.lift / 2 - .16, 0], undefined, .1)); });   // rings where the object meets the water
   root.updateMatrixWorld(true);
   let frame = p.box.clone(); if (p.view == 'map') { if (s.pins?.length) { frame = new T.Box3(); s.pins.forEach(k => frame.expandByPoint(new T.Vector3(...p.pins[k]))); frame.expandByVector(new T.Vector3(3.6, .5, 3.6)); } } else if (n) { frame = new T.Box3(); things.forEach(q => { const b = q.b.clone(); if (['tick', 'cross'].includes(q.o.action)) b.expandByPoint(new T.Vector3(q.b.max.x + 1.3, q.b.max.y + 1.3, q.b.max.z)); frame.union(b.applyMatrix4(q.h.matrixWorld)); }); }
@@ -51,8 +51,8 @@ const seen = {}, shots = S.shots.map((s, i) => {
 function outline(things) {
   const all = [], v = new T.Vector3(), take = o => o.traverseVisible(m => { const a = m.isMesh && m.geometry?.attributes.position; if (!a) return; if (m.isInstancedMesh) { corners(new T.Box3().setFromObject(m)).forEach(c => all.push(c)); return; } for (let i = 0, d = Math.max(1, Math.floor(a.count / 300)); i < a.count; i += d) all.push(v.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld).clone()); });
   for (const q of things) {
-    const does = q.g.does?.[q.o.action], away = ['walk', 'leave', 'turn_back'].includes(q.o.action);
-    for (const f of away ? [0] : [1, .5, 0]) { does ? does(f, 0) : q.g.act?.(made[q.o.kind] && q.k ? 1 : f, 0); q.h.updateMatrixWorld(true); take(q.g); }
+    const does = q.g.core ? null : q.g.does?.[q.o.action], away = ['walk', 'leave', 'turn_back'].includes(q.o.action);
+    for (const f of away ? [0] : [1, .5, 0]) { does ? does(f, 0) : q.g.act?.(made[q.o.kind] && q.k ? 1 : f, 0); q.h.updateMatrixWorld(true); take(q.g.core ?? q.g); }
     if (away || !all.length) corners(q.b).forEach(c => all.push(c.applyMatrix4(q.h.matrixWorld)));
     if (['tick', 'cross'].includes(q.o.action)) all.push(new T.Vector3(q.b.max.x + 1.3, q.b.max.y + 1.3, q.b.max.z).applyMatrix4(q.h.matrixWorld));
   }

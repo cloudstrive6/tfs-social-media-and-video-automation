@@ -12,9 +12,9 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 ## Make it worth watching
 - One clear picture for each phrase, showing the very thing that is said. A viewer with the sound off should follow the story.
 - The first three shots are the opening, and each has its `role`, in this order. Each lasts 1 to 2.4 seconds, so cut inside a line when needed:
-  1. `money`: the most striking picture of the whole story, already happening at full strength in the first second (the storm turning over the houses, the child asleep while the parent holds
+  1. `money`: the most striking picture of the whole story, already happening at full strength in the first second (the `storm` alone, filling the picture, the child asleep while the parent holds
      back). Never a paper, a sign, a phone or an empty building. When the script opens on somebody, they are in it or in the shot after.
-  2. `gap`: the thing that is not known or not there, which makes the viewer ask (the phone with no announcement, the closed counter). It asks and never answers.
+  2. `gap`: the thing that is not known or not there, which makes the viewer ask (a phone that reads NO ANNOUNCEMENT YET, the closed counter). It asks and never answers. Nothing a viewer would read is ever blank.
   3. `stakes`: the person who loses if they guess wrong, feeling it (`family` or `person` with `worry` or `ask`), large. A child asleep in the first shot is still asleep: then this is the parent alone,
      a `person` with `worry` in the `home`. When that line names an hour or a wait, its `card_big` says so (5 A.M.), so it is understood with the sound off.
   Their cameras are `crash`, `whip`, `drop` and `rush`, three different ones, used nowhere else: the move is over in one second. None of the three gives away the answer: the
@@ -65,9 +65,12 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - `signal_mast` in the library is the storm signal: its action is `count`, `end` is the level being said, and its `text` is SIGNAL NO. 1 and so on.
 - Words on a phone, a mast or a paper need a near camera (`close`, `low`, `push`, or in the opening `crash`, `rush`): from the `top` or a `slide` nobody can read them.
 - A heading of a board says what brings the rule about (AUTOMATIC: BY STORM SIGNAL), never the whole subject (WHEN CLASSES ARE SUSPENDED), when other causes exist.
-- When nothing reaches the limit, show it: a `gauge` with `stop_below`. When something reaches it, `pass_line`.
+- When nothing reaches the limit, show it: a `gauge` with `stop_below`. When something reaches it, `pass_line`. Its `text` names what is measured (ORANGE RAINFALL, PASSING SCORE), never a result (AUTOMATIC SUSPENSION).
+- When the script opens on a danger (a storm, a flood, a fire), that danger has a shot of its own in the first five, alone and large, and is still felt later: rain at the window, people under an umbrella.
+- What a wrong guess costs is seen, not only said: the child in the rain before a gate that is shut (`family` with `worry`, a `gate` with `close`).
 - When one town, office or person may differ from the next, both are seen in one picture (`two_towns`, with the camera `close`, so that its two signs are large), never one of them alone.
-- When the narrator answers a question, the answer is read in that shot with the sound off: as the `label` of the family with the condition it holds under (GRADE 9 AT NO. 1: NOT YET), never on a road sign beside them, which makes them small.
+- When the narrator answers a question, the answer is read in that shot with the sound off: as the `label` of the family with the condition it holds under (GRADE 9 AT NO. 1: NOT YET: who, at what, a colon, the answer), never on a road sign beside them, which makes them small.
+  When the answer holds only under a condition too long for the label, the label asks the case (GRADE 3 AT NO. 1?) and the next shot answers with what is done.
 - A padlock says that something is shut. It does not say `automatic`: for that show the gauge that passes its line.
 - The `source` of the first shot is the one that backs the on-screen hook, not the most official one.
 - Vary the camera: at most half of the shots `push`.
@@ -94,7 +97,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   - `move`: normally empty. For a camera move of your own, six numbers: turn from and to (-50 to 50 degrees), height from and to (3 to 60
     degrees), distance from and to (1 = fills the screen; 1 to 2.2, then 1 to 1.6).
   - `map_places`: only for the place `map`, 1 to 3 provinces, regions or cities the narrator names; when it names none, do not use the map. `lit`: only for `chamber`.
-  - `card_big` (at most 9 characters) with `card_small` (at most 34): one number that matters, on at most 2 shots. `card_cue`: when it comes.
+  - `card_big` (at most 9 characters) with `card_small` (at most 34): one number that matters, on at most 2 shots. An hour or a limit says whom it is for (4:30 AM, MORNING CLASSES: LGU DEADLINE). A `clock` shows the very hour that is said. `card_cue`: when it comes.
   - `source`: the id of the source behind what is said. Every shot has one. For the viewer's own situation or the closing question, name the
     source of the rule it is about.
 - Each object: `kind`; `cue`, the words at which it lands (empty = with the shot); `action` with `action_cue`, the words at which it acts;
@@ -114,7 +117,7 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
   street or a sign that only comes near. Ask for nothing the library already shows well. Give `name` (small letters and underscores), `type` (object or place), `indoors`, `has_text` (true for an object that must carry
   words of the plan, given as its `text`), `levels` (2 to 5 when it stands at one of so many levels, such as a rain gauge with three warnings; else 0), `about` in one line, a `brief`
   of 40 to 90 words (shape, colours, the two or three features that make it known at a glance, what moves), and `stand_in`, the library
-  item that would still picture the same words if the new one cannot be built. Use the name in your shots like any other. An item already in `library` is not new.
+  item that would still picture the same words if the new one cannot be built (a thing or people, never a sign or a phone). Use the name in your shots like any other. An item already in `library` is not new.
 
 ## Words on screen
 English, in capitals, short, no dashes, no percent or peso signs (write PERCENT, PESOS). Only words and numbers the script, the hook or the

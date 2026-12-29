@@ -138,8 +138,9 @@ def _whole_rules(item: dict, d: Path, dossier: str, script: Script, hook: HookRe
         saved = json.loads(kept.read_text(encoding="utf-8"))
         return Script.model_validate(saved["script"]), hook.model_copy(update={"on_screen_hook_text": saved["hook"]})
     for n in range(RULE_FIXES + 1):
+        script = writers.unnumbered(script)
         found = writers.rule_problems(script, dossier, hook.on_screen_hook_text, told)
-        style = writers.story_problems(script) if n < STYLE_FIXES else []      # how it is told is mended with the rest, and never stops a script that is true
+        style = writers.story_problems(script, dossier) if n < STYLE_FIXES else []      # how it is told is mended with the rest, and never stops a script that is true
         rounds.append({"script": [s.text for s in script.scenes], "hook": hook.on_screen_hook_text, "problems": found, "style": style})
         log_file.write_text(json.dumps(rounds, ensure_ascii=False, indent=1), encoding="utf-8")
         if not found:
@@ -193,7 +194,7 @@ def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | No
                         "chapter, a historical root or a concrete case from the dossier — never padding.\n"
                         + "\n".join(hook.fixes) + day_note)
             continue
-        style = writers.story_problems(hook.script) if city else []
+        style = writers.story_problems(hook.script, dossier) if city else []
         if not days and hook.hook_score >= q["min_hook_score"] and hook.retention_score >= q["min_script_score"]:
             if not style:
                 return hook.script, hook
