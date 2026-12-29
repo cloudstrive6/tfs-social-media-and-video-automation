@@ -132,6 +132,22 @@ def test_an_item_that_cannot_be_built_gives_way_to_its_stand_in(tmp_path, monkey
         assert plan["shots"][1]["objects"][0]["kind"] == kind and [m["name"] for m in plan["made"]] == ([] if made is None else ["road_cone"])
 
 
+def test_a_thing_right_in_all_but_its_words_is_kept_with_a_label(tmp_path, monkeypatch):
+    from tfs.agents import city_builder as cb
+    monkeypatch.setattr(library, "data_dir", lambda: tmp_path / "data")
+    small = [{"t": 1, "found": ["the words on road_cone are 9 pixels tall and need 34: a larger plate, fewer letters or fewer objects"]}]
+    seen = []
+    def call(u):
+        seen.append(json.loads(u))
+        return cb.Built(code=CONE if not seen[-1]["has_text"] else CONE.replace("return g;", "g.add(k.plate(5, 2, o.text)); return g;"))
+    got = cb.build(_new().model_copy(update={"has_text": True}), tmp_path / "w", call=call, judge=lambda u, p: cb.Verdict(ok=True),
+                   draw=lambda plan, work, times, out: ([out / "a.jpg"], small if "o.text" in plan["made"][0]["code"] else []))
+    assert got and got["has_text"] is False and [x["has_text"] for x in seen] == [True, True, False]
+    d = good()
+    d.shots[1].things = [cd.Thing(kind="square_meter_mark", label="ONE SQUARE METER")]
+    assert cd.without_new(d, {"square_meter_mark": "house"}).shots[1].things[0].label == ""
+
+
 def test_more_than_four_new_items_are_refused():
     d = good()
     d.new = [_new().model_copy(update={"name": n * 3}) for n in "abcde"]

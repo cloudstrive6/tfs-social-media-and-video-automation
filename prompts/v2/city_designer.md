@@ -78,6 +78,9 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - After good news the family looks relieved.
 - When the words say somebody is not there or need not go (`walang pasok`), they are never shown there: the empty classroom, or the child at home in bed. Nobody stands in the rain with a bag while the voice says to stay home.
 - The peak of the feeling (the turn, the big number) is the nearest shot of the Short: one face or one thing that fills the frame, with the camera `close` or `low`. Two shots with the same people, the same umbrella or the same pose never stand for two different lines.
+- A thing that lies flat on the ground never has `has_text`: its words would be too small to read. Name it with a `label`, and show it with the camera `top` or `close`.
+- A size is shown at true scale beside a thing everybody holds or lies on: one square metre with the worker standing in it, a bed that sticks out over its edge, a scrap of land lying on an ID card and covering a third of it. Ask for that pair as ONE new item.
+- The big number of the turn is the largest picture of the Short: the thing itself (the whole lot with the worker tiny at its edge) while the number runs up, never a news page or stacks of coins.
 - A price story (`Kind of story` price, or a script about what something costs) shows the size of the thing beside a person: one square metre marked on the ground under the worker's own feet, then the whole lot from above. Pay is days on a `calendar` or a
   stack that grows, never a heap of cash or a real note. The worker is shown with dignity: tired, thinking, going home, never begging. No owner, guard or rich family is shown, and nothing is said about them.
 - The `source` of the first shot is the one that backs the on-screen hook, not the most official one.

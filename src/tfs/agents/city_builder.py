@@ -98,13 +98,14 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
     item = {"name": new.name, "type": new.type, "indoors": new.indoors, "about": new.about, "has_text": new.has_text, "levels": new.levels}
     problems: list[str] = []
     last, tries = "", []
-    for n in range(TRIES):
+    n, tries_left = -1, TRIES
+    while (n := n + 1) < tries_left:
         body = {**item, "brief": new.brief}
         if last:
             body |= {"your_last_code": last, "problems": problems}
         try:
             made = call(json.dumps(body, ensure_ascii=False, indent=1))
-            last, problems = made.code, code_problems(made.code, new.type, new.has_text, new.levels)
+            last, problems = made.code, code_problems(made.code, new.type, item["has_text"], new.levels)
             if not problems:
                 plan, times = _spec({**item, "code": made.code})
                 at = (plan, work / f"try{n + 1}", times, work / f"try{n + 1}" / "stills")
@@ -115,7 +116,7 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
                 problems = [x for f in found for x in f["found"]]
                 for m in range(2):
                     larger = larger_plate(last, problems)
-                    if not larger or code_problems(larger, new.type, new.has_text, new.levels):
+                    if not larger or code_problems(larger, new.type, item["has_text"], new.levels):
                         break
                     last = larger
                     plan, times = _spec({**item, "code": last})
@@ -131,6 +132,9 @@ def build(new, work: Path, call=None, judge=None, draw=None) -> dict | None:
         tries.append({"code": last, "problems": problems})
         work.mkdir(parents=True, exist_ok=True)
         (work.parent / f"{work.name}_tries.json").write_text(json.dumps(tries, ensure_ascii=False, indent=1), encoding="utf-8")
+        if problems and item["has_text"] and n >= 1 and all(SMALL.match(p) for p in problems):      # right in every way but its words: they go to a label, and the thing is kept (2026-12-29: a marked square on the ground was given up over its letters)
+            item["has_text"], tries_left = False, max(tries_left, n + 2)
+            problems = ["it carries no words any more: its name floats over it as a label. Take the plate and every use of o.text out, and keep all the rest as it is"]
         if not problems:
             item |= {"code": last, "moves": made.moves or new.levels > 0, "passed": True}
             library.keep(item)

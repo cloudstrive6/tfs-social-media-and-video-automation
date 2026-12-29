@@ -42,6 +42,8 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
   The inside of a vehicle (a jeepney, a bus, a train) is a stage set: roof, near side and near seats cut away. Build only the far wall with its row of windows and warm strip light, one long
   bench along it at sitting height with people side by side, handrails and the floor, 24 to 34 wide and 9 to 12 tall, so the viewer stands inside. Never a closed box seen from outside, even when the brief speaks of two
   benches facing each other: the near one is behind the camera.
+- A thing that lies on the ground (a marked square, a plot, a mat) is as deep as it is wide (this one may be 7 by 7), with no slab or raised rim under it: a bright flat outline, a surface of its own inside (grass for land), and a corner peg on each corner.
+  Put a `k.person` standing inside it when its size is the point: nothing else shows how large it is. It never carries words.
 - Rounded, matt and simple, like painted wooden models. No thin wires, nothing floating
   unless the brief says it floats (then let rain, a pole or a soft shadow shape tie it to the ground), no two faces in the same plane.
 - Movement, when it helps: `g.act = (q, t) => { ... }` with q from 0 to 1 at its moment, and `g.idle = t => { ... }` for a

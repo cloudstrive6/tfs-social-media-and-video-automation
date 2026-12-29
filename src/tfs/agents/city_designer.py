@@ -709,9 +709,11 @@ def without_new(d: CityDesign, failed: dict[str, str]) -> CityDesign:
         s.place = failed.get(s.place, s.place)
         for o in s.things:
             if o.kind in failed:
-                o.kind = failed[o.kind]
+                o_was, o.kind = o.kind, failed[o.kind]
                 if o.action not in library.ACTIONS and o.action not in library.OBJECTS.get(o.kind, ("", ()))[1]:
                     o.action = "land"
+                if o.kind not in library.WITH_TEXT and len({w for w in o_was.split("_") if len(w) > 3} & set(re.findall(r"[a-z]+", f"{o.label} {o.text}".lower()))) > 1:
+                    o.label = o.text = ""                        # a small house named ONE SQUARE METER is a false picture (2026-12-29)
                 if o.text and o.kind not in library.WITH_TEXT:   # the stand-in has no plate: its words become its label
                     o.label, o.text = o.label or (o.text if len(o.text) <= MOST["label"] else ""), ""
         for o in s.things:
@@ -1034,6 +1036,8 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
                 limit = max(limit, n + 1 + AFTER)
             made = without_new(made, failed)
             made.new = []
+            for o in (o for s in made.shots for o in s.things if o.kind in extra and o.text and not extra[o.kind].get("has_text")):
+                o.label, o.text = o.label or (o.text if len(o.text) <= MOST["label"] else ""), ""      # it was built without words
             plan, problems = make_plan(made, script, words, starts, total, item["id"], hook_text, extra)
             problems += shape_problems(made, script, extra)
         if not problems and looks < LOOKS:                    # the last look's notes are passed on to the review of the film
