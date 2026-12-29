@@ -42,4 +42,9 @@ def no_link_in_errors(what: str):
     try:
         yield
     except requests.RequestException as e:
-        raise type(e)(f"{what}: {type(e).__name__}") from None
+        text = f"{what}: {type(e).__name__}"
+        try:
+            clean = type(e)(text)
+        except TypeError:                        # some types need more than a text
+            clean = requests.RequestException(text)
+        raise clean from None

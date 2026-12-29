@@ -1365,6 +1365,7 @@ def _note_sending(post: dict) -> bool:
     leaves that note behind, and the next run asks for a look instead of sending the post again. No note, no send:
     the post goes back to queued and the next pass tries again, until its slot is 6 hours old."""
     from . import state
+    _sent.pop(post["id"], None)                      # an ending from before this send says nothing about it
     try:
         db.finish_post(post["id"], "sending")
         state.save_db()
@@ -1372,8 +1373,11 @@ def _note_sending(post: dict) -> bool:
     except Exception as e:
         log.exception("%s: %s not sent, its note could not be saved", post["item_id"], post["platform"])
         _record(post, "queued")
-        _alert_once("sending_note", f"\u26a0\ufe0f Posts are waiting: the note before a post could not be saved "
-                    f"({type(e).__name__}), so nothing was sent. Every pass tries again.")
+        try:                                         # an alert that breaks must not make a waiting post a failed one
+            _alert_once("sending_note", f"\u26a0\ufe0f Posts are waiting: the note before a post could not be saved "
+                        f"({type(e).__name__}), so nothing was sent. It tries again until 6 hours after the slot.")
+        except Exception:
+            log.exception("alert failed")
         return False
 
 
@@ -1408,12 +1412,13 @@ def publish_due() -> int:
 def _publish_due() -> int:
     from . import state
     from .publish.unclear import MAYBE, Unclear
-    done, changed = 0, _settle_sending()
+    done, changed, late = 0, _settle_sending(), []
     for post in db.queued_posts():
         if not _due(post):
             continue
         held = db.get_item(post["item_id"])
-        out = any(o["status"] in ("submitted", "published") for o in db.posts_for_item(post["item_id"]))
+        out = any(o["status"] in ("submitted", "published") or (o["error"] or "").startswith(MAYBE)
+                  for o in db.posts_for_item(post["item_id"]))
         # a Short already out on one platform goes to the rest too (owner, 2026-12-16): never half a release
         if held and _scenes_only(held) and _look(held["id"]) not in _short_looks() and not out:
             db.finish_post(post["id"], "skipped", error="not in a look Shorts post in")
@@ -1423,6 +1428,7 @@ def _publish_due() -> int:
             continue
         if now() - datetime.fromisoformat(post["slot_at"]) > timedelta(hours=6):
             db.finish_post(post["id"], "skipped", error="missed slot by >6h")
+            late.append(f"{post['item_id']} → {post['platform']}")
             continue
         try:                                             # only the send: nothing after it may call the post failed
             if held:                                     # can take minutes: done before the note, not under it
@@ -1450,6 +1456,9 @@ def _publish_due() -> int:
                 _notify_live(post, remote_id)
             except Exception:                            # the post is out, whatever happens to the message
                 log.exception("live message failed")
+    if late:
+        notify.send("⏭️ Not posted, more than 6 hours past the slot:\n" + "\n".join(late[:20])
+                    + (f"\nand {len(late) - 20} more" if len(late) > 20 else ""))
     if changed:
         try:                                             # so a run that dies now doesn't leave the last one in doubt
             state.save_db()

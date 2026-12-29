@@ -43,8 +43,8 @@ def granted_scopes() -> set[str]:
     c = _creds()
     c.refresh(Request())
     with no_link_in_errors("tokeninfo"):
-        info = requests.get("https://oauth2.googleapis.com/tokeninfo", params={"access_token": c.token},
-                            timeout=20).json()
+        reply = requests.get("https://oauth2.googleapis.com/tokeninfo", params={"access_token": c.token}, timeout=20)
+    info = reply.json()
     return set(info.get("scope", "").split())
 
 

@@ -136,17 +136,54 @@ def _snapshot() -> Path:
     return snap
 
 
-def _upload_db(key: str) -> None:
+def _changed(folder: Path) -> list[Path]:
+    """The files under `folder` that belong in the bucket and are new or changed since they were last there."""
+    out = []
+    for path in folder.rglob("*"):
+        rel = _rel(path)
+        folders = rel.split("/")[:-1]
+        if (not path.is_file() or path.name.startswith(".")
+                or rel.startswith(DB)            # the DB has its own upload; its -journal beside a copy corrupts it
+                or SKIP_DIRS & set(folders) or (folders and folders[0] in SKIP_TOP)
+                or any(f.startswith("work_") or f.endswith(".prepolish") for f in folders)):
+            continue
+        st = path.stat()
+        if _seen.get(rel) != (st.st_size, st.st_mtime):
+            out.append(path)
+    return out
+
+
+def _send(path: Path) -> None:
+    st, rel = path.stat(), _rel(path)
+    _s3().upload_file(str(path), _bucket(), PREFIX + rel)
+    _seen[rel] = (st.st_size, st.st_mtime)
+
+
+def _upload_db() -> int:
+    """The live DB, after the files of every piece it says is booked: a run that starts from the bucket must find what
+    its posts need. Returns how many files went with it."""
     with _db_lock:                                # the copy is made inside the lock too
-        _s3().upload_file(str(_snapshot()), _bucket(), key)
+        snap, sent = _snapshot(), 0
+        c = sqlite3.connect(snap)
+        try:
+            booked = [r[0] for r in c.execute(
+                "SELECT DISTINCT item_id FROM posts WHERE status IN ('queued','sending','submitted')")]
+        finally:
+            c.close()
+        for item_id in booked:
+            for path in _changed(data_dir() / "items" / item_id):
+                _send(path)
+                sent += 1
+        _s3().upload_file(str(snap), _bucket(), f"{PREFIX}{DB}")
+        return sent
 
 
 def save_db() -> None:
-    """Upload the DB alone, at once: the note that a post is about to be sent must be in the bucket before the post is.
-    It does not wait for a push() that is busy with media. Raises when the upload fails. A process that never pulled
-    (`tfs publish` on a PC) writes nothing, or its own DB would replace the real one."""
+    """Save the DB at once: the note that a post is about to be sent must be in the bucket before the post is. It does
+    not wait for a push() that is busy with the files of pieces still being made. Raises when the upload fails. A
+    process that never pulled (`tfs publish` on a PC) writes nothing, or its own DB would replace the real one."""
     if enabled() and _pulled:
-        _upload_db(f"{PREFIX}{DB}")
+        _upload_db()
 
 
 def push() -> int:
@@ -154,20 +191,9 @@ def push() -> int:
     if not enabled() or not (data_dir() / DB).exists():
         return 0
     with _lock:
-        s3, bucket, sent = _s3(), _bucket(), 0
-        _upload_db(f"{PREFIX}{DB}")
-        for path in data_dir().rglob("*"):
-            rel = _rel(path)
-            folders = rel.split("/")[:-1]
-            if (not path.is_file() or rel == DB or path.name.startswith(".")
-                    or SKIP_DIRS & set(folders) or (folders and folders[0] in SKIP_TOP) or any(f.startswith("work_") or f.endswith(".prepolish")
-                                                       for f in folders)):
-                continue
-            st = path.stat()
-            if _seen.get(rel) == (st.st_size, st.st_mtime):
-                continue
-            s3.upload_file(str(path), bucket, PREFIX + rel)
-            _seen[rel] = (st.st_size, st.st_mtime)
+        sent = _upload_db()
+        for path in _changed(data_dir()):
+            _send(path)
             sent += 1
     return sent
 
@@ -202,7 +228,8 @@ def daily_backup() -> None:
     key = f"backups/tfs-{now().strftime('%Y%m%d')}.sqlite3"
     if _keys(key):
         return
-    _upload_db(key)
+    with _db_lock:
+        _s3().upload_file(str(_snapshot()), _bucket(), key)
     log.info("state: daily backup %s", key)
 
 

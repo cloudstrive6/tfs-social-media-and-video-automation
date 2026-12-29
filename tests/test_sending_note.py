@@ -202,8 +202,8 @@ def test_an_older_copy_never_lands_after_the_note(world):
 
 
 def test_the_note_does_not_wait_for_a_long_media_upload(world):
-    (data_dir() / "items" / "it1").mkdir(parents=True)
-    (data_dir() / "items" / "it1" / "video.mp4").write_bytes(b"v")
+    (data_dir() / "items" / "being_made").mkdir(parents=True)
+    (data_dir() / "items" / "being_made" / "video.mp4").write_bytes(b"v")
     busy, go = threading.Event(), threading.Event()
 
     def before(key):
@@ -253,3 +253,113 @@ def test_no_key_in_an_error_text(monkeypatch):
         with pytest.raises(requests.ConnectionError) as e:
             call()
         assert "KEY123" not in str(e.value) + "".join(traceback.format_exception(e.value))
+
+
+def book(item_id, *platforms):
+    """A piece the main thread has just finished: its files are here, nothing of it is in the bucket yet."""
+    d = data_dir() / "items" / item_id
+    d.mkdir(parents=True)
+    (d / "video.mp4").write_bytes(b"film")
+    slot = db.iso(now() + timedelta(hours=1))
+    db.upsert_item(item_id, "carousel", slot, "scheduled", {})
+    for pl in platforms:
+        db.queue_post(item_id, pl, slot)
+
+
+def needs_the_file(world):
+    def publish(p):
+        if p["item_id"] == "new":
+            assert (data_dir() / "items" / "new" / "video.mp4").read_bytes() == b"film"
+        world.went.append((p["item_id"], p["platform"]))
+        return "published", "r"
+    return publish
+
+
+def test_a_crash_right_after_a_piece_is_finished_still_leaves_its_files_for_the_next_run(world, monkeypatch):
+    with db.conn() as c:
+        c.execute("DELETE FROM posts")
+    book("new", "tiktok_carousel", "facebook_post")
+
+    def dies(p):
+        raise Died()
+    with monkeypatch.context() as m:
+        m.setattr(pipeline, "_publish_one", dies)
+        with pytest.raises(Died):
+            pipeline._publish_due()
+    monkeypatch.setattr(pipeline, "_publish_one", needs_the_file(world))
+    new_run(monkeypatch)
+    pipeline._publish_due()
+    assert world.went == [("new", "facebook_post")]                 # the other platform goes out
+    stuck = next(p for p in db.posts_for_item("new") if p["platform"] == "tiktok_carousel")
+    monkeypatch.setattr(sys, "argv", ["tfs", "retry", f"checked:{stuck['id']}"])
+    cli.main()                                                      # looked: it isn't there
+    new_run(monkeypatch)
+    pipeline._publish_due()
+    assert world.went == [("new", "facebook_post"), ("new", "tiktok_carousel")]
+
+
+def test_the_note_for_one_piece_carries_the_files_of_another_just_booked(world, monkeypatch):
+    def publish(p):
+        if p["item_id"] == "it1" and not (data_dir() / "items" / "new").exists():
+            book("new", "threads_carousel")                         # the main thread finishes a piece meanwhile
+        return needs_the_file(world)(p)
+    monkeypatch.setattr(pipeline, "_publish_one", publish)
+    pipeline._publish_due()
+    assert "state/items/new/video.mp4" in world.objects
+
+
+def test_nothing_is_sent_when_the_files_cannot_be_saved(world):
+    book("new", "threads_carousel")
+
+    def before(key):
+        if key.endswith("video.mp4"):
+            raise OSError("bucket down")
+    world.before = before
+    pipeline._publish_due()
+    assert world.went == [] and "new" not in str(world.objects.keys())
+
+
+def test_an_alert_that_breaks_does_not_fail_the_waiting_posts(world, monkeypatch):
+    world.fail = OSError("bucket down")
+    (data_dir() / "alert_sending_note.txt").write_text("")
+    pipeline._publish_due()
+    assert len(db.queued_posts()) == 3 and db.posts_with_status("failed") == []
+    world.fail = None
+    pipeline._publish_due()
+    assert len(world.went) == 3
+
+
+def test_an_old_ending_in_memory_never_requeues_a_later_send(world, monkeypatch):
+    post = db.queued_posts()[0]
+    monkeypatch.setattr(pipeline, "_sent", {post["id"]: ("queued", "", "")})
+
+    def cut(p):
+        raise Died()
+    with monkeypatch.context() as m:
+        m.setattr(pipeline, "_publish_one", cut)
+        with pytest.raises(Died):
+            pipeline._publish_due()
+    pipeline._publish_due()                                         # the same process goes on
+    assert post["platform"] not in world.went
+
+
+def test_posts_that_waited_too_long_are_told_in_one_message(world):
+    with db.conn() as c:
+        c.execute("UPDATE posts SET slot_at=?", (db.iso(now() - timedelta(hours=7)),))
+    pipeline._publish_due()
+    pipeline._publish_due()
+    assert world.went == [] and len(world.told) == 1 and "facebook_post" in world.told[0]
+
+
+def test_a_journal_file_never_reaches_the_bucket(world):
+    (data_dir() / "tfs.sqlite3-journal").write_bytes(b"x")
+    state.push()
+    assert [k for k in world.objects if "sqlite3" in k] == [DB]
+
+
+def test_an_error_type_that_needs_more_than_a_text_is_still_clean():
+    from tfs.publish.unclear import no_link_in_errors
+    with pytest.raises(requests.RequestException) as e:
+        with no_link_in_errors("x"):
+            raise requests.JSONDecodeError("url?token=KEY123", "doc", 0)
+    assert "KEY123" not in str(e.value)
