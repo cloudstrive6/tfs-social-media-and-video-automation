@@ -148,6 +148,19 @@ def test_a_thing_right_in_all_but_its_words_is_kept_with_a_label(tmp_path, monke
     assert cd.without_new(d, {"square_meter_mark": "house"}).shots[1].things[0].label == ""
 
 
+def test_a_person_feels_more_than_one_thing_in_a_short():
+    d = good()
+    for s in d.shots:
+        s.things = [cd.Thing(kind="person", action="worry")]
+    said = lambda: [p for p in cd.shape_problems(d, script(), {}) if "nearly the same thing" in p]    # noqa: E731
+    assert len(d.shots) > 4 and said()
+    for s, a in zip(d.shots, ("walk", "look_down", "worry", "stunned", "slump")):
+        s.things[0].action = a
+    assert not said()
+    held = {"plot": {"name": "plot", "type": "object", "about": "x", "code": "(k, o) => { const p = k.person('staff'); return p; }"}}
+    assert "stunned" in library.catalogue(held)["objects"]["plot"]["own_actions"]
+
+
 def test_the_same_person_never_stands_in_a_picture_twice():
     d, plot = good(), {"square_plot": {"name": "square_plot", "type": "object", "about": "x", "code": "(k, o) => { const g = new k.T.Group(); g.add(k.person('staff')); return g; }"}}
     d.shots[1].things = [cd.Thing(kind="square_plot"), cd.Thing(kind="person", action="worry")]
@@ -773,7 +786,7 @@ def test_every_action_the_planner_may_name_is_drawn_by_the_page():
     source = (library.ROOT / "engine/runtime/city/props.js").read_text(encoding="utf-8")
     for kind, (_, own) in library.OBJECTS.items():
         assert re.search(rf"\b{kind}\b", source[source.index("export const PROPS"):]), kind
-        assert all(f"{a}:" in source for a in own if a != "count"), kind
+        assert all(f"{a}:" in source + (library.ROOT / "engine/runtime/city/kit.js").read_text(encoding="utf-8") for a in own if a != "count"), kind
 
 
 def test_letters_a_little_too_small_are_enlarged_by_code_and_cost_no_try(tmp_path, monkeypatch):

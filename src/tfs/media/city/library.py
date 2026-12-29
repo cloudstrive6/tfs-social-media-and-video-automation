@@ -18,6 +18,7 @@ PLACES = {
     "chamber": "a session hall with 24 desks; `lit` desks light up and stay lit (exactly 24 seats: only for the Senate or a share of members)",
     "rooftop": "a round platform above the city, for an idea with no place of its own", "map": "the Philippines as a raised map; the places in `map_places` rise and glow",
 }
+FEEL = ("worry", "relief", "look_down", "stunned", "slump")      # what any person does with the whole body, also one inside an item built for a script
 ACTIONS = ("land", "stamp", "tick", "cross")                  # any object can do these
 OBJECTS: dict[str, tuple[str, tuple[str, ...]]] = {           # what it is, and what only it can do
     "document": ("a sheet of paper; `text` is its heading, `lines` its words copied from the source, large", ()), "book": ("a law book with `text` on its cover", ()),
@@ -27,7 +28,7 @@ OBJECTS: dict[str, tuple[str, tuple[str, ...]]] = {           # what it is, and 
     "padlock": ("a padlock", ("open", "close")), "scale": ("a balance scale", ("tip_left", "tip_right", "balance")), "gate": ("a gate with `text` over it", ("open", "close")),
     "gavel": ("a judge's gavel that comes down", ("count",)), "ballot": ("a ballot box with `text` on it; a ballot drops in", ("count",)), "key": ("a key", ()), "house": ("a small house", ()),
     "jeepney": ("a jeepney", ()), "medkit": ("a first aid case", ()), "megaphone": ("a megaphone", ()), "hardhat": ("a worker's hard hat", ()), "rice": ("a sack of rice", ()),
-    "signpost": ("a road sign with `text`", ()), "person": ("one figure with a plain drawn face; `look` is barong, terno or staff; `raise` lifts a hand, to announce (it reads as a wave: a person who suspends, opens or closes something is a `turn_sign`); `worry` holds the head, `relief` lets the worry go", ("walk", "raise", "worry", "relief")), "group": ("three people", ()),
+    "signpost": ("a road sign with `text`", ()), "person": ("one figure with a plain drawn face; `look` is barong, terno or staff; `raise` lifts a hand, to announce (it reads as a wave: a person who suspends, opens or closes something is a `turn_sign`); `worry` holds the head, `relief` lets the worry go; `look_down` bends to see what is at the feet; `stunned` leans back with both hands on the head (a number too big to take in); `slump` hangs the head and shoulders, tired; `go_in` walks away from us with a lunch bag, into the place behind (to work, home)", ("walk", "raise", "go_in", *FEEL)), "group": ("three people", ()),
     "family": ("a parent and a child with a school bag, under one umbrella outdoors: the viewer's own side of the story; their faces and arms show what they feel: `worry` holds the head while the child looks up, `ask` opens the arms to the viewer with a question, `relief` smiles while the child jumps for joy, `turn_back` turns home. In the `bedroom`: `sleep` is the child asleep and the worried parent who reaches out to wake it and stops, `rest` is the same bed when the parent, relieved, draws the blanket up, takes the hands back and lets the child sleep", ("walk", "turn_back", "worry", "ask", "relief", "sleep", "rest")),
     "turn_sign": ("a person (`look`) who turns a hanging sign round until its `text` (CLASSES SUSPENDED, OFFICE OPEN) faces the viewer: somebody decides", ("turn",)),
     "two_towns": ("two small town halls side by side, each named LGU and with its own sign: one town decides one thing and the next another. `text` holds both signs with a slash between them (CLASSES SUSPENDED / NOT SUSPENDED), each at most 20 characters", ("differ",)),
@@ -81,5 +82,5 @@ def catalogue(extra: dict[str, dict] | None = None) -> dict:
     more = {**built(), **(extra or {})}
     places = {**PLACES, **{n: m["about"] for n, m in more.items() if m["type"] == "place"}}
     objects = {n: {"about": about, "own_actions": list(own)} for n, (about, own) in OBJECTS.items()}
-    objects |= {n: {"about": m["about"], "own_actions": ["count"] if m.get("moves") else [], "carries_text": bool(m.get("has_text")), **({"levels": m["levels"]} if m.get("levels") else {})} for n, m in more.items() if m["type"] == "object"}
+    objects |= {n: {"about": m["about"], "own_actions": (["count"] if m.get("moves") else []) + (list(FEEL) if m.get("code", "").count("k.person(") == 1 else []), "carries_text": bool(m.get("has_text")), **({"levels": m["levels"]} if m.get("levels") else {})} for n, m in more.items() if m["type"] == "object"}
     return {"places": places, "objects": objects, "actions_for_any_object": list(ACTIONS), "cameras": CAMERAS}

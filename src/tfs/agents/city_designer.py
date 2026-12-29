@@ -430,6 +430,12 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
             for name, text in (("text", o.text), ("label", o.label), ("stamp", o.stamp), ("line", o.lines), *(("row", r) for r in o.rows)):
                 if len(text) > MOST[name] and (o.kind, name) != ("two_towns", "text"):      # two signs, each measured above
                     out.append(f"{it} {name} is {len(text)} characters, and at most {MOST[name]} fit")
+    felt = [(n + 1, o.action) for n, s in enumerate(d.shots) for o in s.things if has_person(o.kind, extra) and o.kind != "pupils"]
+    if len(felt) > 4:                                        # the weakest part of two Shorts running: one sad face, arms hanging (2026-12-29)
+        if len({a for _, a in felt} - set(library.ACTIONS)) < 4:
+            out.append(f"the person does nearly the same thing in every picture ({', '.join(f'shot {n}: {a}' for n, a in felt)}): at least four different things are felt or done in one Short, each fitting its line (`look_down`, `worry`, `stunned` at the biggest number, `slump`, `relief`, `walk`, `go_in`)")
+        if still := [n for n, a in felt if a in ("land", "count")][2:]:
+            out.append(f"shots {', '.join(map(str, still))}: the person only stands there (`land`): give each a feeling or an act of its own; at most two such pictures are allowed")
     run = 0
     for n, s in enumerate(d.shots):
         run = 0 if s.place in ("office", "chamber") or any(has_person(o.kind, extra) or o.kind == "turn_sign" for o in s.things) else run + 1

@@ -40,7 +40,7 @@ Choose:
 - `surprise`: how small the thing is that all this pay buys, or that this is only its asking price: whichever a viewer can picture best.
 - `turn`: the one step that makes it far bigger for the same person (the whole lot instead of one metre), with the dossier's sum. This is the peak of the feeling.
 - `cost`: what those years are for a family (rice, rent, a child's school), as a picture and never as a figure the dossier lacks.
-- `do_next`: the viewer finds their own pay on the board. `board_rows`: a day's pay and its time (`P1,000 A DAY: 1.8 YEARS`), from the dossier's own table.
+- `do_next`: the viewer finds their own pay on the board. `board_rows`: a day's pay and its time (`P1,000: 1.8 YEARS`, with DAILY PAY in the board's title, so that every row stays on one line), from the dossier's own table.
 - `opening` puts the case into the question, so that nobody hears a pay that is not theirs (`Minimum wage earner ka, P755 isang araw?`). The pay is named, the person is never labelled by it twice: a bare `Minimum wage ka?` said again at the end points a finger.
 - `last_line`: back to the person of the opening, in dignity and never in pity, true as it stands. Best is one day of their work as a thing they hold every day, when the dossier has that sum (`Buong araw kang magtatrabaho, para sa lupang mas maliit pa sa ID mo.`). It is never the answer said again. No call for anger at the people who own the thing; they are not the story.
 - An asking price is always called one (`hinihinging presyo`), never what it sold for or what it is worth.

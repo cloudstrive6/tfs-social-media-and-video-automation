@@ -44,6 +44,7 @@ Return `code`, one arrow function `(k, o) => { ...; return g; }`, and `moves` (t
   benches facing each other: the near one is behind the camera.
 - A thing that lies on the ground (a marked square, a plot, a mat) is as deep as it is wide (this one may be 7 by 7), with no slab or raised rim under it: a bright flat outline, a surface of its own inside (grass for land), and a corner peg on each corner.
   Put a `k.person` standing inside it when its size is the point: nothing else shows how large it is. It never carries words.
+- Numbers in the brief about size (one twentieth of its side, three tenths of the card) are exact: work them out in your code, and keep a tiny figure or tile visible with a bright colour, never by drawing it larger.
 - Rounded, matt and simple, like painted wooden models. No thin wires, nothing floating
   unless the brief says it floats (then let rain, a pole or a soft shadow shape tie it to the ground), no two faces in the same plane.
 - Movement, when it helps: `g.act = (q, t) => { ... }` with q from 0 to 1 at its moment, and `g.idle = t => { ... }` for a

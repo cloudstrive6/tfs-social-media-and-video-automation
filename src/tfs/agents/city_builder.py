@@ -67,6 +67,8 @@ def _spec(item: dict) -> tuple[dict, list[float]]:
                              "mark": "", "colour": "red", "from": 1, "to": 9, "look": "staff"}
     views = ([("rooftop", "orbit", [name]), ("desk", "push", [name]), ("street", "slide", ["person", name])] if item["type"] == "object"
              else [(name, "wide", []), (name, "push", ["person"]), (name, "slide", ["clock"])])
+    if re.search(r"\bflat\b|\blying\b|\blies\b|\bfrom above\b", f"{item.get('about', '')} {item['name']}", re.I) and item["type"] == "object":
+        views[1] = ("desk", "top", [name])                     # a card on its back is known only from above
     top = item.get("levels", 0)
     for n, (place, camera, things) in enumerate(views):
         shots.append({"place": place, "camera": camera, "t0": n * 2.0, "t1": n * 2.0 + 2, "source": "", "objects": [thing(k, n * 2.0) | ({"to": (1, (top + 1) // 2, top)[n]} if top and k == name else {}) for k in things]})

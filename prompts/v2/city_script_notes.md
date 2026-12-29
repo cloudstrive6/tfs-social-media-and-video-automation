@@ -17,6 +17,7 @@ This Short is filmed as a small model city at night, and these notes come before
   6. the last line given with the question, condition and all, tied back to the opening. What the person watches for and until when is said just before the board, with the turn.
 - By the 14th second everybody else is given a reason to stay: in the breath of the answer or right after it, a few words say that the list is coming (`May listahan mamaya para sa mas malaking anak.`, `Mamaya, hanapin mo yung sahod mo.`).
   The answer is out early, and without this the viewers it does not concern leave there.
+- When `Kind of story` is `price`, the board comes right after the answer and its surprise, before the turn, so the biggest number runs straight into the last line. The first line also says where that wage counts (`Minimum wage earner ka sa Metro Manila`).
 - When `Kind of story` is `price`: the plain answer after the question is the time or the amount itself (`Mahigit dalawang taon.`), the turn makes it far bigger for the same person, and the board lists other people's pay
   (`Hindi minimum? Hanapin mo yung sahod mo sa listahang ito, at i-screenshot mo.`). Say a big figure once, rounded the way people talk (`halos three thousand years`). An asking price is said as one (`hinihinging presyo`).
 - Let the feeling move with it: worry at the start, a breath of hope at the answer, doubt again at the turn, calm at the end. Talk to the person, never about "ang mga magulang".

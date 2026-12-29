@@ -50,7 +50,7 @@ export function road(scene,pts,w=4,col=C.amber){const c=new T.CatmullRomCurve3(p
 export function lamps(scene0,curve,n,off=3){const scene={add:(...o)=>o.forEach(x=>{x.userData.lamp=true;scene0.add(x)})};const pm=mat('#0a0f1a'),gm=new T.MeshBasicMaterial({color:new T.Color('#ffe2b0').multiplyScalar(1.25)});for(let i=0;i<n;i++)for(const s of[-1,1]){const p=curve.getPointAt((i+.5)/n),t=curve.getTangentAt((i+.5)/n);const x=p.x-t.z*off*s,z=p.z+t.x*off*s;scene.add(cyl(.07,.09,2.6,pm,[x,1.3,z],undefined,8),mesh(new T.SphereGeometry(.26,12,8),gm,[x,2.75,z]))}}
 // generic figure with a plain drawn face (two dots, brows, a line for a mouth), nobody's likeness; barong or staff polo.
 // mood(k): -1 worried, 0 calm, 1 relieved. arm(side, x, z): a pose; walk() leaves an arm that is posed alone.
-export function person(kind='barong',wear=''){const g=new T.Group(),skin=mat('#a9714b',{emissive:'#a9714b',emissiveIntensity:.16}),head=new T.Group(),dark=mat('#17100c'),top=mat(wear||(kind=='barong'?'#e9dfc6':kind=='terno'?'#7d9bb8':'#27406e'),{roughness:.6}),tr=mat('#141b2b'),hair=mat('#15110f');
+export function person(kind='barong',wear=''){const g=new T.Group();g.figure=true;const skin=mat('#a9714b',{emissive:'#a9714b',emissiveIntensity:.16}),head=new T.Group(),dark=mat('#17100c'),top=mat(wear||(kind=='barong'?'#e9dfc6':kind=='terno'?'#7d9bb8':'#27406e'),{roughness:.6}),tr=mat('#141b2b'),hair=mat('#15110f');
   g.add(mesh(new T.CapsuleGeometry(.52,.95,6,16),top,[0,1.95,0]),head);head.position.y=2.8;head.add(mesh(new T.SphereGeometry(.46,24,16),skin,[0,.4,0]),mesh(new T.SphereGeometry(.485,24,12,0,7,0,1.5),hair,[0,.43,-.03],[-.42,0,0]));
   const eyes=[-1,1].map(s=>mesh(new T.SphereGeometry(.056,10,8),dark,[s*.165,.4,.425])),brows=[-1,1].map(s=>mesh(new T.BoxGeometry(.17,.036,.04),dark,[s*.17,.535,.435])),lips=mesh(new T.TorusGeometry(.1,.02,6,14,Math.PI),dark,[0,.215,.425]);for(const x of[...eyes,...brows,lips]){x.castShadow=false;head.add(x)}
   g.mood=k=>{brows.forEach((b,i)=>{b.rotation.z=(i?1:-1)*Math.min(0,k)*.5;b.position.y=.535+Math.abs(k)*.02});lips.scale.y=Math.abs(k)<.12?.12:k>0?-k*1.05:-k*.8;lips.position.y=.215-Math.min(0,k)*-.05+Math.max(0,k)*.03};g.mood(0);
@@ -62,6 +62,14 @@ export function person(kind='barong',wear=''){const g=new T.Group(),skin=mat('#a
   const held=[false,false];g.arm=(s,x,z)=>{held[s<0?0:1]=true;L[s<0?1:3].rotation.set(x,0,z)};
   g.raise=k=>{L[3].rotation.z=lerp(.16,2.7,k)};
   const step=kind=='terno'?.2:.55;g.walk=p=>{L[0].rotation.x=Math.sin(p)*step;L[2].rotation.x=-Math.sin(p)*step;if(!held[0])L[1].rotation.x=-Math.sin(p)*.45;if(!held[1])L[3].rotation.x=Math.sin(p)*.45;g.position.y=Math.abs(Math.cos(p))*.06};return g}
+// what a figure can feel: whole-body poses, for the library's person and for the one inside an item built for a script (2026-12-29:
+// the same sad face with hanging arms in every picture was the weakest part of two Shorts running)
+export function acts(p){const rx=p.rotation.x,lean=k=>{p.rotation.x=rx+k};return {
+  worry:(k,t)=>{p.mood(-k);p.arm(1,-1.82*k,-.5*k);p.nod(.14*k,Math.sin(t*2.6)*.14*k,.1*k)},
+  relief:k=>{p.mood(lerp(-1,1,k));p.arm(1,-.4*Math.sin(Math.PI*k),.16);p.nod(-.1*k)},
+  look_down:(k,t)=>{p.mood(-.6*k);p.nod(.62*k,Math.sin(t*1.6)*.12*k);lean(.1*k);for(const s of[-1,1])p.arm(s,-.12*k,s*(.16+.42*k))},
+  stunned:(k,t)=>{const q=Math.min(1,k*2.2);p.mood(-q);p.nod(-.2*q,Math.sin(t*3)*.05*q);lean(-.09*q);for(const s of[-1,1])p.arm(s,-2.95*q,s*(.16-.32*q))},
+  slump:(k,t)=>{p.mood(-k);p.nod(.5*k,Math.sin(t*1.2)*.05*k,.07*k);lean(.2*k);for(const s of[-1,1])p.arm(s,-.34*k,s*(.16-.12*k))}}}
 // a school bag whose straps lie on the body: from the bag over the shoulder, down the chest and back under the arm
 export function pack(p,colour='#c8402f'){const m=mat(colour),dark=mat(new T.Color(colour).multiplyScalar(.72));p.add(box(1,1.25,.56,m,[0,2.02,-.78],undefined,.18),box(.7,.5,.16,dark,[0,1.8,-1.08],undefined,.08));
   for(const s of[-1,1]){const c=new T.CatmullRomCurve3([[.27,2.42,-.56],[.27,2.74,-.36],[.27,2.88,-.02],[.27,2.76,.31],[.28,2.42,.45],[.3,2.05,.44],[.38,1.72,.37],[.53,1.55,.06],[.42,1.55,-.52]].map(([x,y,z])=>new T.Vector3(s*x,y,z)));p.add(mesh(new T.TubeGeometry(c,40,.07,8),dark))}return p}

@@ -232,7 +232,7 @@ def off_focus(script: Script, f: Focus, dossier: str = "") -> list[str]:
         out.append(f"the turn is gone: after the answer, a line that opens with `Pero` makes the story bigger or turns it round: {f.turn!r}. Narrow it until it is true, and never leave it out")
     elif f.about == "price" and after and not re.search(r"\d|\b(?:libo|thousand|hundred|daan|milyon|million)", whole[after.start():].split("listahan")[0]):
         out.append(f"the turn has lost its amount, and it is the peak of the story: {f.turn!r}. Narrow it until it is true, and never leave the amount out")
-    if q >= 0 and not LIST_COMES.search(whole[q:after.start() if after else None]):
+    if q >= 0 and not any(x.search(whole[q:after.start() if after else None]) for x in (LIST_COMES, KEEP)):      # or the list itself, already there
         out.append("everybody the answer does not concern leaves after it: before the turn, a few words say the list is coming (`Mamaya, may listahan para sa ibang sahod.`)")
     if (m := LOOSE_HOUR.search(whole)) and re.search(r"\bnot later than\b|\bno later than\b|\bdeadline\b|\bbago\b|\bby \d", dossier or "deadline", re.I):
         out.append(f"{m.group()!r}: a listener cannot tell whether that hour is the earliest or the latest. A deadline is said as one, with who acts: `Kung pang-umaga yung pasok, dapat mag-announce si mayor bago mag-four thirty AM.`")

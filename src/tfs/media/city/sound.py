@@ -14,7 +14,7 @@ from .. import sfx_v2 as fx
 
 SR = fx.SR
 GAP = 0.3                                                     # seconds between two sounds, at least (rain does not count)
-SLOW = {"sleep", "rest", "worry", "ask", "relief", "turn", "stop_below", "pass_line", "leave", "cheer", "turn_back", "decide"}
+SLOW = {"go_in", "look_down", "slump", "sleep", "rest", "worry", "ask", "relief", "turn", "stop_below", "pass_line", "leave", "cheer", "turn_back", "decide"}
 COUNTS = {"calendar", "coins", "clock", "bars", "board"}
 
 
