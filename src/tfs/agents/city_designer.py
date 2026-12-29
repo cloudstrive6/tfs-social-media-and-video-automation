@@ -161,7 +161,12 @@ def opens(d: CityDesign) -> bool:
     return len(d.shots) > 5
 
 
-def opening_problems(d: CityDesign) -> list[str]:
+def has_person(kind: str, extra: dict[str, dict] | None) -> bool:
+    """A person of the library, or an item built for this script with one standing in it."""
+    return kind in PEOPLE or "k.person(" in ((extra or {}).get(kind) or {}).get("code", "")
+
+
+def opening_problems(d: CityDesign, extra: dict[str, dict] | None = None) -> list[str]:
     """The first three pictures: what each must show. Their cameras are set by code (`cameras`)."""
     if not opens(d):
         return []
@@ -172,7 +177,7 @@ def opening_problems(d: CityDesign) -> list[str]:
             out.append(f"shot {n + 1}: the first three shots have the `role` money, gap and stakes, in that order")
         if role == "money" and (not s.things or all(words(o) for o in s.things)):
             out.append(f"{at}: show the most striking picture of the story, happening, never a paper, a sign, a phone or an empty place")
-        if role == "stakes" and not any(o.kind in PEOPLE for o in s.things):
+        if role == "stakes" and not any(has_person(o.kind, extra) for o in s.things):
             out.append(f"{at}: show the person who loses if the answer is wrong (`family` or `person`), feeling it")
         if any(o.action in ANSWERS for o in s.things):
             out.append(f"{at}: it gives the answer or the relief away. The opening only asks: keep that action for later")
@@ -296,7 +301,7 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
     with_family = [any(o.kind == "family" for o in s.things) for s in d.shots]
     if len(ids) > 3 and any(with_family[:3 if opens(d) else 1]) and not any(f for k, (f, s) in enumerate(zip(with_family, d.shots)) if (k > 2 or not opens(d)) and s.script_scene not in (ids[0], ids[-1])):
         out.append("the family opens the story and is then forgotten: bring them back in a middle scene, where the rule touches them (`walk`, `turn_back`, `ask`, `sleep`)")
-    out += opening_problems(d)
+    out += opening_problems(d, extra)
     start = len(OPENING) if opens(d) else 1
     first, lastly = [o for s in d.shots[:start] for o in s.things if o.kind == "family"], [o for o in d.shots[-1].things if o.kind == "family"]
     told_levels: dict[str, set] = {}
@@ -341,6 +346,8 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
             out.append(f"{at}: the camera {s.camera!r} is for the first three shots only")
         if n and s.place == d.shots[n - 1].place and s.elsewhere == d.shots[n - 1].elsewhere and s.camera == d.shots[n - 1].camera:
             out.append(f"{at} has the same place and camera as the shot before it: change one")
+        if (own := [o.kind for o in s.things if o.kind not in PEOPLE and has_person(o.kind, extra)]) and any(o.kind in ("person", "family") for o in s.things):
+            out.append(f"{at}: {own[0]!r} already has its person in it, and the same one stands beside it a second time: take the `person` or `family` out")
         if not s.cue and n and d.shots[n - 1].script_scene == s.script_scene:
             out.append(f"{at} needs a `cue`: only the first shot of a script scene starts with the scene")
         if len(s.things) > THINGS or sum(bool(o.label) for o in s.things) > 2:
@@ -425,7 +432,7 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
                     out.append(f"{it} {name} is {len(text)} characters, and at most {MOST[name]} fit")
     run = 0
     for n, s in enumerate(d.shots):
-        run = 0 if s.place in ("office", "chamber") or any(o.kind in PEOPLE | {"turn_sign"} for o in s.things) else run + 1
+        run = 0 if s.place in ("office", "chamber") or any(has_person(o.kind, extra) or o.kind == "turn_sign" for o in s.things) else run + 1
         if run == ALONE + 1:
             out.append(f"shots {n + 1 - ALONE} to {n + 1} show nobody, and at most {ALONE} in a row may: put the people of the line in one of them, doing something (`pupils`, `family`, `person`)")
     most = max(2, math.ceil(len(d.shots) / 3))

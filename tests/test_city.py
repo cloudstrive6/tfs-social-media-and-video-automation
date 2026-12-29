@@ -148,6 +148,16 @@ def test_a_thing_right_in_all_but_its_words_is_kept_with_a_label(tmp_path, monke
     assert cd.without_new(d, {"square_meter_mark": "house"}).shots[1].things[0].label == ""
 
 
+def test_the_same_person_never_stands_in_a_picture_twice():
+    d, plot = good(), {"square_plot": {"name": "square_plot", "type": "object", "about": "x", "code": "(k, o) => { const g = new k.T.Group(); g.add(k.person('staff')); return g; }"}}
+    d.shots[1].things = [cd.Thing(kind="square_plot"), cd.Thing(kind="person", action="worry")]
+    assert any("a second time" in p for p in cd.shape_problems(d, script(), plot))
+    d.shots[1].things.pop()
+    assert cd.has_person("square_plot", plot) and not cd.has_person("square_plot", {}) and cd.has_person("family", None)
+    assert not any("a second time" in p for p in cd.shape_problems(d, script(), plot))
+    assert "lies flat and is seen from its edge" in (Path(cd.__file__).parents[3] / "engine/runtime/city/city.js").read_text(encoding="utf-8")
+
+
 def test_more_than_four_new_items_are_refused():
     d = good()
     d.new = [_new().model_copy(update={"name": n * 3}) for n in "abcde"]
