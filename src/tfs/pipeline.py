@@ -1377,6 +1377,9 @@ def _publish_due() -> int:
     from .publish.unclear import MAYBE, Unclear
     done = 0
     for post in db.queued_posts():
+        if post["id"] in _sent:                          # sent on an earlier pass, only its record didn't save: before any other check
+            _record(post, *_sent[post["id"]])
+            continue
         if not _due(post):
             continue
         held = db.get_item(post["item_id"])
@@ -1390,9 +1393,6 @@ def _publish_due() -> int:
             continue
         if now() - datetime.fromisoformat(post["slot_at"]) > timedelta(hours=6):
             db.finish_post(post["id"], "skipped", error="missed slot by >6h")
-            continue
-        if post["id"] in _sent:                          # sent on an earlier pass, only its record didn't save
-            _record(post, *_sent[post["id"]])
             continue
         try:                                             # only the send: nothing after it may call the post failed
             status, remote_id = _publish_one(post)

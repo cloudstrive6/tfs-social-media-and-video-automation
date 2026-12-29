@@ -399,3 +399,14 @@ def test_instagram_direct_does_not_retry_an_unclear_answer(monkeypatch):
     with pytest.raises(Unclear):
         meta._publish("1", "c")
     assert len(seen) == 1
+
+
+def test_a_late_save_is_not_turned_into_a_missed_slot(monkeypatch):
+    db, pipeline, sent, went = one_post(monkeypatch)
+    row = db.queued_posts()[0]
+    with db.conn() as c:
+        c.execute("UPDATE posts SET slot_at=?", ((now() - timedelta(hours=7)).isoformat(),))
+    monkeypatch.setattr(pipeline, "_sent", {row["id"]: ("submitted", "r1", "")})
+    monkeypatch.setattr(pipeline, "_publish_one", lambda p: pytest.fail("sent again"))
+    pipeline._publish_due()
+    assert db.posts_for_item("it1")[0]["status"] == "submitted"
