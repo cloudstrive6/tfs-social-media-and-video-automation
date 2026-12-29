@@ -553,7 +553,7 @@ def test_carousels_go_to_tiktok_photos_and_threads(data_dir, monkeypatch):
 
     monkeypatch.setattr(postforme, "_call", fake_call)
     monkeypatch.setattr(postforme, "account_id", lambda p: "acct")
-    monkeypatch.setattr(postforme.requests, "put", lambda *a, **k: type("R", (), {"raise_for_status": lambda s: None})())
+    monkeypatch.setattr(postforme.requests, "put", lambda *a, **k: type("R", (), {"status_code": 200})())
     slides = []
     for i in range(3):
         f = data_dir / f"slide{i}.jpg"

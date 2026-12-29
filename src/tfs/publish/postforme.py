@@ -6,7 +6,9 @@ Post for Me also hosts the media and holds each post until `scheduled_at`.
 """
 from __future__ import annotations
 
+import logging
 import mimetypes
+import time
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -15,7 +17,15 @@ import requests
 
 from ..config import env, now, require_env
 
+log = logging.getLogger(__name__)
 API = "https://api.postforme.dev/v1"
+
+# A dropped upload is tried again, never a post. Every number here is a hard cap.
+UPLOAD_TRIES = 3               # tries for one file in all, the first one included
+UPLOAD_WAITS = (5, 20)         # seconds before try 2 and try 3
+UPLOAD_STALL = 300             # seconds a try may stand still before it counts as dropped
+UPLOAD_BUDGET = 600            # no new try starts once a file has taken this many seconds
+BUSY = {500, 502, 503, 504}    # the service's own passing faults; a refusal (4xx) stops at once
 
 # our platform key -> (Post for Me platform, placement)
 PLATFORMS = {
@@ -51,10 +61,20 @@ def _headers(platform: str | None = None) -> dict:
     return {"Authorization": f"Bearer {_key(platform)}", "Content-Type": "application/json"}
 
 
+class ApiError(RuntimeError):
+    """A reply of 400 or more. `status` lets upload() tell a passing fault from a refusal."""
+
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.status = status
+
+
 def _call(method: str, path: str, platform: str | None = None, **kw) -> dict:
+    """One request, sent once. Never add a retry here: it also carries POST /social-posts, where an error can come
+    back after the post was made, so sending it again could publish twice."""
     r = requests.request(method, f"{API}{path}", headers=_headers(platform), timeout=60, **kw)
     if r.status_code >= 400:
-        raise RuntimeError(f"Post for Me {method} {path}: {r.status_code} {r.text[:500]}")
+        raise ApiError(f"Post for Me {method} {path}: {r.status_code} {r.text[:500]}", r.status_code)
     return r.json()
 
 
@@ -73,14 +93,40 @@ def account_id(platform: str) -> str:
     return (ours or connected)[0]["id"]
 
 
-def upload(path: Path, platform: str | None = None) -> str:
-    """Upload a local file to Post for Me's storage and return its public media URL."""
+def _upload_once(path: Path, platform: str | None) -> str:
     urls = _call("POST", "/media/create-upload-url", platform)
     content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    with path.open("rb") as f:
-        r = requests.put(urls["upload_url"], data=f, headers={"Content-Type": content_type}, timeout=1800)
-    r.raise_for_status()
+    with path.open("rb") as f:                     # opened per try, so every try sends the file from its first byte
+        r = requests.put(urls["upload_url"], data=f, headers={"Content-Type": content_type}, timeout=UPLOAD_STALL)
+    if r.status_code >= 400:                       # our own words: the signed upload link stays out of the public log
+        raise ApiError(f"Post for Me storage refused the file: {r.status_code}", r.status_code)
     return urls["media_url"]
+
+
+def upload(path: Path, platform: str | None = None) -> str:
+    """Upload a local file to Post for Me's storage and return its public media URL.
+
+    A passing fault (500, 502, 503, 504, a dropped connection, a timeout) is tried again, UPLOAD_TRIES in all.
+    This only stores a file: nothing is published until create_post() sends its one request, and that request names
+    only the URL returned here. A file left behind by a failed try belongs to no post."""
+    start = time.monotonic()
+    for attempt in range(1, UPLOAD_TRIES + 1):
+        try:
+            return _upload_once(path, platform)
+        except ApiError as e:
+            if e.status not in BUSY:
+                raise
+            error = e
+        except (requests.ConnectionError, requests.Timeout) as e:
+            error = RuntimeError(f"Post for Me upload: {type(e).__name__}")      # its own text holds the link
+        if attempt == UPLOAD_TRIES:
+            break
+        wait = UPLOAD_WAITS[attempt - 1]
+        if time.monotonic() - start + wait > UPLOAD_BUDGET:
+            break
+        log.warning("upload try %d of %d failed (%s); next try in %d s", attempt, UPLOAD_TRIES, error, wait)
+        time.sleep(wait)
+    raise RuntimeError(f"{error} (upload gave up after {attempt} of {UPLOAD_TRIES} tries; nothing was posted)")
 
 
 def create_post(platform_key: str, caption: str, media: list[Path], slot: datetime, *,
