@@ -1372,3 +1372,28 @@ def test_a_first_listener_rewords_a_stiff_line_and_a_wording_that_breaks_a_rule_
     done = pipeline._by_ear({"id": "x"}, tmp_path, "", s, NS(on_screen_hook_text=""), f)
     assert [x.text for x in done.scenes] == ["Wala nang pasok. [S4]", "Grade 3 siya? Patulugin mo muna siya."]
     assert asked[0] == [] and "not always" in asked[1] and asked[2] == []
+
+
+def test_a_story_about_a_price_is_answered_with_the_amount_and_a_rule_is_not():
+    from tfs.agents import writers
+    from tfs.models import Focus, Script
+    f = Focus(about="price", person="a minimum wage worker on the way home", person_words="minimum wage", question="Ilang taong sahod mo ang isang metro kuwadrado?", answer="Mahigit dalawang taon.",
+              surprise="Hindi kasya ang isang kama.", turn="Pero ang buong lote, halos three thousand years.", do_next="Hanapin ang sahod mo.", opening="Minimum wage ka?", last_line="Bukas, papasok ka ulit.",
+              cost="Baka wala nang matira.", rule_from="", source="S1", board_title="YEARS OF PAY, 1 SQ METER", board_rows=["P755 A DAY: 2.3 YEARS", "P1,000 A DAY: 1.8 YEARS"])
+    assert writers.focus_problems(f) == [] and "Kind of story: price" in writers.focus_text(f)
+    assert writers.focus_problems(f.model_copy(update={"about": "gossip"}))
+    base = script()
+    texts = ["Minimum wage ka? Tingnan mo ang lupang ito.", "Ilang taong sahod mo ang isang metro kuwadrado?", "Mahigit dalawang taon, kahit wala kang gastusin.", "Mamaya, hanapin mo ang sahod mo.",
+             "Pero ang buong lote? Halos three thousand years.", "Hindi minimum wage? I-screenshot mo itong listahan.", "Bukas, papasok ka ulit."]
+    one = Script(**{**base.model_dump(), "scenes": [{**base.scenes[0].model_dump(), "id": i + 1, "text": x} for i, x in enumerate(texts)]})
+    asked = lambda g: [x for x in writers.off_focus(one, g) if "not answered at once" in x]
+    one.scenes[0].text = "Minimum wage ka, at pauwi na."
+    assert asked(f) == [] and asked(f.model_copy(update={"about": "rule"}))
+    one.scenes[2].text = "Isipin mo muna ito."
+    assert asked(f)
+
+
+def test_the_bright_ring_is_gone_while_a_number_card_is_up():
+    from tfs.agents import city_designer as cd
+    city = Path(cd.__file__).parents[3] / "engine/runtime/city"      # it ran through the words under 4:30 AM like a line that strikes them out
+    assert "ring.visible = !s.card" in (city / "city.js").read_text(encoding="utf-8") and ", ring};" in (city / "places.js").read_text(encoding="utf-8")

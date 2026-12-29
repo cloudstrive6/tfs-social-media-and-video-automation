@@ -15,6 +15,10 @@ This Short is filmed as a small model city at night, and these notes come before
   4. the turn: the one case in which this same person's answer changes, begun as something that happens to them now (`Pero paano kung Signal No. 1 lang?`). When it is the case where nothing is up, one word covers it (`Pero pag baha lang, walang signal o warning, hindi automatic.`), never a list of warnings; no sentence of the Short is over 18 words;
   5. the board, handed to everybody else in one short line (`Mas malaki na yung anak mo? I-screenshot mo itong listahan.`). Its rows are never read aloud, and no group or level on it is named in the voice;
   6. the last line given with the question, condition and all, tied back to the opening. What the person watches for and until when is said just before the board, with the turn.
+- By the 14th second everybody else is given a reason to stay: in the breath of the answer or right after it, a few words say that the list is coming (`May listahan mamaya para sa mas malaking anak.`, `Mamaya, hanapin mo yung sahod mo.`).
+  The answer is out early, and without this the viewers it does not concern leave there.
+- When `Kind of story` is `price`: the plain answer after the question is the time or the amount itself (`Mahigit dalawang taon.`), the turn makes it far bigger for the same person, and the board lists other people's pay
+  (`Hindi minimum? Hanapin mo yung sahod mo sa listahang ito, at i-screenshot mo.`). Say a big figure once, rounded the way people talk (`halos three thousand years`). An asking price is said as one (`hinihinging presyo`).
 - Let the feeling move with it: worry at the start, a breath of hope at the answer, doubt again at the turn, calm at the end. Talk to the person, never about "ang mga magulang".
 - Never credit a level or an hour to a paper that did not set it. When the dossier says an order left the levels to its guidelines, say `sa bagong guidelines` or `sa bagong rules`.
 - It is heard once and nobody can go back. Every sentence has its own verb and names its own subject: never `Sa ulan, orange hanggang high school`, `Kung wala, ...` or `hanggang 4:30 ang LGU`, always who does what

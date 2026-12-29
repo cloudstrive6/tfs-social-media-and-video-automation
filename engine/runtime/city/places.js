@@ -103,7 +103,7 @@ function classroom() {                                     // a blackboard and r
 }
 function rooftop() {                                       // nothing but the object and the city: for ideas that have no place
   const s = stage({c: '#ffe3bf', i: 2.2, p: [-26, 46, 40], r: 34}, 1.15); sky(s); K.city(s, (x, z) => z < -30 || Math.abs(x) > 40, 11); s.add(box(420, .1, 420, mat('#141d30'), [0, -6, 0]), cyl(17, 17.6, 6, mat('#22304c'), [0, -3, 0], undefined, 64), mesh(new T.TorusGeometry(16.4, .16, 8, 96), glow(C.amber, .8), [0, .06, 0], [Math.PI / 2, 0, 0]), cyl(9, 9.3, .5, mat('#2c3d5f'), [0, .25, 0], undefined, 64)); const ring = mesh(new T.TorusGeometry(9.1, .1, 8, 80), glow(C.amber, .9), [0, .5, 0], [Math.PI / 2, 0, 0]); s.add(ring);
-  return {scene: s, at: [0, .52, 0], size: 1, box: new T.Box3(new T.Vector3(-12, 0, -9), new T.Vector3(12, 12, 9)), tick: t => ring.material.emissiveIntensity = .8 + .3 * Math.sin(t * 2.4)};
+  return {scene: s, at: [0, .52, 0], size: 1, box: new T.Box3(new T.Vector3(-12, 0, -9), new T.Vector3(12, 12, 9)), tick: t => ring.material.emissiveIntensity = .8 + .3 * Math.sin(t * 2.4), ring};
 }
 function chamber() {                                       // 24 desks in two rows; `lit` of them glow and stay lit
   const s = stage({c: '#ffe3bf', i: 2.6, p: [-14, 40, 26], r: 40}, 1.5, '#0b1220'), w = wood(), seats = []; s.add(box(90, .2, 90, mat('#3c4a6b'), [0, -.1, 10]), box(70, 34, 1, mat('#6b3f26'), [0, 17, -21])); for (let i = 0; i < 18; i++) s.add(box(.35, 34, .5, mat('#8a5634'), [-32 + i * 3.8, 17, -20.3]));

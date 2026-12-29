@@ -76,6 +76,10 @@ tries too: never go back to one. `review_notes` are faults seen in the finished 
 - The second and third shots move the story on. They never write the hook again: the sleeping child, the uniform and bag that wait, the shut `gate`.
 - A case the narrator puts with `pag` or `kung` is never shown as if it were so today: a card says WHEN SIGNAL NO. 1 IS UP, never SIGNAL RAISED.
 - After good news the family looks relieved.
+- When the words say somebody is not there or need not go (`walang pasok`), they are never shown there: the empty classroom, or the child at home in bed. Nobody stands in the rain with a bag while the voice says to stay home.
+- The peak of the feeling (the turn, the big number) is the nearest shot of the Short: one face or one thing that fills the frame, with the camera `close` or `low`. Two shots with the same people, the same umbrella or the same pose never stand for two different lines.
+- A price story (`Kind of story` price, or a script about what something costs) shows the size of the thing beside a person: one square metre marked on the ground under the worker's own feet, then the whole lot from above. Pay is days on a `calendar` or a
+  stack that grows, never a heap of cash or a real note. The worker is shown with dignity: tired, thinking, going home, never begging. No owner, guard or rich family is shown, and nothing is said about them.
 - The `source` of the first shot is the one that backs the on-screen hook, not the most official one.
 - Vary the camera: at most half of the shots `push`.
 

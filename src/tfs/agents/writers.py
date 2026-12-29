@@ -140,7 +140,7 @@ def with_city_notes(item: dict, focus: Focus | None = None) -> dict:
 
 
 def focus_problems(f: Focus) -> list[str]:
-    out = []
+    out = [] if f.about in ("rule", "price") else ["`about` is rule or price"]
     if not 2 <= len(f.board_rows) <= 4 or any(len(r) > 34 or ":" not in r for r in f.board_rows):
         out.append("`board_rows` holds two to four rows, each CASE: RESULT in at most 34 characters")
     if len(f.board_title) > 28:
@@ -170,6 +170,7 @@ def focus(item: dict, dossier: str) -> Focus:
 
 def focus_text(f: Focus) -> str:
     return ("# The one question of this Short (chosen from the dossier; the dossier stays the only evidence)\n"
+            f"Kind of story: {f.about}\n"
             f"Person: {f.person}\nSaid as: {f.person_words}\nQuestion: {f.question}\nAnswer: {f.answer}\nSurprise: {f.surprise}\nTurn: {f.turn}\n"
             f"What they do next: {f.do_next}\nOpening: {f.opening}\nLast line, kept as it is: {f.last_line}\nWhat a wrong guess costs: {f.cost}\nThe rule comes from: {f.rule_from} [{f.source}]\n"
             f"On the board, shown and never read aloud: {f.board_title} | " + " | ".join(f.board_rows)
@@ -177,6 +178,8 @@ def focus_text(f: Focus) -> str:
 
 
 ANSWER = re.compile(r"\W*(?:wala|oo|hindi|meron|mayroon|may|puwede|pwede|bawal|libre)\b", re.I)
+AMOUNT = re.compile(r"\W*(?:(?:mga|halos|mahigit|higit|kulang|around|about|almost|more than)\s+)*(?:sa\s+)?(?:P?\d|isa|dalawa|tatlo|apat|lima|anim|pito|walo|siyam|sampu|"
+                    r"one|two|three|four|five|six|seven|eight|nine|ten|twelve)", re.I)      # a question about a price is answered with the amount
 KEEP = re.compile(r"\bi-?(?:screenshot|save|share|send)\b|\b(?:screenshot|nasa (?:board|listahan|larawan))\b", re.I)
 
 
@@ -208,7 +211,7 @@ def off_focus(script: Script, f: Focus, dossier: str = "") -> list[str]:
         out.append("nothing points to the board: one short line hands it to everybody else (`Mas malaki na yung anak mo? I-screenshot mo itong listahan.`)")
     elif all(len(t.split()) < 5 for t in board):
         out.append(f"{board[0]!r} does not say who the board is for: `Mas malaki na yung anak mo? I-screenshot mo itong listahan.`")
-    if (q := whole.find("?")) >= 0 and not ANSWER.match(whole[q + 1:]):
+    if (q := whole.find("?")) >= 0 and not (ANSWER.match(whole[q + 1:]) or f.about == "price" and AMOUNT.match(whole[q + 1:])):
         out.append(f"the question is not answered at once: the very next words are the plain answer (`Wala.` `Oo.` `Hindi pa.`), and then why, from this: {f.answer!r}. The surprise belongs in the same breath: {f.surprise!r}")
     for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\bNo\.", "No", " ".join(texts[:-1]))):
         if (m := LIVE.search(x)) and not re.search(r"\b(?:pag|kapag|kung|sakaling|halimbawa)\b", x[:m.start()], re.I):
