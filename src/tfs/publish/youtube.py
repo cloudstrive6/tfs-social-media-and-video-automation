@@ -94,7 +94,7 @@ def upload(video: Path, title: str, description: str, tags: list[str], publish_a
             failures += 1
             # YouTube makes the video when the last part is in, so an answer lost once the upload has begun (it has
             # its own address) can hide a finished video, whatever a later try says
-            lost = lost or (status >= 500 and getattr(request, "resumable_uri", "") is not None)
+            lost = lost or ((status >= 500 or status == 408) and getattr(request, "resumable_uri", "") is not None)
             if failures > 5 or status < 500:
                 if lost:
                     raise Unclear("YouTube", type(e).__name__) from e

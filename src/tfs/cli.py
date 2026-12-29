@@ -106,8 +106,8 @@ def main() -> None:
             for pid in ids:
                 db.retry_post(pid)
             if held:
-                print(f"NOT re-queued, they are out or may be: {held}. Check the platform; if a post isn't there, "
-                      "retry with checked:<post id>")
+                print(f"NOT re-queued, they are out or may be: {held}. Check the platform, and Post for "
+                      "Me or YouTube Studio for one held for later; if a post is in neither, retry with checked:<post id>")
             print(f"re-queued posts: {ids}")
             if state.enabled():
                 state.push()

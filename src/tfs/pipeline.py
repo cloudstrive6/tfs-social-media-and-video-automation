@@ -1331,8 +1331,8 @@ def reconcile() -> None:
         if not res:
             if late > timedelta(hours=3):
                 db.finish_post(post["id"], "failed", post["remote_id"], MAYBE + "no result from Post for Me after 3h")
-                notify.send(f"❌ {post['item_id']} → {post['platform']}: no result from Post for Me. It may be out: "
-                            f"check the platform first. Only if it isn't there: retry → checked:{post['id']}")
+                notify.send(f"❌ {post['item_id']} → {post['platform']}: no result from Post for Me. "
+                            f"It may be out. {_look_first(post)}")
             continue
         r = res[0]
         if r.get("success"):
@@ -1343,6 +1343,29 @@ def reconcile() -> None:
             db.finish_post(post["id"], "failed", post["remote_id"], str(r.get("error")))
             notify.send(f"❌ Publish failed: {post['item_id']} → {post['platform']}: {r.get('error')}\n"
                         f"Retry: GitHub → Actions → retry → {post['id']}")
+
+
+_sent: dict[int, tuple[str, str, str]] = {}      # sent in this run, but the record could not be saved yet
+
+
+def _record(post: dict, status: str, remote_id: str, error: str = "") -> None:
+    """Save what happened to a post that was sent. If that fails (a locked database), it is kept in memory and saved
+    on the next pass, so the row that still says queued is not sent again."""
+    _sent[post["id"]] = (status, remote_id, error)
+    try:
+        db.finish_post(post["id"], status, remote_id, error)
+        del _sent[post["id"]]
+    except Exception:
+        log.exception("%s: %s was sent (%s %s) but its record could not be saved", post["item_id"], post["platform"],
+                      status, remote_id)
+
+
+def _look_first(post: dict) -> str:
+    """How to check a post that may be out. One held for its slot is on no public page yet."""
+    held = ("the posts in Post for Me's dashboard" if _provider(post["platform"]) == "postforme"
+            else "YouTube Studio" if post["platform"].startswith("youtube") else "")
+    return (f"Check the platform{f' AND {held} (a post held for later shows only there)' if held else ''}. "
+            f"Only if it is in neither place: GitHub → Actions → retry → checked:{post['id']}")
 
 
 def publish_due() -> int:
@@ -1368,23 +1391,30 @@ def _publish_due() -> int:
         if now() - datetime.fromisoformat(post["slot_at"]) > timedelta(hours=6):
             db.finish_post(post["id"], "skipped", error="missed slot by >6h")
             continue
-        try:
+        if post["id"] in _sent:                          # sent on an earlier pass, only its record didn't save
+            _record(post, *_sent[post["id"]])
+            continue
+        try:                                             # only the send: nothing after it may call the post failed
             status, remote_id = _publish_one(post)
-            db.finish_post(post["id"], status, remote_id)
-            if status == "published":
-                _notify_live(post, remote_id)
-            done += 1
-            log.info("%s %s → %s (%s)", status, post["item_id"], post["platform"], remote_id)
+        except Unclear as e:                             # it may be out: `tfs retry` refuses it until it is checked
+            log.exception("no clear answer")
+            _record(post, "failed", "", MAYBE + str(e))
+            notify.send(f"? May have gone out: {post['item_id']} → {post['platform']}: {e}\n{_look_first(post)}")
+            continue
         except Exception as e:
             log.exception("publish failed")
-            if isinstance(e, Unclear):                   # it may be out: `tfs retry` refuses it until it is checked
-                db.finish_post(post["id"], "failed", error=MAYBE + str(e))
-                notify.send(f"? May have gone out: {post['item_id']} → {post['platform']}: {e}\nCheck the platform "
-                            f"first. Only if it isn't there: GitHub → Actions → retry → checked:{post['id']}")
-                continue
             db.finish_post(post["id"], "failed", error=str(e))
             notify.send(f"❌ Publish failed: {post['item_id']} → {post['platform']}: {e}\n"
                         f"Retry: GitHub → Actions → retry → {post['id']}")
+            continue
+        done += 1
+        log.info("%s %s → %s (%s)", status, post["item_id"], post["platform"], remote_id)
+        _record(post, status, remote_id)
+        if status == "published":
+            try:
+                _notify_live(post, remote_id)
+            except Exception:                            # the post is out, whatever happens to the message
+                log.exception("live message failed")
     try:
         reconcile()
     except Exception:

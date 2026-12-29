@@ -220,7 +220,7 @@ def tube(monkeypatch, steps, began=True, thumb=None):
 
 
 @pytest.mark.parametrize("steps,began,unclear,tries", [
-    ([OSError("eof")], True, True, 6), ([HttpError(503)], True, True, 6), ([OSError("eof"), HttpError(404)], True, True, 2),
+    ([OSError("eof")], True, True, 6), ([HttpError(503)], True, True, 6), ([OSError("eof"), HttpError(404)], True, True, 2), ([HttpError(408)], True, True, 1),
     ([ValueError("odd")], True, True, 1), ([{}], True, True, 1),
     ([OSError("eof")], False, False, 6), ([HttpError(403)], False, False, 1), ([HttpError(400)], True, False, 1),
     ([ValueError("odd")], False, False, 1)])
@@ -334,3 +334,68 @@ def test_the_schedule_marks_it_and_retry_refuses_until_it_was_checked(monkeypatc
     assert retry("failed") == {ig}
     assert retry("it1") == {ig}
     assert retry(f"checked:{tk}") == {ig, tk}
+
+
+def one_post(monkeypatch, platform="tiktok_carousel"):
+    from tfs import db, pipeline
+    slot = (now() + timedelta(hours=1)).isoformat()
+    db.upsert_item("it1", "carousel", slot, "scheduled", {})
+    db.queue_post("it1", platform, slot)
+    sent, went = [], []
+    monkeypatch.setattr(pipeline, "_due", lambda p: True)
+    monkeypatch.setattr(pipeline, "reconcile", lambda: None)
+    monkeypatch.setattr(pipeline.notify, "send", lambda t: sent.append(t))
+    monkeypatch.setattr(pipeline, "_sent", {})
+    return db, pipeline, sent, went
+
+
+@pytest.mark.parametrize("answer", ["out", "unclear"])
+def test_a_record_that_does_not_save_never_sends_the_post_again(monkeypatch, answer):
+    db, pipeline, sent, went = one_post(monkeypatch)
+
+    def publish(post):
+        went.append(post["id"])
+        if answer == "unclear":
+            raise Unclear("Post for Me", "502")
+        return "submitted", "r1"
+    monkeypatch.setattr(pipeline, "_publish_one", publish)
+    real = db.finish_post
+
+    def locked(*a, **k):
+        raise RuntimeError("database is locked")
+    monkeypatch.setattr(db, "finish_post", locked)
+    pipeline._publish_due()
+    pipeline._publish_due()
+    assert len(went) == 1 and [p["id"] for p in db.queued_posts()] == went
+    monkeypatch.setattr(db, "finish_post", real)
+    pipeline._publish_due()
+    row = db.posts_for_item("it1")[0]
+    assert len(went) == 1 and pipeline._sent == {}
+    assert (row["status"], row["remote_id"]) == (("submitted", "r1") if answer == "out" else ("failed", ""))
+    assert answer == "out" or row["error"].startswith(MAYBE)
+
+
+def test_a_live_message_that_breaks_does_not_make_the_post_failed(monkeypatch):
+    db, pipeline, sent, went = one_post(monkeypatch)
+    monkeypatch.setattr(pipeline, "_publish_one", lambda p: ("published", "r1"))
+    monkeypatch.setattr(pipeline, "_notify_live", lambda *a: 1 / 0)
+    assert pipeline._publish_due() == 1
+    assert db.posts_for_item("it1")[0]["status"] == "published" and sent == []
+
+
+@pytest.mark.parametrize("platform,place", [("tiktok_carousel", "Post for Me"), ("youtube_shorts", "YouTube Studio")])
+def test_the_message_says_where_a_held_post_shows(monkeypatch, platform, place):
+    db, pipeline, sent, went = one_post(monkeypatch, platform)
+
+    def publish(post):
+        raise Unclear("X", "502")
+    monkeypatch.setattr(pipeline, "_publish_one", publish)
+    pipeline._publish_due()
+    assert place in sent[0].split("\n")[1] and "checked:" in sent[0]
+
+
+def test_instagram_direct_does_not_retry_an_unclear_answer(monkeypatch):
+    seen = graph(monkeypatch, [err("Media not ready", 1, 500), err("already published", 100)])
+    with pytest.raises(Unclear):
+        meta._publish("1", "c")
+    assert len(seen) == 1

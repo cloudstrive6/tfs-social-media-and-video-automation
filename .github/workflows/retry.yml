@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       post:
-        description: 'post id, an item id (its held/failed posts), "failed", or checked:<post id> for one that may have gone out, once you have looked and it is not there'
+        description: 'post id, an item id (its held/failed posts), "failed", or checked:<post id> for one that may have gone out, once you have looked on the platform and among the held posts (Post for Me, YouTube Studio) and it is in neither'
         required: true
         default: failed
 concurrency:

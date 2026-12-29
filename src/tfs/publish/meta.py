@@ -85,6 +85,8 @@ def _publish(ig: str, container: str, attempts: int = 5) -> str:
         try:
             with last_step("Instagram"):
                 return _call("POST", f"{ig}/media_publish", creation_id=container)["id"]
+        except Unclear:
+            raise
         except RuntimeError as e:
             if attempt == attempts - 1 or "not available" not in str(e).lower() and "not ready" not in str(e).lower():
                 raise

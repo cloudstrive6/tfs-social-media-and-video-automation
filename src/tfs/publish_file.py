@@ -176,7 +176,8 @@ def run(key: str) -> dict:
             trouble = f"{key}/result.json could not be saved ({type(e).__name__}: {str(e)[:200]})"
     went = [pl for pl, r in results.items() if r["ok"]]
     failed = [pl for pl, r in results.items() if not r["ok"] and pl not in unclear]
-    lines = [f"? {pl}: MAY HAVE GONE OUT, a rerun will not try it: check it by hand. {r['error'][:160]}"
+    where = " and among the held posts in Post for Me" if _at(p) > now() else ""
+    lines = [f"? {pl}: MAY HAVE GONE OUT, a rerun will not try it: check it by hand{where}. {r['error'][:160]}"
              if pl in unclear else f"{chr(0x1F7E2) if r['ok'] else chr(0x274C)} {pl}: {r.get('link') or r.get('error', '')[:160]}"
              for pl, r in results.items()]
     if failed:

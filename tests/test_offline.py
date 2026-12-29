@@ -695,7 +695,7 @@ def test_instagram_publish_waits_out_media_not_available(monkeypatch):
     def fake(method, path, files=None, **params):
         calls.append(path)
         if len(calls) < 3:
-            raise RuntimeError("Graph API 1/media_publish: Media ID is not available")
+            raise meta.GraphError("Graph API 1/media_publish: Media ID is not available", 9007)
         return {"id": "m1"}
 
     monkeypatch.setattr(meta, "_call", fake)
