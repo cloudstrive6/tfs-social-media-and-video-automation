@@ -352,9 +352,9 @@ def test_posts_that_waited_too_long_are_told_in_one_message(world):
 
 
 def test_a_journal_file_never_reaches_the_bucket(world):
-    (data_dir() / "tfs.sqlite3-journal").write_bytes(b"x")
-    state.push()
-    assert [k for k in world.objects if "sqlite3" in k] == [DB]
+    for name in ("tfs.sqlite3-journal", "tfs.sqlite3-wal", "note.txt"):
+        (data_dir() / name).write_bytes(b"x")
+    assert [f.name for f in state._changed(data_dir())] == ["note.txt"]
 
 
 def test_an_error_type_that_needs_more_than_a_text_is_still_clean():
