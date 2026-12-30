@@ -135,7 +135,7 @@ def _video_selection(agent: str) -> str:
     if not choice:
         return ""
     return (
-        "\n\n## Per-video creative selection v1\n" + choice +
+        "\n\n## Per-video creative selection v1\nOptional treatments [For a misconception, show a counterexample then explain why. For a puzzle, preview the result then isolate the decisive step. For scale, establish a familiar landmark then match framing across the change. For atmosphere, follow a quiet action then hold for its effect.] Keep all format, safety and approval rules. " + choice +
         " Choose for this audience's knowledge, topic, duration, available evidence and promised payoff. "
         "Use comparable audience results when supplied. The owner brief, sources, fairness, format, "
         "language and safety rules take precedence. Keep this comparison internal. Return only the required output."
