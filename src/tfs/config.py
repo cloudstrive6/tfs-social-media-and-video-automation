@@ -104,6 +104,44 @@ class RetiredBriefError(RuntimeError):
     """An agent with no style v2 brief was asked for; there is no other brief to fall back on."""
 
 
+
+# Only these creative roles choose an approach. Reviewers receive their original, independent briefs.
+_VIDEO_SELECTION = {
+    "scriptwriter": (
+        "For video only, compare two approaches within the required structure before drafting. "
+        "For example, contrast a misconception with the actual rule, explain a hidden cause through a familiar "
+        "decision, or demonstrate the consequence of a choice. Use only a supported angle. Pick one permitted "
+        "framework for a Short and preserve the required chapter order for long form. Show the promise early, "
+        "connect causes to consequences, renew interest with new proof and pay off the original question."
+    ),
+    "hook_master": (
+        "For video only, compare two ways to express the existing first beat without changing the chosen "
+        "framework, facts or required ending. Prefer a specific visible decision or consequence that this "
+        "script actually resolves. Check each renewed question has a distinct answer."
+    ),
+}
+_VISUAL_SELECTION = (
+    "Compare two ways to show the same approved idea, such as following one object through a change or "
+    "holding on a decision and its consequence. Use the clearest permitted staging, scale and pacing for "
+    "this sentence. Honour the exact approved script, timing, design vocabulary and audio. Never copy a "
+    "reference composition or add decorative changes just to get movement."
+)
+for _designer in ("atlas_designer", "scene_designer", "mixed_designer", "city_designer"):
+    _VIDEO_SELECTION[_designer] = _VISUAL_SELECTION
+
+
+def _video_selection(agent: str) -> str:
+    choice = _VIDEO_SELECTION.get(agent)
+    if not choice:
+        return ""
+    return (
+        "\n\n## Per-video creative selection v1\n" + choice +
+        " Choose for this audience's knowledge, topic, duration, available evidence and promised payoff. "
+        "Use comparable audience results when supplied. The owner brief, sources, fairness, format, "
+        "language and safety rules take precedence. Keep this comparison internal. Return only the required output."
+    )
+
+
 def load_prompt(agent: str) -> str:
     """Agent prompt plus any standing notes for it. Only style v2 briefs exist (prompts/v2/, plus the atlas designer
     in prompts/); any other agent name raises."""
@@ -112,7 +150,7 @@ def load_prompt(agent: str) -> str:
         if agent not in V2_NATIVE:
             raise RetiredBriefError(f"no style v2 brief for '{agent}'")
         path = ROOT / "prompts" / f"{agent}.md"
-    prompt = path.read_text(encoding="utf-8")
+    prompt = path.read_text(encoding="utf-8") + _video_selection(agent)
     if agent in NO_STANDING_NOTES:          # a legal gate never takes growth or style advice
         return prompt
     notes = notes_dir("analyst_notes") / f"{agent}.md"
