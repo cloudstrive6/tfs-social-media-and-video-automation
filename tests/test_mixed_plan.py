@@ -1328,12 +1328,23 @@ def test_the_list_has_every_word_and_drawing_from_the_pages_themselves(names, si
     pages, _ = P.timeline(plan, script, words, starts, total, cards, size == VERTICAL)
     listed = L.finished(pages, size, ITEM, artist())
     assert [(x["scene"], x["kind"]) for x in listed] == [(p.spec.scene, p.kind) for p in pages]
-    for made, p, sheet in zip(listed, pages, L.sheets(pages, size, ITEM, artist())):
+    sheets, turns = L.whole(pages, size, ITEM, artist())
+    for i, (made, p, sheet) in enumerate(zip(listed, pages, sheets)):
         assert set(made) == {"scene", "kind", "texts", "art"}
-        first, last = round(sheet["show"][0] * P.FPS), round(sheet["show"][1] * P.FPS)
+        # The incoming turn belongs to this page. The vertical loop also reprises the opener.
+        windows = [sheet["show"]]
+        nodes = list(sheet["nodes"])
+        if i or size == VERTICAL:
+            turn = turns[i - 1]
+            windows.append((turn["t"] - turn["d"] / 2, turn["t"] + turn["d"] / 2))
+            nodes.extend(turn["nodes"])
+        if i == 0 and size == VERTICAL:
+            windows.append(sheets[-1]["show"])
+            nodes.extend(sheets[-1]["nodes"])
         for x in [*made["texts"], *made["art"]]:
             assert isinstance(x["start"], int) and isinstance(x["end"], int)
-            assert first <= x["start"] < x["end"] <= last + 1, (p.kind, x)
+            assert any(L.first_frame(a) <= x["start"] < x["end"] <= L.first_frame(b)
+                       for a, b in windows), (p.kind, x)
         assert all(set(x) == {"where", "text", "from", "start", "end"} and x["from"] for x in made["texts"])
         for x in made["art"]:
             assert set(x) == {"name", "params", "words", "marks", "start", "end"}
@@ -1345,9 +1356,13 @@ def test_the_list_has_every_word_and_drawing_from_the_pages_themselves(names, si
         said_ = [x["text"].upper() for x in made["texts"]]
         for name, text in P.shown(p.spec):
             assert name == "text" or any(text.upper() in x for x in said_), (p.kind, name, text)
-        drawn = {a["name"] for n in sheet["nodes"] for q in n["parts"] if q["t"] == "img" for a in q["art"]}
+        drawn = {a["name"] for n in nodes for q in n["parts"] if q["t"] == "img" for a in q["art"]}
         assert {x["name"] for x in made["art"]} == drawn
     faces = [x for p, m in zip(pages, listed) for x in m["art"] if x["name"] == "person" and p.kind == "headline"]
+    if size == VERTICAL:
+        assert dict(faces[-1]["params"])["mood"] == "deadpan"
+        assert faces[-1]["start"] == L.first_frame(sheets[-1]["t0"])
+        faces = faces[:-1]
     assert [dict(x["params"])["mood"] for x in faces] == ["deadpan", "shock", "kind"]
     assert all(a["end"] == b["start"] for a, b in zip(faces, faces[1:]))
 

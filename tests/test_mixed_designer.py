@@ -499,7 +499,7 @@ def moment(verdict, why="a made-up reason", sid="4"):
 @pytest.mark.parametrize("verdict", ["problem", "unsure", "supported"])
 def test_a_picture_that_is_not_clearly_supported_never_passes(contract, monkeypatch, tmp_path, verdict):
     same = page(good(), 4)                           # the same page again: turned down without another review
-    fake = Fake(good(), [same], [same], reviews=[moment(verdict)])
+    fake = Fake(good(), *([[same]] * md.ASKS), reviews=[moment(verdict)])
     with pytest.raises(md.DesignError, match="already turned down"):
         run(monkeypatch, tmp_path, fake)
     assert fake.count(md.CHECKER) == 1 and not saved(tmp_path).done
@@ -814,8 +814,6 @@ def test_money_is_fine_when_the_narration_calls_for_it(parts, tmp_path):
     assert md._source_problems(film(tmp_path, lines), [scene]) == []
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="P.marked crashes on marks that are present but broken. "
-                   "The design stops, so nothing unsafe passes, but plan.py should treat them as unknown")
 def test_broken_marks_count_as_unknown(parts):
     assert P.marked("x", {}, {"x": {"defaults": {}, "params": {}, "marks": None}}) is None
 
@@ -1044,10 +1042,11 @@ def water() -> list[P.MixedScene]:
 
 
 @pytest.mark.parametrize("shape", ["short", "long-form"])
-def test_a_whole_film_passes_the_real_layout_and_art(parts, monkeypatch, tmp_path, shape):
-    """The real plan checks, layout and art. `parts` still stands in for everything that does not exist yet."""
+def test_a_whole_film_passes_the_real_layout_and_art(monkeypatch, tmp_path, shape):
+    """Use the real layout director and art checks for both shapes."""
     if shape == "short":
         f, plan = film(tmp_path), good()
+        page(plan, 6).source = "SAMPLE VISITOR COUNT"
     else:
         f = film(tmp_path, [t for _, t in WATER_LINES], WIDE, WATER_DOSSIER, "Why so long?", (),
                  [c for c, _ in WATER_LINES], "long_form", WATER_SOURCES)

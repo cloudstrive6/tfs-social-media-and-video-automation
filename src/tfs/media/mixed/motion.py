@@ -133,13 +133,18 @@ def animate(sheet: dict, page: P.Page, f: Frame, item_id: str, looks: list[float
             elif n["role"] in ("bar", "cover"):
                 move = {"how": n["role"]}
                 if "half" in n:                           # each half flies off its own side, unless a face is there
-                    ways = _clear_ways(n, f, faces, RIP_TURN)
+                    # Check the actual signed rotation. In a tight layout try a flatter tear before refusing.
+                    for degrees in (RIP_TURN, RIP_TURN / 2, 0):
+                        spin = degrees if n["half"] else -degrees
+                        ways = _clear_ways(n, f, faces, spin)
+                        if ways:
+                            break
                     if not ways:
                         raise BuildError(f"script scene {sheet['scene']}: the torn cover cannot leave without "
                                          f"crossing a face", sheet["scene"])
                     own, other = ("right", "left") if n["half"] else ("left", "right")
                     side = next(k for k in (f"up {own}", own, "up", f"up {other}", other) if k in ways)
-                    move.update(dx=ways[side][0], dy=ways[side][1], turn=RIP_TURN if n["half"] else -RIP_TURN)
+                    move.update(dx=ways[side][0], dy=ways[side][1], turn=spin)
             else:
                 move = _entry(n, f, faces, rng)
             if move["how"] in ("flip", "unfold", "stand"):

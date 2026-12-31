@@ -56,7 +56,7 @@ T = TypeVar("T", bound=BaseModel)
 Found = dict[int, list[str]]                  # script scene id -> what to fix
 
 DESIGNER, CHECKER = "mixed_designer", "mixed_plan_checker"
-ASKS = 4                                      # times flagged scenes are planned again (was 2; Grok/Codex relay needs more room, 2026-12-10)
+ASKS = 4                                      # re-plans for flagged scenes, including relay retries
 CALLS = {True: 24, False: 60}                 # the most model calls for one item, ever: vertical, long-form
 PART_S, REVIEW_S = 150.0, 300.0               # about the most film, in seconds, that one call designs or checks
 JUST_BEFORE = 1.5                             # seconds of words before a picture, which can change its meaning
@@ -592,24 +592,19 @@ def _source_problems(film: Film, scenes: list[P.MixedScene]) -> list[tuple[int, 
 
 def _lay_out(film: Film, scenes: list[P.MixedScene]) -> Found:
     """Fill every empty layout before fit checks. `L.direct` may be a test stub that returns None; then nothing
-    changes. Layouts are copied back onto the caller's pages; chapter pages it inserts stay only in its own plan."""
+    changes. Layouts are copied back onto the caller's pages; generated chapter pages keep their chosen layouts."""
     plan = P.MixedPlan(scenes=plain(scenes))
     got = L.direct(plan, film.script, film.words, film.starts, film.total, film.size, film.item["id"],
                    L.library_artist(film.work), film.cards, film.recent)
     if not isinstance(got, tuple) or len(got) != 2:
         return {}
     laid, errs = got
-    if len(laid.scenes) == len(scenes):
-        pairs = zip(scenes, laid.scenes)
-    else:
-        by_scene: dict[int, list[P.MixedScene]] = {}
-        for s in laid.scenes:
-            by_scene.setdefault(s.scene, []).append(s)
-        pairs = []
-        for s in scenes:
-            pool = by_scene.get(s.scene) or []
-            pairs.append((s, pool.pop(0) if pool else s))
-    for old, new in pairs:
+    # A generated chapter and its first content page share the same script scene.
+    # Keep the chapter in the checked plan, or the next timeline would recreate it without a layout.
+    for i, new in enumerate(laid.scenes):
+        if new.kind == "chapter" and (i == len(scenes) or scenes[i].kind != "chapter"):
+            scenes.insert(i, Page(**new.model_dump()))
+    for old, new in zip(scenes, laid.scenes, strict=True):
         if not old.layout and getattr(new, "layout", ""):
             old.layout = new.layout
     found: Found = {}

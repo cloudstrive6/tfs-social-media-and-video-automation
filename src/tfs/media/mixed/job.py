@@ -6,15 +6,17 @@ it is in the job. Only TerminateJobObject, on this job's own handle, stops it. N
 stopped by its id or name. No other process gets the handle, so if this program ends, Windows ends the whole job.
 
 Microsoft's pages used: Job Objects, Nested Jobs, CreateJobObject, SetInformationJobObject, QueryInformationJobObject,
-AssignProcessToJobObject, TerminateJobObject, CreateProcess and ResumeThread. Nothing here works on Linux: that still
-has to be designed and tested there.
+AssignProcessToJobObject, TerminateJobObject, CreateProcess and ResumeThread. Linux uses a new group for the tool
+and descendants that stay in the group. It does not provide Windows job containment for detached processes.
 """
 from __future__ import annotations
 
 import contextlib
 import ctypes
 import os
+import signal
 import subprocess
+from pathlib import Path
 import sys
 import time
 
@@ -196,9 +198,63 @@ class Job:
         self.w.close(self.job)
 
 
+def _linux(args, limit, cwd, env, files) -> int | None:
+    """Run in a fresh process group. Hold the leader until its group is checked to avoid PID reuse."""
+    def running() -> bool:
+        for path in Path("/proc").glob("[0-9]*/stat"):
+            if path.parent.name == str(process.pid):
+                continue
+            try:
+                fields = path.read_bytes().rsplit(b") ", 1)[1].split()
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            if fields[0] not in (b"Z", b"X") and int(fields[2]) == process.pid:
+                return True
+        return False
+
+    def wait_for(check, seconds):
+        end = time.monotonic() + seconds
+        while not check():
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.05)
+        return True
+
+    stdin, stdout, stderr = files or (None, None, None)
+    try:
+        process = subprocess.Popen(args, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr,
+                                   start_new_session=True)
+    except OSError as e:
+        message = f"{args[0]} could not be started: {e}"
+    else:
+        message = ""
+    if message:
+        raise JobError(message)
+
+    def ended():
+        return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is not None
+
+    done = empty = False
+    try:
+        done = wait_for(ended, limit)
+        empty = done and wait_for(lambda: not running(), GRACE)
+    finally:
+        if not empty:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            if not wait_for(lambda: ended() and not running(), STOP):
+                raise NotEnded("Linux cannot confirm that the process group stopped")
+        code = process.wait()
+    if done and not empty:
+        raise JobError(f"{args[0]} left something running after it ended, so its job was stopped")
+    return code if done else None
+
+
 def run(args: list[str], limit: float, cwd=None, env=None, files=(), windows: Windows | None = None) -> int | None:
     """Runs a tool to its end, or stops it and everything it started when its time is up. Returns its exit code, or
     None if its time was up. Anything still running shortly after the tool ends is stopped, and is an error."""
+    if windows is None and os.name == "posix" and sys.platform == "linux":
+        return _linux(args, limit, cwd, env, files)
     job = Job(windows)
     job.start(args, cwd, env, files)
     ended = rest = False

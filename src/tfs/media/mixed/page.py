@@ -97,7 +97,7 @@ def captions(words: list[dict], f: L.Frame, end: float, turns: list[tuple[float,
             line["words"].append({"w": w["w"], "a": begins[k + j], "b": min(round(w["t1"] + 0.02, 4), later),
                                   **({"key": True} if w.get("key") else {})})
         for t, d in turns:
-            if line["a"] < t < line["b"]:
+            if line["a"] < t and t - d / 2 < line["b"]:
                 line["b"] = round(min(line["b"], t, max(t - d / 2, line["words"][-1]["b"])), 4)
         out.append(line)
         k = n
@@ -235,8 +235,7 @@ def spans(spec: dict) -> list[tuple[int, int]]:
 
 def part_of(spec: dict, a: int, b: int) -> dict:
     """Everything that can be seen from frame a up to frame b."""
-    t0, t1, slack = a / FPS, b / FPS, 1 / FPS
-    seen = lambda x, y: x < t1 + slack and y > t0 - slack  # noqa: E731
+    seen = lambda x, y: L.first_frame(x) < b and L.first_frame(y) > a  # noqa: E731
     out = {k: v for k, v in spec.items() if k not in ("pieces", "all", "looks", "listed", "item")}
     return {**out, "frame0": a, "frames": b - a,
             "pages": [p for p in spec["pages"] if seen(*p["show"])],
@@ -313,6 +312,7 @@ def _html(span: dict, f: L.Frame) -> str:
 
 
 def _write(spec: dict, ranges: list[tuple[int, int]], project: Path, size: tuple[int, int]) -> Path:
+    json.dumps(spec["turns"], allow_nan=False)  # before converting turn times to frame numbers
     f = L.frame(size)
     shared = {"gsap.min.js": atlas.ENGINE / "node_modules/gsap/dist/gsap.min.js",
               "paper.jpg": atlas.TEXTURES / ("paper_v.jpg" if f.vertical else "paper.jpg"),

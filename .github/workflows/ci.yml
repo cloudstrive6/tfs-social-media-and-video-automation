@@ -20,5 +20,8 @@ jobs:
       - run: npm ci --prefix engine --no-audit --no-fund
         env:
           HYPERFRAMES_NO_TELEMETRY: "1"
+      - run: npx --prefix engine hyperframes browser ensure
+        env:
+          HYPERFRAMES_NO_TELEMETRY: "1"
       - run: pip install -e ".[dev]"
       - run: pytest -q

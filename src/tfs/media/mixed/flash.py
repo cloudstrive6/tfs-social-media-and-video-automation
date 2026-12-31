@@ -70,14 +70,14 @@ def _turns(values: np.ndarray, counts) -> np.ndarray:
 def _most(turns: np.ndarray) -> tuple[int, int]:
     """The most flashes in any one second, and where that second starts."""
     places = turns.shape[1] * turns.shape[2]
-    frames, last = [], 0
+    frames, last, since = [], 0, 0
     for n in range(len(turns)):
         for way in (1, -1):
             # one change of the whole area may be spread over a few frames, as when a sheet slides across it
-            together = (turns[max(0, n - 5):n + 1] == way).any(axis=0).sum() / places
+            together = (turns[max(since, n - 5):n + 1] == way).any(axis=0).sum() / places
             if together >= AREA and way != last:
                 frames.append(n)
-                last = way
+                last, since = way, n + 1  # never reuse an edge after counting its reversal
                 break
     best, at = 0, 0
     for i, first in enumerate(frames):

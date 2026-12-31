@@ -1499,9 +1499,9 @@ def test_old_spans_stay_when_the_new_film_fails_its_checks(tmp_path, monkeypatch
     stand_in(monkeypatch)
     keep = tmp_path / "keep"
     G.render(project, tmp_path / "out.mp4", keep)
-    (keep / f"{'0' * 20}.mp4").write_bytes(b"an old span")
+    (keep / f"{'f' * 20}.mp4").write_bytes(b"an old span")
     notes = keep / "tfs-test.spans.json"
-    notes.write_text(json.dumps([*json.loads(notes.read_text()), "0" * 20]))
+    notes.write_text(json.dumps([*json.loads(notes.read_text()), "f" * 20]))
 
     def fails(video, size):
         raise G.BuildError("flashes too often")
@@ -1510,9 +1510,9 @@ def test_old_spans_stay_when_the_new_film_fails_its_checks(tmp_path, monkeypatch
         m.setattr(flash, "check", fails)
         with pytest.raises(G.BuildError, match="flashes too often"):
             G.render(project, tmp_path / "new.mp4", keep)
-    assert (keep / f"{'0' * 20}.mp4").exists() and not (tmp_path / "new.mp4").exists()
+    assert (keep / f"{'f' * 20}.mp4").exists() and not (tmp_path / "new.mp4").exists()
     G.render(project, tmp_path / "new.mp4", keep)
-    assert not (keep / f"{'0' * 20}.mp4").exists() and (tmp_path / "new.mp4").exists()
+    assert not (keep / f"{'f' * 20}.mp4").exists() and (tmp_path / "new.mp4").exists()
 
 
 # ---------------------------------------------------------------- one HyperFrames and one browser
@@ -1675,10 +1675,14 @@ def test_every_hyperframes_call_goes_through_the_one_function():
         if path.name != "tools.py":
             assert "hyperframes" not in {c.args[0].value for c in calls if c.args and isinstance(
                 c.args[0], ast.Constant)}, path.name
+        if path.name != "job.py":
             assert "Popen" not in names, path.name
     source = (here / "tools.py").read_text(encoding="utf-8")
-    assert source.count("str(cli())") == 1 and source.count("subprocess.Popen(") == 1
-    assert "env=settings()" in source and {"HYPERFRAMES_NO_UPDATE_CHECK", "HYPERFRAMES_NO_AUTO_INSTALL",
+    runner = (here / "job.py").read_text(encoding="utf-8")
+    assert source.count("str(cli())") == source.count("job.run(") == runner.count("subprocess.Popen(") == 1
+    assert "env = settings()" in source and "job.run(args, limit, cwd, env," in source
+    assert "subprocess.Popen(args, cwd=cwd, env=env," in runner and "start_new_session=True" in runner
+    assert {"HYPERFRAMES_NO_UPDATE_CHECK", "HYPERFRAMES_NO_AUTO_INSTALL",
                                            "HYPERFRAMES_NO_TELEMETRY"} == set(T.OFF)
 
 
@@ -2320,7 +2324,10 @@ def test_every_kind_of_thing_is_in_the_two_lists():
         assert G.HANDLE in (ROOT / "engine/runtime/mixed.js").read_text(encoding="utf-8")
         drawn = {p["t"] for s in built["pages"] for n in s["nodes"] for p in n["parts"]}
         assert drawn <= {"img", "ln", "face", *G.SHAPES}      # a new kind of part has to join a list
-        assert {x["what"] for x in over["shapes"]} >= {"ledge", "highlight", "cut"}
+        shapes = {x["what"] for x in over["shapes"]}
+        assert shapes >= {"ledge", "cut"}
+        assert ("highlight" in shapes) == ("document" in names)
+        assert drawn & set(G.SHAPES) <= shapes
         for x in [*over["captions"], *over["watermark"], *over["shapes"]]:
             assert 0 <= x["start"] < x["end"] <= over["frames"] == built["all"], x
             assert all(x["start"] <= w["start"] < w["end"] <= x["end"] for w in x.get("lit", []))
@@ -2616,7 +2623,7 @@ VALID = re.compile(rf"inset\(50%\)|polygon\({POINT}(?:,{POINT}){{2,}}\)")
 SIZES = [VERTICAL, WIDE, (1081, 1919), (1919, 1081), (1088, 1920), (1920, 1088), (333, 777), (2, 3), (1, 1)]
 
 
-def every_turn(w: int, h: int) -> list[dict]:
+def every_reveal(w: int, h: int) -> list[dict]:
     return [{"kind": "slide", "way": way, "edge": [(-1) ** n * 14 for n in range(48)]}
             for way in ([1, 0], [-1, 0], [0, 1], [0, -1])] + [
         {"kind": "fold", "corner": [a, b]} for a in (0, 1) for b in (0, 1)] + [
@@ -2633,7 +2640,7 @@ def test_every_shape_is_valid_at_every_frame_and_every_edge():
         -1, -1e-9, 0, 1, 1 + 1e-9, 2, *tiny, *(1 - x for x in tiny), *(full + k * 1e-6 for k in range(-3, 4))})
     jobs, about = [], []
     for w, h in SIZES:
-        for turn in every_turn(w, h):
+        for turn in every_reveal(w, h):
             for x in steps:
                 jobs.append([turn, x, w, h])
                 about.append((w, h, turn["kind"], min(1, max(0, x))))
@@ -2654,7 +2661,7 @@ def test_every_shape_is_valid_at_every_frame_and_every_edge():
 @pytest.mark.parametrize("bad", ["NaN", "Infinity", "-Infinity", 1e9])
 def test_a_number_that_is_wrong_is_an_error_and_never_a_shape(bad):
     jobs = []
-    for turn in every_turn(*VERTICAL):
+    for turn in every_reveal(*VERTICAL):
         jobs += [[turn, 0.5, bad, 1920], [turn, 0.5, 1080, bad], [turn, bad, 1080, 1920]]
         for key in ("way", "corner", "at", "edge"):
             if key in turn:
