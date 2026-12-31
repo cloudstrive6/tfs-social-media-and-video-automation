@@ -46,3 +46,17 @@ with the first three words of the verified answer. Compare what was promised wit
 establish, or map the offices across terms. State the limits of the evidence and the relevant response.
 Show a legible timeline or an office map and return to the consequence for the resident. Never imply
 that kinship, an audit observation or a charge establishes guilt.
+
+## Accountability opening overrides every conflicting opening instruction above and in the style bible
+Use the camera for the person, action, setting and missing evidence from frame one. Do not narrate
+props. One short complete risk sentence is enough. The two-sentence setup, normal eight-word minimum,
+big number, full source attribution and follow line do not belong in this opening. Treat the focus
+opening as visual direction. Count across scenes at 1.8 spoken words per second, excluding [S1] tags.
+- By 5 seconds use at most 9 words for the risk. Aim for 6. Show the consequence as the voice speaks.
+- By 10 seconds finish the question of at most 8 spoken words (18 words cumulative, aim for 14). Keep the subject clear.
+- By 12 seconds finish the surprising answer of at most 5 spoken words (21 cumulative). Keep the verified first three words.
+- By 15 seconds finish the first rule or decisive record (27 cumulative). Use the sentence after the answer for this supporting fact.
+Full stop after each beat. Short natural sentences are allowed. No other line between these beats.
+Move dates, names of documents and detailed evidence later, preserving attribution and legal status.
+Count numbers as pronounced. Check the totals silently before returning. Review against these same
+limits, including when revising. Never speed up delivery. There is no total story length limit.

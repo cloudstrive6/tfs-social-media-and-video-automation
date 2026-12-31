@@ -83,7 +83,13 @@ def research(item: dict, newer: str = "") -> str:
         "In The rule, quote the full operative sentences for eligibility, formula and payment deadline "
         "from the statute or IRR, with source URLs. "
         "For a vertical Short, Another design is optional; do not invent foreign law without a primary source."
-        + ("\n" + city_topics.VERIFY if item["data"].get("accountability") else "")
+        + ("\n" + city_topics.VERIFY
+           + "\nFor procurement, check the official GPPB resolutions and advisories index for later amendments "
+             "to every step you mention, including eligibility documents, ordinary versus emergency awards, "
+             "inspection and payment. Cite the controlling instruments, effective dates, applicable transition "
+             "and procurement mode for each. Recheck all steps on revision, including any newly introduced ones. "
+             "Do not add unrelated eligibility or deadline details. Flag any unresolved applicability."
+           if item["data"].get("accountability") else "")
         + (f"\n\n# An earlier dossier rested on a rule that has been replaced\nBuild this one on the rule in force today. What a second reader "
            f"found (check it yourself, it is a lead and not a source):\n{newer}" if newer else ""),
         max_searches=depth,
@@ -208,6 +214,39 @@ LOOSE_HOUR = re.compile(r"\bp(?:u|w)?wedeng?\b(?:(?!\b(?:bago|by|hanggang|dapat)
 BREATH = 18                                                  # words in one spoken sentence: a list of three conditions was lost on the first hearing (2026-12-29)
 
 
+def opening_timing(lines: list[str]) -> list[str]:
+    """Estimate accountability beats before synthesis. Actual delivery still needs listening."""
+    from ..media.tts_voxcpm import spoken
+
+    words = " ".join(re.sub(r"\[S\d+\w?\]", "", line) for line in lines)
+    before, mark, after = words.partition("?")
+    if not mark:
+        return ["Ask the resident's question aloud in the opening."]
+    parts = re.split(r"(?<=[.!])\s+", before.strip())
+    setup = " ".join(parts[:-1])
+    reply = re.split(r"(?<=[.!?])\s+", after.strip(), maxsplit=2)
+    # A single-word reply followed by an explanation is one answer beat.
+    if len(reply) >= 2 and len(reply[0].split()) == 1 and reply[0].casefold().rstrip(".!") in {"oo", "hindi", "wala", "meron"}:
+        reply = [reply[0] + " " + reply[1]] + re.split(r"(?<=[.!?])\s+", reply[2], maxsplit=1) if len(reply) > 2 else []
+    if len(reply) < 2:
+        return ["Give a short answer followed by the decisive record or rule."]
+    problems = []
+    total = 0
+    for label, phrase, seconds, budget in (("setup", setup, 5, 9), ("question", parts[-1], 10, 8),
+                                           ("answer", reply[0], 12, 5), ("rule", reply[1], 15, None)):
+        if not re.search(r"\w", phrase):
+            problems.append(f"Missing spoken {label} beat.")
+        count = len(spoken(phrase).replace("-", " ").split())
+        total += count
+        limit = int(seconds * WORDS_PER_SECOND)
+        if budget and count > budget:
+            problems.append(f"{label} uses {count} spoken words, allow {budget}.")
+        if total > limit:
+            problems.append(f"{label} ends at word {total}, limit {limit} by {seconds}s. "
+                            "Shorten the setup first. Let the shot carry the setting.")
+    return problems
+
+
 def off_focus(script: Script, f: Focus, dossier: str = "") -> list[str]:
     """Where a script leaves its one question."""
     texts = [re.sub(r"\[S\d+\w?\]", "", s.text) for s in script.scenes]
@@ -223,6 +262,8 @@ def off_focus(script: Script, f: Focus, dossier: str = "") -> list[str]:
     if not plain(texts[-1]).endswith(plain(end)):
         out.append(f"the last line is not the one chosen: close with {f.last_line!r}, which keeps the promise of the opening")
     civic = f.about == "accountability"
+    if civic:
+        out.extend(opening_timing(texts))
     board = [t for t in texts if KEEP.search(t)]
     if not civic and not board:
         out.append("nothing points to the board: one short line hands it to everybody else (`Mas malaki na yung anak mo? I-screenshot mo itong listahan.`)")

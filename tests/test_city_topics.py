@@ -103,3 +103,33 @@ def test_future_exclusive_city_route_keeps_carousels_on_general_slate(monkeypatc
     assert len(seen) == 2
     assert city_topics.DESK in seen[0] and "slot-carousel" not in seen[0]
     assert city_topics.DESK not in seen[1] and "slot-vertical" not in seen[1]
+
+
+def test_accountability_timing_is_cumulative():
+    from tfs.agents.writers import opening_timing
+    def line(n, end="."):
+        return " ".join(["word"] * n) + end
+    assert not opening_timing([line(9), "[S10]", line(8, "?"), line(4), line(6), line(900)])
+    rejected = opening_timing([line(8), line(12), line(7, "?"), line(15), line(24)])
+    assert any("rule ends at word 66" in issue for issue in rejected)
+    assert opening_timing([line(6), line(9, "?"), line(3), line(4)])
+    assert opening_timing([line(6), line(8, "?"), line(6), line(4)])
+    assert opening_timing([line(9), line(8, "?"), line(4), line(7)])
+    assert opening_timing([line(7, " 100,000."), line(6, "?"), line(4), line(6)])
+    assert opening_timing([line(8, " 2026."), line(6, "?"), line(4), line(6)])
+    assert opening_timing([line(9)])
+    assert opening_timing(["Question? Answer. Rule."])
+    assert opening_timing(["Risk. Question? ... Rule."])
+    assert not opening_timing(["Risk. Question? Hindi. Explanation. Rule."])
+    assert opening_timing(["Risk. Question? Hindi. Explanation.", line(30)])
+
+
+def test_accountability_research_rechecks_all_steps(monkeypatch):
+    monkeypatch.setattr(writers, "_brief", lambda item: "project")
+    monkeypatch.setattr(writers.llm, "research", lambda agent, text, **kw: text)
+    item = {"kind": "vertical", "data": {"accountability": True}}
+    for feedback in ("", "amendment"):
+        brief = writers.research(item, feedback)
+        assert "GPPB resolutions" in brief and "eligibility documents" in brief
+        assert "ordinary versus emergency" in brief and "inspection and payment" in brief
+    assert "GPPB resolutions" not in writers.research({"kind": "vertical", "data": {}})

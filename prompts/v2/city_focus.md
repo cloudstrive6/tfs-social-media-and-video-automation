@@ -48,6 +48,10 @@ Choose:
 Use only what the dossier supports. When it calls something disputed or not confirmed, do not build the question on it.
 
 
+For accountability choose a question of eight spoken words or fewer. Write the answer's first
+sentence as the actual surprising answer in five words or fewer. Its first three words must work
+immediately after the question. Put attribution in the next sentence or later. Opening is a picture
+plus one brief risk, never a paragraph. Keep all necessary qualifications.
 For Philippine public accountability stories use the third kind, about = accountability.
 Follow one resident's question through one project or one set of offices. The person can be a viewer.
 Give a direct, attributed answer, the strongest new record, what remains unresolved, and the consequence.
