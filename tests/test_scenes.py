@@ -438,12 +438,31 @@ def test_a_faulty_plan_is_refused_before_any_file_is_written(tmp_path, monkeypat
 ])
 def test_only_a_page_that_says_it_was_built_passes(tmp_path, monkeypatch, printed, error):
     monkeypatch.setattr(page.tools, "chrome", lambda: tmp_path / "browser")
-    monkeypatch.setattr(page.subprocess, "run", lambda *a, **k: k["stdout"].write(printed.encode()))
+
+    def run(*args, **kwargs):
+        assert kwargs["check"] is True
+        kwargs["stdout"].write(printed.encode())
+        kwargs["stderr"].write(b"browser already closed")
+
+    monkeypatch.setattr(page.subprocess, "run", run)
     if error is None:
         page.confirm(tmp_path)
     else:
         with pytest.raises(page.PlanError, match=re.escape(error)):
             page.confirm(tmp_path)
+
+
+def test_a_failed_browser_check_never_passes_from_partial_output(tmp_path, monkeypatch):
+    monkeypatch.setattr(page.tools, "chrome", lambda: tmp_path / "browser")
+
+    def failed(*args, **kwargs):
+        kwargs["stdout"].write(b'{"ok":true}')
+        kwargs["stderr"].write(b"browser failed")
+        raise page.subprocess.CalledProcessError(1, args[0])
+
+    monkeypatch.setattr(page.subprocess, "run", failed)
+    with pytest.raises(page.PlanError, match="exit 1: browser failed"):
+        page.confirm(tmp_path)
 
 
 @pytest.mark.parametrize("draw", [page.render, page.stills])

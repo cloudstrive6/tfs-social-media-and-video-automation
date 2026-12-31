@@ -77,11 +77,16 @@ def confirm(project: Path, limit: float = 180, edges: bool = False) -> dict:
     right at their largest, counted from when they are half shown (`left`, `right`, `leftmost`, `widest`).
     Rendering does not ask for it: the tests do, and hold the answer against SAFE."""
     node = shutil.which("node") or "node"
-    with tempfile.TemporaryFile() as out:
+    # A late browser shutdown warning on stderr must never become the JSON result.
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
             subprocess.run([node, str(RUNTIME / "scenes_confirm.mjs"), str(tools.chrome()), str(project.resolve()),
                             *(["edges"] if edges else [])],
-                           stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, timeout=limit)
+                           stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=limit, check=True)
+        except subprocess.CalledProcessError as exc:
+            err.seek(0)
+            detail = err.read().decode("utf-8", "replace")[-600:]
+            raise PlanError(f"the page could not be checked: exit {exc.returncode}: {detail}") from None
         except subprocess.TimeoutExpired:
             raise PlanError(f"the page could not be checked within {limit:.0f} s") from None
         out.seek(0)
