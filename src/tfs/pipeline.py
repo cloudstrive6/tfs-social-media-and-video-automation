@@ -128,7 +128,6 @@ def _current_rules(item: dict, d: Path, dossier: str) -> str | None:
 
 STYLE_FIXES = 2                                     # of those, the times that how it is told is mended too
 EAR_TRIES = 3
-EAR_ROOM = 15                          # words the listener may add over the length asked of the writer: talk takes a few more than a memo, about three seconds
 RULE_FIXES = 4                                      # times a script with an incomplete rule is put right before it is skipped
 
 
@@ -151,8 +150,7 @@ def _by_ear(item: dict, d: Path, dossier: str, script: Script, hook: HookReview,
         made, refused = script, []
         for x in said.lines:                                     # line by line: one refused wording never takes the good ones with it
             tried = writers.reworded(made, said.model_copy(update={"lines": [x]}))
-            bad = writers._amounts_changed(made, tried) + [p for p in writers.story_problems(tried, dossier, one)
-                                                           if "spoken words" not in p or writers.spoken_words(tried) > writers.FOCUS_WORDS + EAR_ROOM + 5 * bool(writers.KEEP.search(x.text))]
+            bad = writers._amounts_changed(made, tried) + writers.story_problems(tried, dossier, one)
             if bad:
                 refused.append(f"{x.id}. {x.text!r}: {'; '.join(bad)}")
             else:
@@ -193,7 +191,7 @@ def _whole_rules(item: dict, d: Path, dossier: str, script: Script, hook: HookRe
             break
         told += [f"round {n + 1}: {p}" for p in found]           # earlier findings stay in view, so a mend never brings one back
         last = ["This is the last mend: take the claim named last out of the script, or narrow it to one plain case that is true as it stands."]
-        fc = writers.fact_check(script, dossier, item["kind"], hook.on_screen_hook_text, told + style + last * (n == RULE_FIXES - 1), one)
+        fc = writers.fact_check(script, dossier, item["kind"], hook.on_screen_hook_text, told + style + last * (n == RULE_FIXES - 1), one, city=True)
         if not _gate(item, fc):
             return None
         hook = hook.model_copy(update={"on_screen_hook_text": fc.on_screen_hook_text.strip() or hook.on_screen_hook_text})
@@ -217,12 +215,14 @@ def _script(item: dict, d: Path, dossier: str) -> tuple[Script, HookReview] | No
         draft = cached(d / f"script_r{rnd}.json", Script,
                        lambda: writers.write_script(item, dossier, issue, feedback))
         hook = cached(d / f"hook_r{rnd}.json", HookReview, lambda: writers.hook_pass(item, draft))
-        n, limit, floor = writers.spoken_words(hook.script), writers.max_words(item["kind"]), writers.min_words(item["kind"])
+        n = writers.spoken_words(hook.script)
+        limit = None if city else writers.max_words(item["kind"])
+        floor = writers.min_words(item["kind"])
         # a relative day word goes back to the writer with every other note, and the draft is never accepted
         days = relative_day.script_problems(hook.script, hook.on_screen_hook_text) if relative_day.judged(d) else []
         day_note = "\n" + relative_day.feedback(days) if days else ""
         why = "relative day words" if days else "below quality bar"
-        if n > limit * 1.08:
+        if limit is not None and n > limit * 1.08:
             feedback = (f"TOO LONG: {n} spoken words; the hard limit is {limit}. Cut to {limit} words or fewer: "
                         "one idea, no second example, shortest possible setup.\n" + "\n".join(hook.fixes)
                         + day_note)
@@ -1072,7 +1072,7 @@ def _produce_video(item: dict, d: Path, dossier: str) -> None:
         return
     script, hook = result
     fc = cached(d / "factcheck.json", FactCheck,
-                lambda: writers.fact_check(script, dossier, kind, hook.on_screen_hook_text, f=_focus(item, d)) if _use_city(item, d)
+                lambda: writers.fact_check(script, dossier, kind, hook.on_screen_hook_text, f=_focus(item, d), city=True) if _use_city(item, d)
                 else writers.fact_check(script, dossier, kind, hook.on_screen_hook_text))
     if not _gate(item, fc):
         return

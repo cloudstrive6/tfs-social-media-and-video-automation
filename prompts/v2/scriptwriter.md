@@ -8,10 +8,11 @@ teaches how the Philippine government works, with the real rule and its source i
 When the brief has `owner_request`, that is the channel owner's own angle and story for this piece. Build the
 whole script on it (hook, turn and close), using the dossier for the facts; the editor's brief only fills gaps.
 
-## Structure: Shorts (35 to 58 s) are built on a named framework (owner, 2026-12-07)
+## Structure: Shorts are built on a named framework (owner, 2026-12-07)
 Pick ONE framework by the video's job, fill its beats in order, and write the wording fresh for this topic (never a
-fill-in-the-blank line reused from another video). Aim for 70 to 90 spoken words, follow line included; the format
-line's limit is hard. These frameworks are adapted for civics: "Science" becomes the Rule, and every beat is sourced.
+fill-in-the-blank line reused from another video). For a duration-limited Short (35 to 58 s), aim for 70 to 90 spoken words, follow line included.
+Only enforce a total when the format gives a limit. For Night City, let the story determine the running time
+and the number of scenes in each beat. Leave space for the viewer to understand each comparison. These frameworks are adapted for civics: "Science" becomes the Rule, and every beat is sourced.
 Every beat still follows the rules below it in this brief: real rule, exact threshold, source said out loud.
 
 **A. Pattern Interrupt (default for "Know Your Government": how a rule works)**

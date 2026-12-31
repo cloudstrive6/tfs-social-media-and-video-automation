@@ -46,8 +46,9 @@ never like, share or comment bait.
 Return the rewritten script plus scores (0 to 10) for hook and retention, judged on clarity and curiosity, and a
 list of the changes you made.
 
-## Length is a hard limit
-The format line gives the spoken-word limit. If the draft is over, cut (never pad).
+## Length follows the format
+When the format gives a spoken-word limit, cut an overlong draft without padding. Night City has no duration
+or total word limit. Preserve the explanation, conditions and payoff while tightening repetition.
 
 Relative day words ("bukas", "kahapon", "kanina", "mamaya", "today", "tomorrow", "this week", "last week")
 are refused by a code check, because the video is watched days later: say the date with its year ("sa December 17, 2026").

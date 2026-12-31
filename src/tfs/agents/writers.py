@@ -54,7 +54,11 @@ def _look_notes(item: dict) -> str:
             + notes if notes else "")
 
 
-def _length(kind: str) -> str:
+def _length(kind: str, *, city: bool = False) -> str:
+    if city and kind == "vertical":
+        return ("Night City Diorama vertical video narration with no target runtime or total word count. "
+                "Follow the question through its evidence, conditions and human consequence. "
+                "Use as many scenes as the complete answer needs. End there. Remove repetition and padding.")
     v = channel()["video"]
     if kind == "long_form":
         lo, hi = v["long_form"]["target_minutes"]
@@ -95,7 +99,7 @@ def still_current(item: dict, dossier: str) -> tuple[bool, str]:
 def write_script(item: dict, dossier: str, issue_number: int, feedback: str = "") -> Script:
     return llm.structured(
         "scriptwriter",
-        f"Write a {_length(item['kind'])} in `{channel()['channel']['language']}`.\n"
+        f"Write a {_length(item['kind'], city=item.get('_city_story', False))} in `{channel()['channel']['language']}`.\n"
         f"Issue number: {issue_number}\nBrief:\n{_brief(item)}\n\n# Dossier\n{dossier}" + _look_notes(item)
         + (f"\n\n# Editor feedback on the previous draft — fix all of it\n{feedback}" if feedback else ""),
         Script,
@@ -121,7 +125,7 @@ def hook_fit_problems(text: str) -> list[str]:
 
 
 def hook_pass(item: dict, script: Script) -> HookReview:
-    ask = f"Format: {_length(item['kind'])}\nBrief:\n{_brief(item)}\n\n# Script\n{script.model_dump_json()}" + _look_notes(item)
+    ask = f"Format: {_length(item['kind'], city=item.get('_city_story', False))}\nBrief:\n{_brief(item)}\n\n# Script\n{script.model_dump_json()}" + _look_notes(item)
     review = llm.structured("hook_master", ask, HookReview)
     if item.get("kind") == "vertical" and (bad := hook_fit_problems(review.on_screen_hook_text)):
         review = llm.structured(
@@ -136,7 +140,7 @@ def hook_pass(item: dict, script: Script) -> HookReview:
 
 def with_city_notes(item: dict, focus: Focus | None = None) -> dict:
     """The item with the Night City Diorama look's own notes in its brief, and the one question it answers."""
-    return {**item, "data": {**item["data"], "look_notes": load_prompt("city_script_notes") + ("\n\n" + focus_text(focus) if focus else "")}}
+    return {**item, "_city_story": True, "data": {**item["data"], "look_notes": load_prompt("city_script_notes") + ("\n\n" + focus_text(focus) if focus else "")}}
 
 
 def focus_problems(f: Focus) -> list[str]:
@@ -238,8 +242,6 @@ def off_focus(script: Script, f: Focus, dossier: str = "") -> list[str]:
         out.append(f"{m.group()!r}: a listener cannot tell whether that hour is the earliest or the latest. A deadline is said as one, with who acts: `Kung pang-umaga yung pasok, dapat mag-announce si mayor bago mag-four thirty AM.`")
     if re.search(r"\b(?:pero )?minsan\b", whole, re.I):
         out.append("`minsan` makes a sure answer sound unsure: this Short is about one case, so say it flatly")
-    if (n := spoken_words(script)) > FOCUS_WORDS:
-        out.append(f"{n} spoken words, and one question needs at most {FOCUS_WORDS}: take out what does not answer it")
     return out
 
 
@@ -263,9 +265,6 @@ SOMEBODY = re.compile(r"\b(?:anak|bata|kinder|bunso|panganay|nanay|tatay|ina|ama
 
 
 OFFICIAL = re.compile(r"\b(?:ALS|TVI|HEI|ADM|CDC|LCE|TCWS|JMC)s?\b")
-
-
-FOCUS_WORDS = 105
 
 
 def story_problems(script: Script, dossier: str = "", f: Focus | None = None) -> list[str]:
@@ -330,13 +329,14 @@ def reworded(script: Script, said: Heard) -> Script:
     return made
 
 
-def fact_check(script: Script, dossier: str, kind: str = "", hook_text: str = "", rules: list[str] = (), f: Focus | None = None) -> FactCheck:
-    fmt = f"# Format\n{_length(kind)}\n\n" if kind in ("long_form", "vertical") else ""
+def fact_check(script: Script, dossier: str, kind: str = "", hook_text: str = "", rules: list[str] = (), f: Focus | None = None,
+               *, city: bool = False) -> FactCheck:
+    fmt = f"# Format\n{_length(kind, city=city or f is not None)}\n\n" if kind in ("long_form", "vertical") else ""
     if f:
         fmt += focus_text(f) + "\nStay inside this question. A level, group or office that stands only on the board is never put into the voice to make a line complete.\n\n"
     if rules:
         fmt += ("# Rules said incompletely (a second reader's findings, oldest first: settle each from the dossier and never go back "
-                "to an earlier fault)\nChange only the lines named and keep the length. What holds the viewer stays, in its short plain words, unless it is itself named here: the opening, the surprise said early, what a wrong guess costs the person (as a risk, with 'baka'), the question and its one plain answer, what the person watches for and until when, the last line. Every sentence keeps its verb and names its subject: drop a lesser rule before you clip a line. When the answer to the question is untrue only because a second trigger may be up as well, put into the question that it is not up ('Signal No. 1, walang rainfall warning, Grade 3 ang anak mo?'): never answer no and yes in one breath. When an hour holds only in one case, keep the hour and say the case ('kung pang-umaga siya, hanggang 4:30 ng umaga'), never drop it for a vague 'sa umaga'. The best mend is the shortest true line: narrow it to one plain "
+                "to an earlier fault)\nChange only the lines named. Use enough words to make each correction clear within the format. What holds the viewer stays, in its short plain words, unless it is itself named here: the opening, the surprise said early, what a wrong guess costs the person (as a risk, with 'baka'), the question and its one plain answer, what the person watches for and until when, the last line. Every sentence keeps its verb and names its subject: drop a lesser rule before you clip a line. When the answer to the question is untrue only because a second trigger may be up as well, put into the question that it is not up ('Signal No. 1, walang rainfall warning, Grade 3 ang anak mo?'): never answer no and yes in one breath. When an hour holds only in one case, keep the hour and say the case ('kung pang-umaga siya, hanggang 4:30 ng umaga'), never drop it for a vague 'sa umaga'. The best mend is the shortest true line: narrow it to one plain "
                 "case, say 'halimbawa', or cut the claim. Never add a new rule, level or paper to mend another. A ladder of levels is told "
                 "whole or as one example, never by its ends.\n- " + "\n- ".join(rules) + "\n\n")
     if kind == "carousel":

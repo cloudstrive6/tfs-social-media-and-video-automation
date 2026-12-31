@@ -369,7 +369,7 @@ def test_a_rule_said_incompletely_is_mended_checked_again_and_never_voiced_if_it
     fixed = script().model_copy(deep=True)
     fixed.scenes[0].text = "Mended."
     told, status = [], []
-    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules, f=None: told.append(rules) or NS(script=fixed, on_screen_hook_text="NEW", verdict="pass"))
+    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules, f=None, *, city: told.append(rules) or NS(script=fixed, on_screen_hook_text="NEW", verdict="pass"))
     monkeypatch.setattr(writers, "narration_edit", lambda s: s)
     monkeypatch.setattr(pipeline, "_gate", lambda item, fc: True)
     monkeypatch.setattr(pipeline.db, "set_status", lambda *a, **k: status.append(a))
@@ -651,7 +651,7 @@ def test_how_it_is_told_is_mended_but_never_stops_or_spoils_a_true_script(tmp_pa
     worse = script().model_copy(deep=True)
     worse.scenes[0].text = "Mended and now untrue."
     monkeypatch.setattr(writers, "story_problems", lambda s, d="", f=None: ["asks nothing"])
-    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules, f=None: told.append(rules) or NS(script=worse, on_screen_hook_text="NEW", verdict="pass"))
+    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules, f=None, *, city: told.append(rules) or NS(script=worse, on_screen_hook_text="NEW", verdict="pass"))
     monkeypatch.setattr(writers, "narration_edit", lambda s: s)
     monkeypatch.setattr(pipeline, "_gate", lambda item, fc: True)
     monkeypatch.setattr(writers, "rule_problems", lambda s, d, h, before, f=None: ["untrue"] if "untrue" in s.scenes[0].text else [])
@@ -661,7 +661,7 @@ def test_how_it_is_told_is_mended_but_never_stops_or_spoils_a_true_script(tmp_pa
     assert told == [["asks nothing"], ["round 2: untrue", "asks nothing"]]      # one try to put the mend right before the true script stands
     second = script().model_copy(deep=True)
     second.scenes[0].text = "Mended and true."
-    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules, f=None: told.append(rules) or NS(script=second if "untrue" in s.scenes[0].text else worse, on_screen_hook_text="NEW", verdict="pass"))
+    monkeypatch.setattr(writers, "fact_check", lambda s, d, k, h, rules, f=None, *, city: told.append(rules) or NS(script=second if "untrue" in s.scenes[0].text else worse, on_screen_hook_text="NEW", verdict="pass"))
     (tmp_path / "c").mkdir()
     assert pipeline._whole_rules(item, tmp_path / "c", DOSSIER, script(), hook)[0].scenes[0].text == "Mended and true."
     told.clear()
@@ -1440,3 +1440,50 @@ def test_the_bright_ring_is_gone_while_a_number_card_is_up():
     from tfs.agents import city_designer as cd
     city = Path(cd.__file__).parents[3] / "engine/runtime/city"      # it ran through the words under 4:30 AM like a line that strikes them out
     assert "ring.visible = !s.card" in (city / "city.js").read_text(encoding="utf-8") and ", ring};" in (city / "places.js").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("count", [14, 105, 250, 600])
+def test_city_accepts_a_complete_story_at_any_total_word_count(tmp_path, monkeypatch, count):
+    from types import SimpleNamespace as NS
+    from tfs.agents import writers
+    item = {"id": "sample-duration", "kind": "vertical", "data": {}}
+    sample = script()
+    for scene in sample.scenes:
+        scene.text = ""
+    sample.scenes[0].text = " ".join(["example"] * count)
+    assert writers.spoken_words(sample) == count
+    assert not any("spoken words" in p for p in writers.off_focus(sample, focus()))
+    monkeypatch.setattr(pipeline, "_use_city", lambda i, d: True)
+    monkeypatch.setattr(pipeline, "_focus", lambda *a: focus())
+    monkeypatch.setattr(pipeline, "cached", lambda f, m, make: make())
+    monkeypatch.setattr(pipeline.db, "count_before", lambda *a: 0)
+    monkeypatch.setattr(pipeline.relative_day, "begin", lambda d: None)
+    monkeypatch.setattr(pipeline.relative_day, "judged", lambda d: False)
+    monkeypatch.setattr(writers, "story_problems", lambda *a: [])
+    prompts = {}
+
+    def ask(agent, prompt, schema):
+        assert agent not in prompts
+        prompts[agent] = prompt
+        if agent == "scriptwriter":
+            return sample
+        return NS(script=sample, hook_score=10, retention_score=10, fixes=[], on_screen_hook_text="TAX")
+
+    monkeypatch.setattr(writers.llm, "structured", ask)
+    result, hook = pipeline._script(item, tmp_path, DOSSIER)
+    assert result is sample
+    writers.fact_check(result, DOSSIER, "vertical", "TAX", ["check evidence"], focus() if count > 105 else None, city=True)
+    assert set(prompts) == {"scriptwriter", "hook_master", "fact_checker"}
+    for prompt in prompts.values():
+        assert "no target runtime or total word count" in prompt
+        assert "HARD LIMIT" not in prompt and "105 spoken words" not in prompt
+    assert "HARD LIMIT" in writers._length("vertical")
+    assert "both limits are hard" in writers._length("long_form")
+    assert "_city_story" not in item
+
+
+def test_city_does_not_restore_a_runtime_in_the_focus_or_listener_briefs():
+    from tfs.agents import writers
+    for name in ("city_focus", "city_script_notes", "city_ear"):
+        message = writers.load_prompt(name)
+        assert all(old not in message for old in ("40-second", "35 to 40 seconds", "105 spoken words"))
