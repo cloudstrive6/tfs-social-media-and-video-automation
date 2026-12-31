@@ -1487,3 +1487,110 @@ def test_city_does_not_restore_a_runtime_in_the_focus_or_listener_briefs():
     for name in ("city_focus", "city_script_notes", "city_ear"):
         message = writers.load_prompt(name)
         assert all(old not in message for old in ("40-second", "35 to 40 seconds", "105 spoken words"))
+
+
+def test_reviewer_uses_exact_rendered_frames():
+    from tfs.agents import city_designer as cd
+    assert cd.frame_counts([29.15, 30.05, 30.05 + 53/60]) == [54, 53]
+    assert round(cd.SHORT * cd.page.FPS) == 54
+    assert cd.review_clock(None, "unchanged") == "unchanged"
+
+
+@pytest.mark.parametrize("frames,too_short", [(53, True), (54, False)])
+def test_reviewer_and_planner_same_minimum(frames, too_short, monkeypatch):
+    design = good()
+    words, starts, total = timing()
+    base = cd._cut_times
+
+    def boundary(*args):
+        cuts, problems = base(*args)
+        cuts[1] = frames / page.FPS
+        return cuts, problems
+
+    monkeypatch.setattr(cd, "_cut_times", boundary)
+    token = cd._review_clock.set((script(), words, starts, total))
+    try:
+        header, body = cd.review_clock(design, "Review\n{}").splitlines()
+        assert body == "{}"
+        measured = json.loads(header[header.index("{"):])
+        assert measured["shot_frames_in_order"][0] == frames
+        assert measured["minimum_frames_inclusive"] == 54
+        plan, issues = _plan(design)
+        assert any("shot 1 lasts" in p and "needs 0.9" in p for p in issues) == too_short
+    finally:
+        cd._review_clock.reset(token)
+    assert cd.review_clock(design, "no prompt change") == "no prompt change"
+
+
+@pytest.mark.parametrize("frames,too_long", [(276, False), (277, True)])
+def test_maximum_is_inclusive_at_fractional_start(frames, too_long, monkeypatch):
+    base = cd._cut_times
+
+    def boundary(*args):
+        cuts, errors = base(*args)
+        cuts[1:3] = [2.3, (138 + frames) / 60]
+        return cuts, errors
+
+    monkeypatch.setattr(cd, "_cut_times", boundary)
+    _, problems = _plan()
+    assert any("shot 2 lasts" in p and "at most 4.6" in p for p in problems) == too_long
+
+
+def test_reviewer_sees_evidence_without_superseded_shots():
+    user = json.dumps({"script": ["line"], "dossier": "evidence", "your_last_plan": ["STALE"],
+                       "problems_with_your_last_plan": ["STALE"]})
+    review = cd.reviewer_brief("system " + user + " schema", user)
+    assert review.startswith("system ") and review.endswith(" schema")
+    assert "STALE" not in review and "evidence" in review and "line" in review
+
+
+def test_city_section_labels_stay_with_their_source():
+    design = good()
+    shot = design.shots[0]
+    title = next(x.label for x in design.labels if x.source == shot.source)
+    shot.source_label = title
+    assert not any("section label" in x for x in cd.fact_problems(design, script(), DOSSIER, HOOK))
+    assert json.loads(cd._checker_ask(design, script(), DOSSIER, HOOK))["section_labels"] == {"1": title}
+    assert _plan(design)[0]["shots"][0]["source"] == title
+    shot.source_label = "Invented subsection 488888"
+    assert any("section label" in x for x in cd.fact_problems(design, script(), DOSSIER, HOOK))
+
+
+def test_section_consistent_for_document_heading_and_quote():
+    design = good()
+    shot = design.shots[2]
+    shot.source_label = "Section name"
+    lines = json.loads(cd._checker_ask(design, script(), DOSSIER, HOOK))["lines"]
+    rows = [ln for ln in lines if ln["where"].startswith("shot 3 object 1 ")]
+    assert {ln["kind"] for ln in rows} == {"free line", "rule"}
+    assert all(ln["shown_under"] == shot.source_label for ln in rows)
+
+
+def test_legal_sections_are_not_numbered_warning_levels():
+    told = script().model_copy(deep=True)
+    told.scenes[0].text = "Rule 110, Section 4. Rule 120, Section 1. Rule 120, Section 7."
+    assert not any("ladder" in p for p in cd.shape_problems(good(), told, {}))
+    told.scenes[1].text = "Signal No. 1, Signal No. 2, Signal No. 3."
+    assert any("ladder of 3 levels" in p for p in cd.shape_problems(good(), told, {}))
+
+
+def test_wrapped_sentence_is_reviewed_and_lit_together():
+    design = good()
+    obj = cd.Thing(kind="board", text="STATUS", rows=["FIRST HALF", "SECOND HALF"], wrapped_statement=True)
+    design.shots[4].things = [obj]
+    rows = json.loads(cd._checker_ask(design, script(), DOSSIER, HOOK))["lines"]
+    assert [r["text"] for r in rows if "board) row" in r["where"]] == ["FIRST HALF SECOND HALF"]
+    plan, _ = _plan(design)
+    a, b = plan["shots"][4]["objects"][0]["rows_t"]
+    assert a == b
+    obj.row_cues = ["first", "last"]
+    assert any("two plain lines" in p for p in cd.shape_problems(design, script(), {}))
+
+
+def test_two_line_label_does_not_relax_line_length():
+    design = good()
+    thing = cd.Thing(kind="document", text="ID", label="A" * 27 + "\n" + "B" * 27)
+    design.shots[4].things = [thing]
+    assert not any("label" in p for p in cd.shape_problems(design, script(), {}))
+    thing.label += "B"
+    assert any("two-line label" in p for p in cd.shape_problems(design, script(), {}))

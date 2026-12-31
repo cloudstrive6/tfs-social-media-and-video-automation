@@ -157,3 +157,16 @@ def test_a_busy_service_is_asked_again_and_a_limit_is_not(monkeypatch):
         with pytest.raises(Exception):
             g._call("x")
         assert len(asked) == 1 and not slept
+
+
+def test_continuous_voice_is_one_read_with_unspoken_direction(monkeypatch):
+    sent = []
+    monkeypatch.setattr(g, "_call", lambda line, **kw: sent.append(g._payload(line, **kw)) or b"wav")
+    assert g.continuous_take(["First.", "Second."], delivery="Firm closing.") == b"wav"
+    assert len(sent) == 1
+    content = sent[0]["input"][0]["content"][0]
+    assert content["text"] == "First.\n\nSecond."
+    assert "Firm closing." in content["annotations"][0]["style"]
+    assert "Firm closing." not in str(g._payload("Other."))
+    with pytest.raises(ValueError):
+        g.continuous_take(["", "Second."])

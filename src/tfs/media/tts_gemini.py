@@ -59,7 +59,7 @@ def _key() -> str:
     return key
 
 
-def _payload(text: str) -> dict:
+def _payload(text: str, *, direction: str = "") -> dict:
     return {
         "model": _cfg().get("model", MODEL),
         "input": [{
@@ -69,7 +69,7 @@ def _payload(text: str) -> dict:
                 "text": text,
                 "annotations": [{
                     "type": "speech_metadata",
-                    "style": _cfg().get("style", STYLE),
+                    "style": direction or _cfg().get("style", STYLE),
                 }],
             }],
         }],
@@ -105,11 +105,11 @@ BUSY = (500, 502, 503, 504)
 BUSY_WAITS = (15, 45, 120, 240)          # seconds; four more tries, about 7 minutes at most for one line
 
 
-def _call(text: str) -> bytes:
+def _call(text: str, *, direction: str = "") -> bytes:
     """One request. A busy service is asked again a few times; a limit, a bad key or any other refusal is not."""
     for wait in (*BUSY_WAITS, None):
         try:
-            return _ask(text)
+            return _ask(text, direction=direction) if direction else _ask(text)
         except _Busy as e:
             if wait is None:
                 raise RuntimeError(str(e)) from None
@@ -122,7 +122,7 @@ class _Busy(Exception):
     pass
 
 
-def _ask(text: str) -> bytes:
+def _ask(text: str, *, direction: str = "") -> bytes:
     key = _key()
     try:
         r = requests.post(
@@ -131,7 +131,7 @@ def _ask(text: str) -> bytes:
                 "Content-Type": "application/json",
                 "x-goog-api-key": key,
             },
-            json=_payload(text),
+            json=_payload(text, direction=direction),
             timeout=120,
         )
     except requests.RequestException as e:
@@ -222,3 +222,17 @@ def synthesize(scenes: list, out_dir: Path, item: str | None = None, deadline=No
     del item, deadline
     texts, ids = [clean(s.text, False) for s in scenes], [s.id for s in scenes]
     return synthesize_scenes(texts, out_dir, ids=ids)
+
+
+def continuous_take(texts: list[str], *, delivery: str = "") -> bytes:
+    """One read for an opt-in local sample. The caller owns its take budget and review."""
+    if not texts or any(not t.strip() for t in texts):
+        raise ValueError("continuous narration needs nonempty scene lines")
+    direction = (
+        STYLE + ", one continuous documentary read in the same centered, calm mid-low register and at "
+        "steady mic distance. No new announcer voice for English or legal references. Keep each citation "
+        "light with small breaths between rule numbers. Articulate every syllable. "
+        "Pause briefly after each question. Keep a clear falling cadence on the final statement."
+        + (" " + delivery if delivery else "")
+    )
+    return _call("\n\n".join(vx.spoken(t) for t in texts), direction=direction)

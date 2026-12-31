@@ -150,9 +150,17 @@ function pupils({from = 1, to = 1}) {
   g.tip = [(n - 1) / 2 * 2.7, [3.5, 4.75, 5.9][n - 1]]; g.act(0); return g;
 }
 // two to four short lines side by side, lit one after the other: the thing a viewer wants to keep
-function board({text = '', rows = [], rows_t = null}) {
+function board({text = '', rows = [], rows_t = null, wrapped_statement = false}) {
   const w = 8, h = 1.5 + rows.length * 1.5, c = document.createElement('canvas'); c.width = 1200; c.height = Math.round(1200 * h / w); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; let now = '';
   const draw = lit => { if (lit.join() === now) return; now = lit.join(); const q = c.getContext('2d'), W = c.width, H = c.height, top = 1.5 / h * H, each = (H - top - 24) / rows.length; q.fillStyle = '#0d1628'; q.fillRect(0, 0, W, H); q.fillStyle = '#ffab3d'; q.fillRect(0, 0, W, top - 14); q.fillStyle = '#14233f'; q.textAlign = 'center'; const [z] = fit(q, text, W * .9, 120); q.fillText(text, W / 2, (top - 14) / 2 + z * .36);
+    if (wrapped_statement) {
+      const size = Math.min(76, ...rows.map(r => fit(q, r, W * .91, 76)[0]));
+      q.font = '800 ' + size + 'px M';
+      q.fillStyle = '#ffffff';
+      rows.forEach((r, i) => q.fillText(r, W / 2, top + each + (i - .5) * size * 1.3 + size * .36));
+      t.needsUpdate = true;
+      return;
+    }
     const left = rows.map(r => r.includes(':') ? r.slice(0, r.indexOf(':')).trim() : ''), names = Math.min(...left.map(x => x ? fit(q, x, W * .37, 92, 2)[0] : 92));   // one size for every level's name
     rows.forEach((r, i) => { const on = lit[i], y = top + i * each, k = r.indexOf(':'), L = k < 0 ? '' : r.slice(0, k).trim(), Q = r.slice(k + 1).trim(); q.fillStyle = on ? '#27406e' : '#16223c'; q.beginPath(); q.roundRect(22, y + 8, W - 44, each - 16, 26); q.fill(); const mid = y + each / 2; q.textAlign = 'left'; if (L) { q.font = `800 ${names}px M`; q.fillStyle = on ? '#ffd27a' : '#7384a5'; const a = wrapText(q, L, W * .37); a.forEach((x, j) => q.fillText(x, 60, mid + names * .36 + (j - (a.length - 1) / 2) * names * 1.05)); } const [b, l] = fit(q, Q, L ? W * .48 : W * .88, 100, 2); const bb = Math.min(b, each / l.length * .62); q.font = `800 ${bb}px M`; q.fillStyle = on ? '#ffffff' : '#7384a5'; l.forEach((x, j) => q.fillText(x, L ? W * .46 : 60, mid + bb * .36 + (j - (l.length - 1) / 2) * bb * 1.08)); }); t.needsUpdate = true; };
   const g = new T.Group(), f = new T.Mesh(new T.PlaneGeometry(w - .2, h - .2), new T.MeshStandardMaterial({map: t, roughness: .9, emissive: '#fff', emissiveMap: t, emissiveIntensity: .45})); f.position.set(0, h / 2 + .5, .22); g.add(box(w, h, .4, mat('#cfc4ae'), [0, h / 2 + .5, 0], undefined, .15), f, box(5, .5, 1.8, mat('#4c2516'), [0, .25, 0], undefined, .1)); draw(rows.map(() => false)); g.flat = true; g.act = (k, t) => draw(rows.map((_, i) => rows_t ? t >= rows_t[i] : i < Math.floor(k * rows.length + .999))); return g;

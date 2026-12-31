@@ -15,6 +15,7 @@ import logging
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from pathlib import Path
 
 from pydantic import BaseModel, model_validator
@@ -51,6 +52,7 @@ class Thing(BaseModel):
     text: str = ""
     lines: str = ""               # document: words copied from the shot's source
     mark: str = ""                # the part of `lines` to highlight
+    wrapped_statement: bool = False  # one claim in two simultaneous lines
     rows: list[str] = []          # board: 2 to 4 short lines, "WHEN: WHAT"
     row_cues: list[str] = []      # board: for each row, the words at which it lights; empty = found by code from the row's own words
     action: str = "land"
@@ -78,6 +80,7 @@ class CityShot(BaseModel):
     card_small: str = ""
     card_cue: str = ""
     source: str                   # the source id behind what this shot says
+    source_label: str = ""        # optional section of the very same source
 
 
 class NewItem(BaseModel):
@@ -130,8 +133,9 @@ def shadow(design: CityDesign) -> tuple[sd.Design, dict[int, str]]:
             it = f"{at} object {i + 1} ({o.kind})"
             for name, text in (("text", o.text), ("label", o.label), ("stamp", o.stamp if o.action == "stamp" else "")):
                 if text:
-                    add(f"{it} {name}", kind="question", lines=[text])
-            for j, r in enumerate(o.rows):                                # each row has its own name, or two rows look like two verdicts on one
+                    add(f"{it} {name}", kind="question", lines=[text.replace("\n", " ") if name == "label" else text])
+            display_rows = [" ".join(o.rows)] if o.wrapped_statement else o.rows
+            for j, r in enumerate(display_rows):                          # each row has its own name, or two rows look like two verdicts on one
                 add(f"{it} row {j + 1}", kind="question", lines=[r])
             if o.kind == "calendar" and o.end != o.start:
                 add(f"{it} last number", kind="question", lines=[str(o.end)])
@@ -305,7 +309,11 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
     start = len(OPENING) if opens(d) else 1
     first, lastly = [o for s in d.shots[:start] for o in s.things if o.kind == "family"], [o for o in d.shots[-1].things if o.kind == "family"]
     told_levels: dict[str, set] = {}
-    for m in LEVEL.finditer(" ".join(sc.text for sc in script.scenes)):
+    spoken = " ".join(sc.text for sc in script.scenes)
+    # A section cited under a numbered rule or article is not a warning level.
+    spoken = re.sub(r"\b(?:Rule\s+\d+|Article\s+(?:[IVXLCDM]+|\d+)),?\s+Section\s+\d+\b",
+                    " ", spoken, flags=re.I)
+    for m in LEVEL.finditer(spoken):
         told_levels.setdefault(m[1].lower(), set()).add(m[2])
     if (most := max((len(v) for v in told_levels.values()), default=0)) >= 3 and not any(o.kind == "board" and len(o.rows) >= 3 for s in d.shots for o in s.things):
         out.append(f"the narrator tells a ladder of {most} levels, and no shot shows it whole: at the last level use a `board` with a row for every level, the one picture a viewer can save")
@@ -394,6 +402,9 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
                 out.append(f"{it}: a board, and only a board, has 2 to 4 `rows`")
             if o.kind == "board" and (not o.text or len(s.things) > 1 or any(not r.strip() or r.count(":") > 1 for r in o.rows)):
                 out.append(f"{it}: a board stands alone in its shot, has `text` as its heading, and at most one colon in a row")
+            if o.wrapped_statement and (o.kind != "board" or len(o.rows) != 2 or o.row_cues or
+                                        any(":" in row for row in o.rows)):
+                out.append(f"{it}: one wrapped statement needs two plain lines shown together")
             if o.row_cues and len(o.row_cues) != len(o.rows):
                 out.append(f"{it}: `row_cues` is empty, or has one cue for every row")
             levels = new[o.kind].levels if o.kind in new else (extra.get(o.kind) or {}).get("levels", 0)
@@ -428,6 +439,11 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
             if o.look not in LOOK or not 0 <= o.start <= o.end <= 9999 or o.colour not in ("red", "green", "amber"):
                 out.append(f"{it}: `look` is one of {sorted(LOOK)}, `colour` red, green or amber, and `start` to `end` counts up")
             for name, text in (("text", o.text), ("label", o.label), ("stamp", o.stamp), ("line", o.lines), *(("row", r) for r in o.rows)):
+                if name == "label" and "\n" in text:
+                    breaks = text.split("\n")
+                    if len(s.things) == 1 and len(breaks) == 2 and all(x.strip() and len(x) <= MOST[name] for x in breaks):
+                        continue
+                    out.append(f"{it}: a two-line label must fit each line and stand alone")
                 if len(text) > MOST[name] and (o.kind, name) != ("two_towns", "text"):      # two signs, each measured above
                     out.append(f"{it} {name} is {len(text)} characters, and at most {MOST[name]} fit")
     felt = [(n + 1, o.action) for n, s in enumerate(d.shots) for o in s.things if has_person(o.kind, extra) and o.kind != "pupils"]
@@ -459,6 +475,14 @@ def shape_problems(d: CityDesign, script: Script, extra: dict[str, dict], left: 
 def fact_problems(d: CityDesign, script: Script, dossier: str, hook_text: str, days: bool = True) -> list[str]:
     dark, names = shadow(d)
     out = [_named(p, names) for p in sd.fact_problems(dark, script, f"{dossier}\n\n{limits_said(script)}", hook_text, (), days)]
+    lines = sd.source_lines(script, dossier)
+    for n, shot in enumerate(d.shots, 1):
+        if not shot.source_label:
+            continue
+        title = shot.source_label
+        if (len(title) > 60 or re.fullmatch(DATE, title.strip()) or not sd.COPIED_TEXT.fullmatch(title)
+                or not lines.get(shot.source) or sd._copied(title, [lines[shot.source]], guard=False)):
+            out.append(f"shot {n}: section label must come from its own source {shot.source} and fit 60 characters")
     known = {lab.source for lab in d.labels}
     out += [f"shot {n + 1}: its source {s.source!r} has no label" for n, s in enumerate(d.shots) if s.source not in known]
     out += [f"label for {lab.source} is only a date ({lab.label!r}): name the paper, or who published it" for lab in d.labels if re.fullmatch(DATE, lab.label.strip())]
@@ -593,12 +617,12 @@ NAMED = [(re.compile(r"\bgate\b", re.I), ("gate",), ""),
          (re.compile(r"\b(?:mayor|governor|alkalde|gobernador)\b", re.I), ("lgu",), r"\b(?:MAYOR|GOVERNOR)\b|\bbarong\b")]      # his clothes show him when a check has taken his label
 
 
-def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[float], total: float, item_id: str, hook_text: str,
-              extra: dict[str, dict]) -> tuple[dict, list[str]]:
-    """(plan, problems): the shot list with every time set from the narrator's words."""
+_review_clock = ContextVar("city_review_clock", default=None)
+
+
+def _cut_times(d, script, words, starts, total):
     begin = dict(zip([sc.id for sc in script.scenes], starts))
     ends = dict(zip([sc.id for sc in script.scenes], [*starts[1:], total]))
-    labels = {lab.source: lab.label for lab in d.labels}
     problems, cuts = [], []
     for n, s in enumerate(d.shots):
         lo, hi = begin[s.script_scene], ends[s.script_scene]
@@ -608,17 +632,66 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
             at = lo
         cuts.append(0.0 if n == 0 else round((max(0.0, at - 0.1)) * page.FPS) / page.FPS)
     cuts.append(round(total * page.FPS) / page.FPS)
+    return cuts, problems
+
+
+def frame_counts(cuts):
+    """Count the frames actually rendered, including at fractional-second boundaries."""
+    frames = [round(t * page.FPS) for t in cuts]
+    return [b - a for a, b in zip(frames, frames[1:])]
+
+
+def reviewer_brief(brief: str, user: str) -> str:
+    """Keep the evidence, separate revision history from the candidate under review."""
+    try:
+        task = json.loads(user)
+    except ValueError:
+        return brief
+    if not isinstance(task, dict):
+        return brief
+    task.pop("your_last_plan", None)
+    task.pop("problems_with_your_last_plan", None)
+    task["review_scope"] = ("Only the answer is a candidate. Quote shot labels only from that answer. "
+                            "Use the dossier to check meaning. Never treat a reference, an example, "
+                            "or a prior correction as current on-screen text.")
+    return brief.replace(user, json.dumps(task, ensure_ascii=False), 1)
+
+
+def review_clock(candidate, check):
+    """Give the independent reviewer the renderer clock for this exact candidate only."""
+    args = _review_clock.get()
+    if args is None or not isinstance(candidate, CityDesign):
+        return check
+    try:
+        cuts, errors = _cut_times(candidate, *args)
+    except KeyError:
+        return check  # shape validation reports bad scene IDs
+    clock = {"fps": page.FPS, "minimum_frames_inclusive": round(SHORT * page.FPS),
+             "shot_frames_in_order": frame_counts(cuts), "cue_errors": errors}
+    head, sep, payload = check.partition("\n")
+    return (head + " Use these measured frame counts as authoritative for duration. "
+            "Never infer timing from cue text, overlapping words or estimates. Equality passes. "
+            "Check staging, accuracy, meaning, readability and all other rules independently. "
+            "Report only shots that need changes. " + json.dumps(clock) + sep + payload)
+
+
+def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[float], total: float, item_id: str, hook_text: str,
+              extra: dict[str, dict]) -> tuple[dict, list[str]]:
+    """(plan, problems): the shot list with every time set from the narrator's words."""
+    labels = {lab.source: lab.label for lab in d.labels}
+    cuts, problems = _cut_times(d, script, words, starts, total)
     names = list(dict.fromkeys(p for s in d.shots for p in s.map_places))
     shots = []
+    durations = frame_counts(cuts)
     for n, s in enumerate(d.shots):
         t0, t1 = cuts[n], cuts[n + 1]
         at, last = f"shot {n + 1}", t1 - 0.35
-        if round(t1 - t0, 2) < SHORT:
+        if durations[n] < round(SHORT * page.FPS):
             problems.append(f"{at} lasts {t1 - t0:.2f} s, and needs {SHORT} s: join it to another shot or move its cue")
         most = LONG_BOARD if any(o.kind == "board" for o in s.things) else LONG
-        if n < len(OPENING) and opens(d) and t1 - t0 > OPEN_FOR:
+        if n < len(OPENING) and opens(d) and durations[n] > round(OPEN_FOR * page.FPS):
             problems.append(f"{at} opens the video and lasts {t1 - t0:.1f} s, and at most {OPEN_FOR} s may pass there: cut at an earlier `cue`, also inside a line")
-        if t1 - t0 > most:
+        if durations[n] > round(most * page.FPS):
             problems.append(f"{at} lasts {t1 - t0:.1f} s, and at most {most} s may pass before a cut: split it at another cue")
 
         def when(cue: str, what: str, usual: float) -> float:
@@ -630,7 +703,7 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
         spoken = " ".join(str(w["w"]) for w in words if t0 - 0.05 <= w["t0"] < t1)
         if s.place in NOT_SCHOOL and (m := SCHOOL.search(re.sub(r"[,.:;?!]", "", spoken))):
             problems.append(f"{at}: the line is about {m.group()!r} and the picture stands in {s.place!r}: choose a place those people belong to (`classroom`, `school`, `bedroom`, `home`)")
-        if len(s.things) == 1 and s.things[0].kind == "document" and not (s.things[0].lines or s.things[0].words_taken_off) and s.things[0].action != "stamp" and t1 - t0 > PAPER:
+        if len(s.things) == 1 and s.things[0].kind == "document" and not (s.things[0].lines or s.things[0].words_taken_off) and s.things[0].action != "stamp" and durations[n] > round(PAPER * page.FPS):
             problems.append(f"{at} holds a paper with only a heading for {t1 - t0:.1f} s, and viewers leave there: at most {PAPER} s, then cut at a `cue` to what the rule does (a gate that closes by itself, a signal that goes up)")
         if not s.things and not s.card_big and s.place in BARE and not any(re.sub(r"\W", "", str(w["w"])).lower() in ABSENT for w in words if t0 - 0.05 <= w["t0"] < t1):
             problems.append(f"{at} is an empty {s.place}, which shows nothing of its line: put the people or the thing the line is about in it, or join it with the shot before or after")
@@ -673,19 +746,21 @@ def make_plan(d: CityDesign, script: Script, words: list[dict], starts: list[flo
             if o.action == "cross" and (o.text or o.label):
                 acts = min(acts, round(lands + CROSS_WITHIN, 3))         # false words never stand alone long enough to be believed
             lit = row_times(o, words, t0, t1) if o.kind == "board" else []
-            if lit and re.search(r"\b(?:i-?)?(?:screenshot|save)\b|\blistahan\b", spoken, re.I):
+            if o.wrapped_statement:
+                lit = [lands] * len(o.rows)
+            elif lit and re.search(r"\b(?:i-?)?(?:screenshot|save)\b|\blistahan\b", spoken, re.I):
                 lit = [round(lands + .15 * (j + 1), 3) for j in range(len(lit))]      # a list handed over to be saved is whole at once: nothing on it is being told
             for j, x in enumerate(lit):
                 if x is None:
                     problems.append(f"{at} object {i + 1} (board) row {j + 1} ({o.rows[j]!r}): nothing of it is said while this shot is on, and a row lights only "
                                     "when it is said, after the row above it. Keep the board on until then, drop the row, or give `row_cues` with the narrator's own words for every row")
-                elif t1 - x < ROW_FOR:
+                elif round(t1 * page.FPS) - math.ceil(x * page.FPS - 1e-8) < round(ROW_FOR * page.FPS):
                     problems.append(f"{at} object {i + 1} (board) row {j + 1} ({o.rows[j]!r}) lights {t1 - x:.1f} s before the cut: keep the board on until that line is finished")
-            things.append({"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": f"{o.start}:00" if o.kind == "clock" and not o.text and 1 < o.start <= 12 else o.text,
+            things.append(({"wrapped_statement": True} if o.wrapped_statement else {}) | {"kind": o.kind, "in_t": round(lands, 3), "act_t": round(acts, 3), "action": o.action, "label": o.label, "text": f"{o.start}:00" if o.kind == "clock" and not o.text and 1 < o.start <= 12 else o.text,
                            "lines": [o.lines] if o.lines else [], "mark": o.stamp if o.action == "stamp" else o.mark, "colour": o.colour,
                            "from": o.start, "to": o.end, "look": o.look,
                            "rows": [re.sub(r"^NO\.\s*(?=\d)", "", r) for r in o.rows] if o.text.upper().endswith("NO.") else o.rows} | ({"rows_t": [round(max(lands, (x or t0) - 0.05), 3) for x in lit]} if lit else {}))
-        shot = {"place": s.place, "camera": s.camera, "t0": t0, "t1": t1, "objects": things, "source": labels.get(s.source, ""),
+        shot = {"place": s.place, "camera": s.camera, "t0": t0, "t1": t1, "objects": things, "source": s.source_label or labels.get(s.source, ""),
                 "script_scene": s.script_scene}
         if s.move:
             shot["move"] = s.move
@@ -892,6 +967,13 @@ def without_refused(d: CityDesign, problems: list[str], signs: bool = False, hoo
 
 def board_note(f) -> str:
     """The board of a one-question Short, for the planner."""
+    if getattr(f, "about", "") == "accountability":
+        return (f"\n- Follow the resident ({f.person}) through one question. Show one readable board during "
+                "the handover. These are draft meanings, not mandatory labels: "
+                f"{f.board_title!r}, {f.board_rows}. Prefer the precise supported wording from the latest "
+                "review over these drafts. Every label must use words from the script, dossier or hook. "
+                "Keep qualifications and both possible outcomes. Allow the last row time to be read. "
+                "Never repeat the hook on a prop.")
     return (f"\n- This Short answers one question of one person ({f.person}): that person is in most of the pictures, looks the same in all of them, and what they feel changes with the answer."
             f"\n- Its one `board` comes where the narrator hands it over (a line such as `I-screenshot mo ito`) and stays for that whole line. Its `text` is {f.board_title!r} and its `rows` are {f.board_rows}. "
             "No other shot repeats a row of it.")
@@ -920,8 +1002,10 @@ def _checker_ask(d: CityDesign, script: Script, dossier: str, hook_text: str, re
         n = re.match(r"shot (\d+)", ln["where"])
         if (g := re.match(r"shot (\d+) object (\d+) \(gauge\) text", ln["where"])) and none_up(d.shots[int(g[1]) - 1].things[int(g[2]) - 1]):
             ln["text"] = f"NO {ln['text']} WARNING"                   # as a viewer reads it
-        if n and ln["kind"] == "free line":
-            ln["shown_under"] = {lab.source: lab.label for lab in d.labels}.get(d.shots[int(n.group(1)) - 1].source, "")
+        if n and (ln["kind"] == "free line" or d.shots[int(n[1])-1].source_label):
+            shot = d.shots[int(n.group(1)) - 1]
+            ln["shown_under"] = shot.source_label or {lab.source: lab.label for lab in d.labels}.get(shot.source, "")
+    body["section_labels"] = {str(n): shot.source_label for n, shot in enumerate(d.shots, 1) if shot.source_label}
     body["pictures"] = [f"shot {n + 1} (script scene {s.script_scene}): {s.place}{' (another town)' if s.elsewhere else ''}; " + ", ".join(f"{o.kind} {o.action} {o.stamp}".strip() for o in s.things)
                         for n, s in enumerate(d.shots)]
     return json.dumps(body, ensure_ascii=False, indent=1)
@@ -1025,7 +1109,11 @@ def design(item: dict, script: Script, dossier: str, words: list[dict], starts: 
         return plan, problems or _checked(made, check(_checker_ask(made, script, dossier, hook_text, removed)))
 
     while (n := n + 1) < limit:
-        made = call(_ask(script, dossier, starts, total, hook_text, extra, told, notes, last, NEW - tried))
+        token = _review_clock.set((script, words, starts, total))
+        try:
+            made = call(_ask(script, dossier, starts, total, hook_text, extra, told, notes, last, NEW - tried))
+        finally:
+            _review_clock.reset(token)
         made = tidy(made, script, dossier, extra)
         plan, problems = words_checked(made)
         # words refused in try after try come off the picture, and the plan that is left is checked again from the start

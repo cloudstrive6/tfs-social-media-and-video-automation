@@ -76,6 +76,19 @@ class Relay(unittest.TestCase):
             self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 2)
         self.assertEqual(self.ask.call_count, 2)
 
+    def test_city_revision_reviews_only_latest_candidate(self):
+        self.ask.side_effect = ['{"count":1}', FIX, '{"count":2}', PASS]
+        task = json.dumps({"your_last_plan": ["obsolete label"], "dossier": "support"})
+        self.assertEqual(llm.structured("city_designer", task, Record).count, 2)
+        self.assertIn("obsolete label", self.ask.call_args_list[0].args[0])
+        for n in [1, 3]:
+            review = self.ask.call_args_list[n].args[0]
+            self.assertNotIn("obsolete label", review)
+            self.assertIn("support", review)
+        obj = json.loads(review.splitlines()[-1])
+        self.assertEqual(obj["feedback"], "fix the count")
+        self.assertEqual(json.loads(obj["answer"]), {"count": 2})
+
     def test_independent_schema_review(self):
         self.ask.side_effect = ['{"count":2}', PASS]
         self.assertEqual(llm.structured("title_writer", "fixture", Record).count, 2)
