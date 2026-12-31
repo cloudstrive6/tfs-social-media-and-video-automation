@@ -310,8 +310,8 @@ def _ready() -> None:
 
     plan.py already has the opening check (`hook`), the one reader of the catalogue's marks (`marked`) and clearances
     for exact pages (`cleared`). STILL PROPOSED: `L.finished(pages, size, item_id, artist)`, one entry per page:
-    {"scene", "kind", "texts": [{"where", "text", "from"}], "art": [{"name", "params"}]}. `texts` includes every word
-    drawn into a piece, and raises if a piece's words are unknown. `art` holds what was really drawn, the seed's and
+    {"scene", "kind", "texts": [{"where", "text", "from", "start", "end"}], "art": [{"name", "params"}]}.
+    The text includes all words in the art and fails on unknown words. `art` holds what was really drawn, the seed's and
     layout's choices included. `L.direct` chooses each page's layout, and this module must call it once its final form
     is known."""
     missing = []
@@ -361,7 +361,7 @@ def _text_problems(film: Film, shown: list[dict]) -> list[tuple[int, str]]:
         speech, voice = film.said(sid), _amounts(film.said(sid))
         chart = kind in (*P.CHARTS, "timeline")
         for t in page["texts"]:
-            where, text = t["where"], t["text"]
+            where, text = t["from"], t["text"]
             if where in ("source", "credit"):
                 if lost := _strangers(text, labels):
                     out.append((sid, f"{kind}: the {where} {text!r} uses {', '.join(lost)}, which is not in the "
@@ -372,7 +372,8 @@ def _text_problems(film: Film, shown: list[dict]) -> list[tuple[int, str]]:
             if where == "quote" or " ".join(text.split()).lower() == " ".join(film.hook.split()).lower():
                 continue
             # the words heard by now, and the two after them, which may hold a scale word such as "billion"
-            heard = sum(w["t0"] <= t["from"] + AHEAD for w in film.words) + 2
+            start = t["start"] / P.FPS
+            heard = sum(w["t0"] <= start + AHEAD for w in film.words) + 2
             by_now = P.figures(" ".join(w["w"] for w in film.words[:heard]))
             for written, value, unit in _amounts(text):
                 units = {u for _, v, u in voice if _has(value, [v])}
@@ -382,7 +383,7 @@ def _text_problems(film: Film, shown: list[dict]) -> list[tuple[int, str]]:
                     out.append((sid, f"{kind}: {text!r} shows {written!r} without its own unit; show it exactly as "
                                      f"it is said or written ({' or '.join(sorted(u or 'no unit' for u in units))})"))
                 if not chart and _has(value, P.figures(speech)) and not _has(value, by_now):
-                    out.append((sid, f"{kind}: {text!r} shows {written!r} at {t['from']:.1f} s, before the voice "
+                    out.append((sid, f"{kind}: {text!r} shows {written!r} at {start:.1f} s, before the voice "
                                      f"says it; bring it in on that word"))
     return out
 

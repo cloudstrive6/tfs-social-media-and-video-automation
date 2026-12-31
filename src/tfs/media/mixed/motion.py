@@ -80,6 +80,21 @@ def _clear_ways(n: dict, f: Frame, faces: list[Box], turn: float) -> dict[str, t
     return out
 
 
+def face_boxes(nodes: list[dict]) -> list[Box]:
+    return [(n["box"][0] + p["x"] - 14, n["box"][1] + p["y"] - 14, p["w"] + 28, p["h"] + 28)
+             for n in nodes for p in n["parts"] if p["t"] == "face"]
+
+
+def tear_paths(n: dict, f: Frame, faces: list[Box]) -> tuple[dict, float]:
+    """Test the actual signed rotation. In a tight layout try a flatter tear before refusing."""
+    for degrees in (RIP_TURN, RIP_TURN / 2, 0):
+        spin = degrees if n["half"] else -degrees
+        ways = _clear_ways(n, f, faces, spin)
+        if ways:
+            return ways, spin
+    return {}, 0
+
+
 def _entry(n: dict, f: Frame, faces: list[Box], rng: random.Random) -> dict:
     """How a piece arrives: a path that never crosses a face or the captions, or a move on the spot."""
     ways = _clear_ways(n, f, faces, LEAN)
@@ -108,8 +123,7 @@ def animate(sheet: dict, page: P.Page, f: Frame, item_id: str, looks: list[float
     """Puts the page's moves on the clock: landings on their words, then faces, actions, highlights and the camera."""
     rng = random.Random(f"{item_id}:{sheet['key']}:move")
     nodes = sheet["nodes"]
-    faces = [(n["box"][0] + p["x"] - 14, n["box"][1] + p["y"] - 14, p["w"] + 28, p["h"] + 28)
-             for n in nodes for p in n["parts"] if p["t"] == "face"]
+    faces = face_boxes(nodes)
     sheet.update(focus=[], bumps=[], t0=page.t0, t1=page.end)
     opening = page.t0 <= 0.0
     soon = page.t0 + (0.0 if opening else P.WITH_PAGE)
@@ -133,12 +147,7 @@ def animate(sheet: dict, page: P.Page, f: Frame, item_id: str, looks: list[float
             elif n["role"] in ("bar", "cover"):
                 move = {"how": n["role"]}
                 if "half" in n:                           # each half flies off its own side, unless a face is there
-                    # Check the actual signed rotation. In a tight layout try a flatter tear before refusing.
-                    for degrees in (RIP_TURN, RIP_TURN / 2, 0):
-                        spin = degrees if n["half"] else -degrees
-                        ways = _clear_ways(n, f, faces, spin)
-                        if ways:
-                            break
+                    ways, spin = tear_paths(n, f, faces)
                     if not ways:
                         raise BuildError(f"script scene {sheet['scene']}: the torn cover cannot leave without "
                                          f"crossing a face", sheet["scene"])

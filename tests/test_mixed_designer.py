@@ -114,10 +114,11 @@ def made(pages, *_args) -> list[dict]:
     out = []
     for p in pages:
         at = {"text": "text", "big": "big", "question": "says0"}
-        texts = [{"where": k, "text": t, "from": p.cues.get(at.get(k, ""), p.t0)} for k, t in P.shown(p.spec)
-                 if not k.startswith("item")]
+        texts = [{"where": "test", "text": t, "from": k, "start": L.first_frame(p.cues.get(at.get(k, ""), p.t0))}
+                 for k, t in P.shown(p.spec) if not k.startswith("item")]
         for i, it in enumerate(p.spec.items):
-            texts += [{"where": f"item {k}", "text": t, "from": p.cues.get(f"item{i}", p.t0)}
+            texts += [{"where": "test", "from": f"item {k}", "text": t,
+                       "start": L.first_frame(p.cues.get(f"item{i}", p.t0))}
                       for k, t in (("text", it.text), ("note", it.note), ("value", it.value)) if t]
         arts = [it.art for it in p.spec.items if it.art.name] + [p.spec.place] * bool(p.spec.place.name)
         out.append({"scene": p.spec.scene, "kind": p.kind, "texts": texts, "art": [
@@ -878,7 +879,8 @@ def test_coded_checks_name_the_scene_and_the_fix(contract, tmp_path, sid, fields
 
 
 def text_list(sid, text, when, where="text", kind="skit"):
-    return [{"scene": sid, "kind": kind, "texts": [{"where": where, "text": text, "from": when}], "art": []}]
+    words = {"where": "test", "text": text, "from": where, "start": L.first_frame(when)}
+    return [{"scene": sid, "kind": kind, "texts": [words], "art": []}]
 
 
 def test_a_figure_may_not_appear_before_the_voice_says_it(tmp_path):

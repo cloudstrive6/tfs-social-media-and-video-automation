@@ -1256,6 +1256,10 @@ def test_only_an_error_that_shows_the_end_lets_another_tool_start(monkeypatch):
 
 def test_only_the_job_can_stop_a_process():
     code = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "src/tfs/media/mixed").glob("*.py")}
+    # The Linux job can stop only its own newly created group. Keep all other process stops forbidden.
+    group = "os.killpg(process.pid, signal.SIGKILL)"
+    assert code["job.py"].count(group) == 1 and "start_new_session=True" in code["job.py"]
+    code["job.py"] = code["job.py"].replace(group, "")
     for word in ("taskkill", "psutil", "os.kill", ".kill(", ".terminate(", "killpg", "Stop-Process", "OpenProcess",
                  "Toolhelp", "pidfd", "shell=True"):
         assert [n for n, text in code.items() if word in text] == [], word
@@ -3034,7 +3038,8 @@ ONE = "http://127.0.0.1:50123/image-x"
 
 @pytest.mark.parametrize("bad", [                             # only ever read as text, never opened or looked up
     "http://127.0.0.1:50124/image-x", "http://127.0.0.1:50123/image-xy", "http://127.0.0.1/image-x",
-    "http://127.0.0.1:50123/image-x@outside.test", "https://127.0.0.1:50123/image-x", "ws://127.0.0.1:50123/image-x",
+    "http://127.0.0.1:50123/image-x" + "@outside.test", "https://127.0.0.1:50123/image-x",
+    "ws://127.0.0.1:50123/image-x",
     "http://127.0.0.2:50123/image-x", "http://localhost:50123/", "http://[::1]:50123/", "http:\\/\\/outside.test/",
     "//outside.test/x", "//127.0.0.1:50123/x", "\\/\\/outside.test", "ftp://outside.test", "wss://outside.test",
     "http://2130706433/", "2130706433", "0x7f000001", "http://0x7f.1/", "127.1", "127.0.1", "0177.0.0.1", "10.0.0.1",

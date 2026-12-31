@@ -20,7 +20,7 @@ from .base import (ACCENTS, APART, CAMERA, CLEAR, FONTS, GAP, INK, PAPER, SHAKE,
                    fit, frame, inset, library_artist, margins, number, overlap, room, turned, width)
 from .base import code_version, number_hash, wrong_settings
 from .kinds import Kinds
-from .motion import animate
+from .motion import animate, face_boxes, tear_paths
 from .parts import REAL
 from .shots import CLOSE, MEDIUM, SHOTS, Shot, boxes, parts
 from .turns import REVEALS, choose
@@ -222,6 +222,10 @@ def _built(page: P.Page, size: tuple[int, int], item_id: str, key: str, layout: 
     shot, flip = known[layout]
     try:
         nodes = Composer(page, size, item_id, key, shot, flip, artist).build()
+        if page.kind == "peak":
+            faces = face_boxes(nodes)
+            if any(not tear_paths(n, frame(size), faces)[0] for n in nodes if "half" in n):
+                raise Fit("the torn cover has no exit clear of faces and captions")
     except (Fit, Refused):
         raise
     except (ArithmeticError, LookupError, TypeError, ValueError, AttributeError) as e:

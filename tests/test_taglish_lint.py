@@ -371,7 +371,8 @@ def test_glued_scale_is_a_spelling_fix():
 def test_fact_checker_gets_the_ranges_with_the_dossier(monkeypatch):
     from tfs.models import FactCheck
     half = _script("Okay ito.", "₱42.3 hanggang ₱118.5 billion ang loss. [S1]")
-    reply = FactCheck(verdict="pass", script=half, issues=[], names_living_person_with_allegation=False)
+    reply = FactCheck(verdict="pass", script=half, issues=[], names_living_person_with_allegation=False,
+                      on_screen_hook_text="HOW MUCH?")
     writers, calls = _fake_editor(monkeypatch, [reply] * 3)
     writers.fact_check(half, "DOF: ₱42.3 billion to ₱118.5 billion", "vertical")
     assert "Money ranges to settle" in calls[0][1] and "- scene 2:" in calls[0][1]
