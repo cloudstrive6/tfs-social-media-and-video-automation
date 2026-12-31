@@ -11,6 +11,7 @@ import feedparser
 import requests
 from bs4 import BeautifulSoup
 
+from . import city_topics
 from .. import db, llm
 from ..config import env, now, sources
 from ..models import TrendReport
@@ -172,7 +173,7 @@ def collect() -> dict:
     return signals
 
 
-def run() -> list[dict]:
+def run(*, city: bool = False) -> list[dict]:
     signals = collect()
     counts = {k: len(v) for k, v in signals.items() if isinstance(v, list)}
     log.info("signals: %s", counts)
@@ -181,9 +182,12 @@ def run() -> list[dict]:
         "Today is " + now().strftime("%A, %d %B %Y, %H:%M PHT") + ".\n"
         "Rank the 15 best topics for The Filipino Standard from these signals. "
         "`prev` is the value from the previous run (null = first time seen).\n\n"
+        + (city_topics.DESK + "\nUse only supported leads. Do not invent trends to fill a quota.\n" if city else "")
         + json.dumps(signals, ensure_ascii=False, default=str),
         TrendReport,
     )
     topics = [t.model_dump() for t in sorted(report.topics, key=lambda t: -t.momentum_score)]
+    if city:
+        topics = [t for t in topics if city_topics.relevant(t)]
     db.add_topics(topics)
     return topics

@@ -119,7 +119,7 @@ class Focus(BaseModel):
     board_title: str
     board_rows: list[str]
     never_said: list[str] = []
-    about: str = "rule"            # rule, or price: what something costs one person, told in that person's days or years of pay
+    about: str = "rule"            # rule, price or accountability
     other_shorts: list[str] = []
 
 

@@ -6,6 +6,7 @@ import logging
 import re
 from datetime import date
 
+from . import city_topics
 from .. import llm
 from ..amounts import amount_changes, range_problems
 from ..config import channel, load_prompt
@@ -82,6 +83,7 @@ def research(item: dict, newer: str = "") -> str:
         "In The rule, quote the full operative sentences for eligibility, formula and payment deadline "
         "from the statute or IRR, with source URLs. "
         "For a vertical Short, Another design is optional; do not invent foreign law without a primary source."
+        + ("\n" + city_topics.VERIFY if item["data"].get("accountability") else "")
         + (f"\n\n# An earlier dossier rested on a rule that has been replaced\nBuild this one on the rule in force today. What a second reader "
            f"found (check it yourself, it is a lead and not a source):\n{newer}" if newer else ""),
         max_searches=depth,
@@ -144,7 +146,7 @@ def with_city_notes(item: dict, focus: Focus | None = None) -> dict:
 
 
 def focus_problems(f: Focus) -> list[str]:
-    out = [] if f.about in ("rule", "price") else ["`about` is rule or price"]
+    out = [] if f.about in ("rule", "price", "accountability") else ["`about` must be rule, price or accountability"]
     if not 2 <= len(f.board_rows) <= 4 or any(len(r) > 34 or ":" not in r for r in f.board_rows):
         out.append("`board_rows` holds two to four rows, each CASE: RESULT in at most 34 characters")
     if len(f.board_title) > 28:
@@ -162,19 +164,27 @@ def focus_problems(f: Focus) -> list[str]:
 def focus(item: dict, dossier: str) -> Focus:
     """The one question of one person that a Night City Short answers. Told every level and office, viewers left in the middle (2026-12-29)."""
     ask = f"Brief:\n{_brief(item)}\n\n# Dossier\n{dossier}"
-    made = llm.structured("city_focus", ask, Focus)
-    for _ in range(2):
-        if not (bad := focus_problems(made)):
+    civic = bool(item["data"].get("accountability"))
+    if civic:
+        ask += "\n\nUse the accountability focus.\n" + city_topics.VERIFY
+    else:
+        ask += "\n\nUse the rule or price focus for this assignment."
+    prompt = ask
+    for _ in range(3):
+        made = llm.structured("city_focus", prompt, Focus)
+        bad = focus_problems(made)
+        if civic != (made.about == "accountability"):
+            bad.append("Use accountability for this assignment" if civic else "Choose rule or price")
+        if not bad:
             return made
-        made = llm.structured("city_focus", f"{ask}\n\n# Your last choice\n{made.model_dump_json()}\n\n# Mend this in it\n- " + "\n- ".join(bad), Focus)
-    if bad := focus_problems(made):
-        raise ValueError(f"no usable question for the Short: {'; '.join(bad)}")
-    return made
+        prompt = f"{ask}\n\n# Your last choice\n{made.model_dump_json()}\n\n# Mend this in it\n- " + "\n- ".join(bad)
+    raise ValueError(f"no usable question for the Short: {'; '.join(bad)}")
 
 
 def focus_text(f: Focus) -> str:
     return ("# The one question of this Short (chosen from the dossier; the dossier stays the only evidence)\n"
             f"Kind of story: {f.about}\n"
+            f"{city_topics.VERIFY if f.about == 'accountability' else ''}\n"
             f"Person: {f.person}\nSaid as: {f.person_words}\nQuestion: {f.question}\nAnswer: {f.answer}\nSurprise: {f.surprise}\nTurn: {f.turn}\n"
             f"What they do next: {f.do_next}\nOpening: {f.opening}\nLast line, kept as it is: {f.last_line}\nWhat a wrong guess costs: {f.cost}\nThe rule comes from: {f.rule_from} [{f.source}]\n"
             f"On the board, shown and never read aloud: {f.board_title} | " + " | ".join(f.board_rows)
@@ -212,14 +222,19 @@ def off_focus(script: Script, f: Focus, dossier: str = "") -> list[str]:
     end = re.split(r"(?<=[.?!])\s+", f.last_line.strip())[-1]
     if not plain(texts[-1]).endswith(plain(end)):
         out.append(f"the last line is not the one chosen: close with {f.last_line!r}, which keeps the promise of the opening")
-    if not (board := [t for t in texts if KEEP.search(t)]):
+    civic = f.about == "accountability"
+    board = [t for t in texts if KEEP.search(t)]
+    if not civic and not board:
         out.append("nothing points to the board: one short line hands it to everybody else (`Mas malaki na yung anak mo? I-screenshot mo itong listahan.`)")
-    elif all(len(t.split()) < 5 for t in board):
+    elif not civic and all(len(t.split()) < 5 for t in board):
         out.append(f"{board[0]!r} does not say who the board is for: `Mas malaki na yung anak mo? I-screenshot mo itong listahan.`")
     q = whole.find("?")
     if f.about == "price" and (m := re.search(r"\b(?:ilan|ilang|magkano|gaano)\b[^.?!]*\?", whole, re.I)):      # `Minimum wage ka?` names the viewer, and is not the question
         q = m.end() - 1
-    if q >= 0 and not (ANSWER.match(whole[q + 1:]) or f.about == "price" and AMOUNT.match(whole[q + 1:])):
+    opening = plain(f.answer).split()[:3]
+    if civic and q >= 0 and (not opening or plain(whole[q + 1:]).split()[:len(opening)] != opening):
+        out.append(f"Answer the question immediately with the verified opening words of {f.answer!r}")
+    if q >= 0 and not civic and not (ANSWER.match(whole[q + 1:]) or f.about == "price" and AMOUNT.match(whole[q + 1:])):
         out.append(f"the question is not answered at once: the very next words are the plain answer (`Wala.` `Oo.` `Hindi pa.`), and then why, from this: {f.answer!r}. The surprise belongs in the same breath: {f.surprise!r}")
     for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\bNo\.", "No", " ".join(texts[:-1]))):
         if (m := LIVE.search(x)) and not re.search(r"\b(?:pag|kapag|kung|sakaling|halimbawa)\b", x[:m.start()], re.I):
@@ -236,7 +251,7 @@ def off_focus(script: Script, f: Focus, dossier: str = "") -> list[str]:
         out.append(f"the turn is gone: after the answer, a line that opens with `Pero` makes the story bigger or turns it round: {f.turn!r}. Narrow it until it is true, and never leave it out")
     elif f.about == "price" and after and not re.search(r"\d|\b(?:libo|thousand|hundred|daan|milyon|million)", whole[after.start():].split("listahan")[0]):
         out.append(f"the turn has lost its amount, and it is the peak of the story: {f.turn!r}. Narrow it until it is true, and never leave the amount out")
-    if q >= 0 and not any(x.search(whole[q:after.start() if after else None]) for x in (LIST_COMES, KEEP)):      # or the list itself, already there
+    if q >= 0 and not civic and not any(x.search(whole[q:after.start() if after else None]) for x in (LIST_COMES, KEEP)):      # or the list itself, already there
         out.append("everybody the answer does not concern leaves after it: before the turn, a few words say the list is coming (`Mamaya, may listahan para sa ibang sahod.`)")
     if (m := LOOSE_HOUR.search(whole)) and re.search(r"\bnot later than\b|\bno later than\b|\bdeadline\b|\bbago\b|\bby \d", dossier or "deadline", re.I):
         out.append(f"{m.group()!r}: a listener cannot tell whether that hour is the earliest or the latest. A deadline is said as one, with who acts: `Kung pang-umaga yung pasok, dapat mag-announce si mayor bago mag-four thirty AM.`")
@@ -289,7 +304,7 @@ def story_problems(script: Script, dossier: str = "", f: Focus | None = None) ->
         out.append(f"{m.group()!r} is an initial only officials use: leave that small group out, without `lang` or a word that shuts it out")
     if len(re.findall(r"\b(?:Signal|Alert Level)\s+(?:No\.?\s*)?\d", whole, re.I)) > 1 and not re.search(r"\b(?:lugar|bayan|siyudad|lungsod|probinsya|lalawigan|barangay|area)\b", whole, re.I):
         out.append("the levels hold only for the place under the warning, and the script never says so: add `sa lugar ninyo` where the first level is told")
-    if (q := whole.rfind("?")) >= 0 and re.match(r"\W*(?:hindi|wala|depende)\b", whole[q + 1:], re.I) and not re.search(r"\b(?:kapag|kung|hanggang|saka|alas|bago)\b", whole[q + 1:], re.I):
+    if (not f or f.about != "accountability") and (q := whole.rfind("?")) >= 0 and re.match(r"\W*(?:hindi|wala|depende)\b", whole[q + 1:], re.I) and not re.search(r"\b(?:kapag|kung|hanggang|saka|alas|bago)\b", whole[q + 1:], re.I):
         out.append("the question is answered with a no, and then the viewer is not told what to do: say who still decides, by what hour or on what sign (as the dossier gives it), and what to do if it does not come, before the last line")
     said = [x for s in script.scenes[1:] for x in re.split(r"(?<=[.?!])\s+", re.sub(r"\[S\d+\w?\]|\bNo\.", "", s.text).strip()) if x]
     if f:

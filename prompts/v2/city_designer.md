@@ -141,3 +141,10 @@ dossier use, each number beside the same word as there. Check each word: code
 refuses any that none of them holds, also `NO`, `NOT` or `ALWAYS`, and a `no` or `not` must stand beside the same word as there. When the
 material has no words for it, let the object and its action say it. A label names the thing; it never judges anyone. No name or likeness of a living
 person, no party colours, no real ID, note, seal or brand. When a word is not needed to understand the picture, leave it out.
+
+
+For public accountability stories track a specific documented location, project or elected seat.
+Move from the street to the record to the consequence. Use an office timeline or dated seat counts
+with a denominator for family concentration. Do not paint an entire province or region as controlled
+from one municipality. Avoid sinister portraits and staged wrongdoing. Distinguish an allocation
+from payment and completion on the labels. Map only what the dossier verifies.

@@ -38,3 +38,11 @@ This Short is filmed as a small model city at night, and these notes come before
 - The on-screen hook is read alone, with the sound off: it names its subject (classes, a permit, a fee) and promises no more than the rule gives. At most 28 characters and 8 words.
 - Name groups the way a family does (day care, kindergarten, high school, college). No initials that only officials use (ALS, TVI, ADM): leave that small group out, without `lang` or a word that shuts it out.
 - Say "LGU" as "LGU". Write every line so that something can be seen happening while it is said.
+
+
+For accountability, the following replaces the instructions about rule triggers, deadlines, calls
+to screenshot a list and yes/no wording. Ask one resident's question. Begin the answer immediately
+with the first three words of the verified answer. Compare what was promised with what the records
+establish, or map the offices across terms. State the limits of the evidence and the relevant response.
+Show a legible timeline or an office map and return to the consequence for the resident. Never imply
+that kinship, an audit observation or a charge establishes guilt.

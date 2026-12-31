@@ -12,6 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from . import db, notify, pipeline, state
+from .agents import city_topics
 from .agents import editor, trend_scout
 from .config import data_dir, env, now, schedule
 from .slots import Unit
@@ -32,19 +33,26 @@ def run(kind: str = "vertical") -> Path:
 
 def _run(kind: str) -> Path:
     topic = (env("TFS_SAMPLE_TOPIC") or "").strip()
+    city = kind == "vertical" and env("TFS_SAMPLE_FORMAT").lower() == "city"
+    civic = city and (not topic or city_topics.relevant({"title": topic}))
     if topic:
         db.add_topics([{"title": topic, "momentum_score": 100, "why_now": "requested sample topic"}])
     else:
         try:
-            trend_scout.run()
+            if city:
+                trend_scout.run(city=True)
+            else:
+                trend_scout.run()
         except Exception:
             log.exception("trend scout failed; the editor falls back to an evergreen idea")
     unit = Unit(id=f"sample-{kind}-{now():%Y%m%d-%H%M}", kind=kind, index=0,
                 platforms={p: now() + timedelta(days=1) for p in schedule()["platforms"][kind]})
-    if not editor.plan([unit]):
+    planned = editor.plan([unit], city=True, requested=topic) if civic else editor.plan([unit])
+    if not planned:
         raise SystemExit("sample: the editor did not assign a topic")
     # a requested topic is the owner's own angle: it reaches every writer as `owner_request`, over the editor's brief
-    db.set_status(unit.id, "planned", sample=True, **({"owner_request": topic} if topic else {}))
+    extra = {"owner_request": topic} if topic else {}
+    db.set_status(unit.id, "planned", sample=True, **extra)
     pipeline.produce(unit.id)
 
     item = db.get_item(unit.id)

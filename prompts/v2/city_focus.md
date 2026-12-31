@@ -46,3 +46,10 @@ Choose:
 - An asking price is always called one (`hinihinging presyo`), never what it sold for or what it is worth.
 
 Use only what the dossier supports. When it calls something disputed or not confirmed, do not build the question on it.
+
+
+For Philippine public accountability stories use the third kind, about = accountability.
+Follow one resident's question through one project or one set of offices. The person can be a viewer.
+Give a direct, attributed answer, the strongest new record, what remains unresolved, and the consequence.
+The turn is the distinction that changes the interpretation. Let the board show dated milestones or
+offices and terms. The next action can be where to check a record. Do not invent lived experience.

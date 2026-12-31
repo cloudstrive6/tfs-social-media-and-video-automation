@@ -5,6 +5,7 @@ from ..config import notes_dir as config_notes_dir
 
 import json
 
+from . import city_topics
 from .. import db, llm
 from ..config import ROOT, channel, data_dir, now, schedule
 from ..models import Slate
@@ -76,12 +77,25 @@ def _plan_owner(units: list[Unit]) -> tuple[list[str], list[Unit]]:
     return planned, rest
 
 
-def plan(units: list[Unit], owner_topics: bool = False) -> list[str]:
+def plan(units: list[Unit], owner_topics: bool = False, *, city: bool = False, requested: str = "") -> list[str]:
     """owner_topics=True only for the scheduled planner: post-now and samples never take an owner topic."""
     owner, units = _plan_owner(units) if owner_topics else ([], units)
     if not units:
         return owner
+    # If this look later becomes the sole scheduled vertical, keep other formats on their own slate.
+    if owner_topics and not city and channel().get("video", {}).get("shorts_looks") == ["city"]:
+        verticals = [u for u in units if u.kind == "vertical"]
+        rest = [u for u in units if u.kind != "vertical"]
+        return owner + plan(verticals, city=True) + plan(rest)
     topics = db.fresh_topics(hours=12)
+    if city:
+        if any(u.kind != "vertical" for u in units):
+            raise ValueError("Night City requires vertical slots")
+        topics = [t for t in topics if city_topics.relevant(t)]
+        if requested:
+            topics = [t for t in topics if t["title"] == requested]
+            if not topics:
+                return owner
     summary = config_notes_dir("analyst_notes") / "_summary.md"
     request = {
         "now": now().strftime("%A %d %B %Y %H:%M PHT"),
@@ -96,6 +110,8 @@ def plan(units: list[Unit], owner_topics: bool = False) -> list[str]:
     slate = llm.structured(
         "editor_in_chief",
         "Fill every slot in `slots_to_fill` exactly once. Use topic_id 0 for evergreen ideas not in the pool.\n\n"
+        + (city_topics.instructions() + "\n" if city else "")
+        + ("Use only the requested lead in topic_pool and its exact topic_id. No substitute.\n" if requested else "")
         + json.dumps(request, ensure_ascii=False, default=str),
         Slate,
     )
@@ -108,6 +124,11 @@ def plan(units: list[Unit], owner_topics: bool = False) -> list[str]:
         topic = next((t for t in topics if t["topic_id"] == it.topic_id), None)
         data = {**it.model_dump(), "topic": topic,
                 "platforms": {p: db.iso(t) for p, t in unit.platforms.items()}}
+        if city:
+            if ((it.topic_id or requested) and not topic) or not city_topics.relevant(data):
+                continue  # leave this slot empty rather than assign an unrelated or unknown lead
+            data["accountability"] = True
+            data["legal_risk"] = "high"
         db.upsert_item(unit.id, unit.kind, db.iso(unit.anchor), "planned", data)
         if topic:
             db.mark_topic_used(it.topic_id, unit.id)
