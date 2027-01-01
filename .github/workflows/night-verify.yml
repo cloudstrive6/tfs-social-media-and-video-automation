@@ -1,0 +1,102 @@
+name: Night City isolated verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: night-city-verification
+  cancel-in-progress: false
+jobs:
+  replay:
+    if: github.repository == 'cloudstrive6/tfs-social-media-and-video-automation' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 310
+    env:
+      HYPERFRAMES_NO_TELEMETRY: '1'
+      TFS_SAMPLE_FORMAT: city
+      TFS_COMMAND: sample --kind vertical
+      TFS_DATA_DIR: ${{ runner.temp }}/night/data
+      TFS_MUSIC_DIR: ${{ runner.temp }}/night/music
+      NIGHT_MODE: replay
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f98aa32fb21940a94cce261007b51349c16ef7f9
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare renderer
+        run: |
+          set -eu
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg fonts-dejavu-core libsndfile1
+          npm ci --prefix engine --no-audit --no-fund
+          npx --prefix engine hyperframes browser ensure
+          python -m pip install -q -e . soundfile
+      - name: Verify private release before extraction
+        env: &store
+          S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_BACKUP_BUCKET: ${{ secrets.S3_BACKUP_BUCKET }}
+        run: |
+          python -I - <<'PY'
+          import os, boto3, hashlib, io, zipfile, datetime
+          from pathlib import Path
+          e=os.environ
+          if datetime.datetime.now(datetime.timezone.utc)>=datetime.datetime.fromisoformat('2027-01-31T16:00:00+00:00'): raise SystemExit('Window closed')
+          root=Path(e['RUNNER_TEMP'])/'night'
+          root.mkdir()
+          s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
+          pins=['b53feade75bea622551c51fdfb8e96551919526e7c53407538c2a3507e7a4795','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
+          for h in pins:
+              blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
+              if hashlib.sha256(blob).hexdigest()!=h: raise SystemExit('Input mismatch')
+              with zipfile.ZipFile(io.BytesIO(blob)) as z:
+                  for name in z.namelist():
+                      p=root/name
+                      if not p.resolve().is_relative_to(root) or p.exists(): raise SystemExit('Bad input path')
+                      p.parent.mkdir(exist_ok=True,parents=True)
+                      p.write_bytes(z.read(name))
+          PY
+      - name: Run isolated media checks
+        shell: bash
+        run: |
+          set -eu
+          d="$RUNNER_TEMP/night"
+          cp "$d/runtime/"*.js engine/runtime/city/
+          export PYTHONPATH="$PWD/src"
+          for t in labels direction cadence documents hook_test; do
+            python -B "$d/$t.py"
+          done
+          python -B -u "$d/produce.py" >"$d/production.log" 2>&1 &
+          child=$!
+          while kill -0 "$child" 2>/dev/null; do
+            echo "Finished segments $(find "$d" -name 'part-*.mp4' | wc -l)"
+            sleep 30
+          done
+          wait "$child"
+          test -s "$d/TFS-Night-City-Auto.mp4"
+      - name: Store diagnostic evidence privately
+        if: always() && !cancelled()
+        env: *store
+        run: |
+          python -I - <<'PY'
+          import boto3,os,hashlib
+          from pathlib import Path
+          e=os.environ
+          d=Path(e['RUNNER_TEMP'])/'night'
+          s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
+          for pattern in ['production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
+              for f in d.glob(pattern):
+                  if not f.is_file() or f.is_symlink() or not f.resolve().is_relative_to(d): raise SystemExit('Output path')
+                  data=f.read_bytes()
+                  key='night-city/migration/results/'+e['GITHUB_RUN_ID']+'/'+f.name
+                  s.put_object(Bucket=e['S3_BACKUP_BUCKET'],Key=key,Body=data,IfNoneMatch='*')
+                  if s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key=key)['Body'].read()!=data: raise SystemExit('Output mismatch')
+                  print(f.name,len(data),hashlib.sha256(data).hexdigest())
+          PY
