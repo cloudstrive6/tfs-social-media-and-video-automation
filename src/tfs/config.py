@@ -151,6 +151,9 @@ def load_prompt(agent: str) -> str:
             raise RetiredBriefError(f"no style v2 brief for '{agent}'")
         path = ROOT / "prompts" / f"{agent}.md"
     prompt = path.read_text(encoding="utf-8") + _video_selection(agent)
+    if __package__ and agent in _VIDEO_SELECTION:
+        from . import creative_guidance
+        prompt = creative_guidance.refresh(prompt)
     if agent in NO_STANDING_NOTES:          # a legal gate never takes growth or style advice
         return prompt
     notes = notes_dir("analyst_notes") / f"{agent}.md"
