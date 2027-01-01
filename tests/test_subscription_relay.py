@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -26,7 +27,11 @@ class Relay(unittest.TestCase):
         def mock(p):
             self.addCleanup(p.stop)
             return p.start()
+        # A simulated quota must not persist into another test or real project data.
+        data = tempfile.TemporaryDirectory(prefix='relay-test-')
+        self.addCleanup(data.cleanup)
         mock(patch.dict(os.environ, {
+            'TFS_DATA_DIR': data.name,
             "GITHUB_REPOSITORY": "cloudstrive6/tfs-social-media-and-video-automation",
             "GITHUB_REF": "refs/heads/main", "SUBSCRIPTION_DISPATCH_TOKEN": "fixture",
             "RELAY_SOURCE_TOKEN": "fixture", "ANTHROPIC_API_KEY": "unused",
