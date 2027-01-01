@@ -15,8 +15,6 @@ jobs:
       HYPERFRAMES_NO_TELEMETRY: '1'
       TFS_SAMPLE_FORMAT: city
       TFS_COMMAND: sample --kind vertical
-      TFS_DATA_DIR: ${{ runner.temp }}/night/data
-      TFS_MUSIC_DIR: ${{ runner.temp }}/night/music
       NIGHT_MODE: replay
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +67,7 @@ jobs:
           set -eu
           d="$RUNNER_TEMP/night"
           cp "$d/runtime/"*.js engine/runtime/city/
+          export TFS_DATA_DIR="$d/data" TFS_MUSIC_DIR="$d/music"
           export PYTHONPATH="$PWD/src"
           for t in labels direction cadence documents hook_test; do
             python -B "$d/$t.py"
