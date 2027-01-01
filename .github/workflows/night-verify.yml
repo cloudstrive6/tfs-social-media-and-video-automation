@@ -1,10 +1,17 @@
 name: Night City isolated verification
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Isolated test
+        type: choice
+        required: true
+        default: replay
+        options: [replay, sources]
 permissions:
   contents: read
 concurrency:
-  group: night-city-verification
+  group: night-city-verification-${{ inputs.mode }}
   cancel-in-progress: false
 jobs:
   replay:
@@ -15,7 +22,7 @@ jobs:
       HYPERFRAMES_NO_TELEMETRY: '1'
       TFS_SAMPLE_FORMAT: city
       TFS_COMMAND: sample --kind vertical
-      NIGHT_MODE: replay
+      NIGHT_MODE: ${{ inputs.mode }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,7 +34,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Prepare read-only research
+        if: inputs.mode == 'sources'
+        run: |
+          set -euo pipefail
+          python -m pip install -q -e . soundfile
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Prepare renderer
+        if: inputs.mode == 'replay'
         run: |
           set -eu
           sudo apt-get update -q
@@ -61,7 +76,39 @@ jobs:
                       p.parent.mkdir(exist_ok=True,parents=True)
                       p.write_bytes(z.read(name))
           PY
+      - name: Check hosted research and independent corroboration
+        if: inputs.mode == 'sources'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ secrets.SUBSCRIPTION_DISPATCH_TOKEN }}
+        run: |
+          d="$RUNNER_TEMP/night"
+          export TFS_DATA_DIR="$d/data" TFS_MUSIC_DIR="$d/music"
+          export PYTHONPATH="$d:$PWD/src"
+          python -B - <<'PY'
+          import contextlib,os,json,sys
+          with open(os.devnull,'w') as sink,contextlib.redirect_stderr(sink),contextlib.redirect_stdout(sink):
+              try:
+                  from local import request,w
+                  case=json.loads((w/'case.json').read_text(encoding='utf-8-sig'))
+                  url=case['sources'][0]['url']
+                  answer=request('Search for and open this official press briefer. Identify the date of the Discaya ruling (not publication), the project amount in integer pesos and whether it was a conviction. JSON {"date":"YYYY-MM-DD","pesos":0,"conviction":false,"url":"exact official URL"}. Use null if unknown. '+url,search=True)
+                  if answer.get('date')!=case['date'] or answer.get('url','').rstrip('/')!=url.rstrip('/') or answer.get('pesos')!=96500000 or answer.get('conviction') is not False:
+                      raise SystemExit('Source fields did not match')
+                  review=request('Independently search for reputable reporting outside the court website on the Discaya flood project ruling. Test the supplied date, amount and whether the ruling was a conviction. JSON {"approved":boolean,"url":"corroborating news article URL"}. '+json.dumps(answer),search=True,review=True)
+                  from urllib.parse import urlparse
+                  host=urlparse(review.get('url','')).hostname or ''
+                  if review['approved'] is not True or not host or host.endswith('judiciary.gov.ph'):
+                      raise SystemExit('Independent corroboration failed')
+                  for value in (answer,review):
+                      if any(os.environ.get(k) and os.environ[k] in json.dumps(value) for k in ['CLAUDE_CODE_OAUTH_TOKEN','SUBSCRIPTION_DISPATCH_TOKEN']): raise SystemExit('Unsafe response')
+                  (w/'source-check.json').write_text(json.dumps([answer,review]))
+              except Exception as exc:
+                  raise SystemExit('Research check stopped: '+type(exc).__name__) from None
+          print('Search and review passed. Private relay used:',(w/'confirmed-limit').exists())
+          PY
       - name: Run isolated media checks
+        if: inputs.mode == 'replay'
         shell: bash
         run: |
           set -eu
@@ -90,7 +137,7 @@ jobs:
           e=os.environ
           d=Path(e['RUNNER_TEMP'])/'night'
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          for pattern in ['production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
+          for pattern in ['source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
               for f in d.glob(pattern):
                   if not f.is_file() or f.is_symlink() or not f.resolve().is_relative_to(d): raise SystemExit('Output path')
                   data=f.read_bytes()
