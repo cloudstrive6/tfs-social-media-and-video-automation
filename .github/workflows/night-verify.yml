@@ -64,7 +64,7 @@ jobs:
           root=Path(e['RUNNER_TEMP'])/'night'
           root.mkdir()
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          pins=['9c1c6c46c4a6d1c511ec576ed79644992f28ff2aba59c21b390695579a758c0f','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
+          pins=['64eaa19d378d9c9c183a945fb1570124bd257ee812bc137803d544a229970fee','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
           if e['NIGHT_MODE'] in ('editorial','audio','builder'):pins=pins[:1]
           for h in pins:
               blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
