@@ -1,0 +1,215 @@
+name: Night City January production
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [publish-due]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: night-city-january
+  cancel-in-progress: false
+jobs:
+  production:
+    if: >-
+      github.repository == 'cloudstrive6/tfs-social-media-and-video-automation' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
+      (github.event_name == 'workflow_dispatch' ||
+      (vars.NIGHT_CITY_OWNER == 'cloud' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.created_at,'2027-01-') &&
+      (contains(github.event.workflow_run.created_at,':30:') || contains(github.event.workflow_run.created_at,':05:'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    env:
+      HYPERFRAMES_NO_TELEMETRY: '1'
+      TFS_SAMPLE_FORMAT: city
+      TFS_COMMAND: sample --kind vertical
+      NIGHT_MODE: live
+      NIGHT_OWNER: ${{ vars.NIGHT_CITY_OWNER }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f98aa32fb21940a94cce261007b51349c16ef7f9
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare read-only research
+        run: |
+          set -euo pipefail
+          python -m pip install -q -e . soundfile
+          echo "PYTHONPATH=$PWD/src" >> "$GITHUB_ENV"
+          echo "TFS_DATA_DIR=$RUNNER_TEMP/night/data" >> "$GITHUB_ENV"
+          echo "TFS_MUSIC_DIR=$RUNNER_TEMP/night/music" >> "$GITHUB_ENV"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Verify private release before extraction
+        env: &store
+          S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_BACKUP_BUCKET: ${{ secrets.S3_BACKUP_BUCKET }}
+        run: |
+          python -I - <<'PY'
+          import os, boto3, hashlib, io, zipfile, datetime
+          from pathlib import Path
+          e=os.environ
+          if datetime.datetime.now(datetime.timezone.utc)>=datetime.datetime.fromisoformat('2027-01-31T16:00:00+00:00'): raise SystemExit('Window closed')
+          root=Path(e['RUNNER_TEMP'])/'night'
+          root.mkdir()
+          s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
+          pins=['06c5db3e20ab9f382b372d827c8195621e65c70a57e4eee705ddb18ab42386f4']
+          for h in pins:
+              blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
+              if hashlib.sha256(blob).hexdigest()!=h: raise SystemExit('Input mismatch')
+              with zipfile.ZipFile(io.BytesIO(blob)) as z:
+                  for name in z.namelist():
+                      p=root/name
+                      if not p.resolve().is_relative_to(root) or p.exists(): raise SystemExit('Bad input path')
+                      p.parent.mkdir(exist_ok=True,parents=True)
+                      p.write_bytes(z.read(name))
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: schedule-readonly
+          persist-credentials: false
+          sparse-checkout: |
+            config
+            publish-requests/scheduled
+      - name: Validate January schedule and private storage
+        env: &storage
+          S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_BACKUP_BUCKET: ${{ secrets.S3_BACKUP_BUCKET }}
+          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+        run: |
+          d="$RUNNER_TEMP/night"
+          (cd schedule-readonly && python -B "$d/test_slots.py")
+          python -B - "$d" <<'PY'
+          import sys,os
+          sys.path.insert(0,sys.argv[1])
+          import final_review,control
+          from tfs import archive
+          assert archive.enabled()
+          archive._client().list_objects_v2(Bucket=os.environ['B2_BUCKET'],Prefix='finals/shorts/2027-01/',MaxKeys=1)
+          PY
+      - name: Rehearse with no claim or audio generation
+        if: github.event_name == 'workflow_dispatch'
+        env: *store
+        run: |
+          d="$RUNNER_TEMP/night"
+          python -B "$d/night_slots.py" "$PWD/schedule-readonly" shadow
+          python -B - "$d" <<'PY'
+          import sys
+          sys.path.insert(0,sys.argv[1])
+          from night_slots import root,store,read
+          s,b=store()
+          (root/'sample.jpg').write_bytes(read(s,b,'night-city/migration/results/53147419113/review-01.jpg'))
+          PY
+      - name: Select one eligible unit
+        id: slot
+        if: github.event_name == 'workflow_run'
+        env: *store
+        run: python -B "$RUNNER_TEMP/night/control.py" select "$PWD/schedule-readonly"
+      - name: Install subscription client
+        if: github.event_name == 'workflow_dispatch' || steps.slot.outputs.produce == 'true'
+        run: curl -fsSL https://claude.ai/install.sh | bash
+      - name: Test private image review without publication
+        if: github.event_name == 'workflow_dispatch'
+        env: &ai
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ secrets.SUBSCRIPTION_DISPATCH_TOKEN }}
+          RELAY_SOURCE_TOKEN: ${{ github.token }}
+        run: |
+          python -B - "$RUNNER_TEMP/night" >/dev/null 2>&1 <<'PY'
+          import sys
+          sys.path.insert(0,sys.argv[1])
+          from local import request,w
+          x=request('Count the columns and rows of this contact sheet. Return JSON {"approved":true,"columns":0,"rows":0} with actual counts.',review=True,images=[w/'sample.jpg'])
+          assert x['approved'] is True and x['columns']==5 and x['rows']==4
+          PY
+      - name: Prepare renderer
+        if: steps.slot.outputs.produce == 'true'
+        run: |
+          set -eu
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg fonts-dejavu-core libsndfile1
+          npm ci --prefix engine --no-audit --no-fund
+          npx --prefix engine hyperframes browser ensure
+          python -m pip install -q -e . soundfile
+          cp "$RUNNER_TEMP/night/runtime/"*.js engine/runtime/city/
+      - name: Research and independently verify script
+        if: steps.slot.outputs.produce == 'true'
+        env: *ai
+        run: python -B "$RUNNER_TEMP/night/editorial.py" >/dev/null 2>&1
+      - name: Prepare timed narration and shot previews
+        if: steps.slot.outputs.produce == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: NIGHT_PHASE=prepare python -B "$RUNNER_TEMP/night/produce.py" >/dev/null 2>&1
+      - name: Verify actions against spoken words
+        if: steps.slot.outputs.produce == 'true'
+        env: *ai
+        run: python -B "$RUNNER_TEMP/night/verify_actions.py" >/dev/null 2>&1
+      - name: Render once and test delivery
+        if: steps.slot.outputs.produce == 'true'
+        run: NIGHT_PHASE=finish python -B "$RUNNER_TEMP/night/produce.py" >/dev/null 2>&1
+      - name: Reserve capped audio check once
+        if: steps.slot.outputs.produce == 'true'
+        env: *store
+        run: python -B "$RUNNER_TEMP/night/control.py" audio
+      - name: Review exact mix
+        if: steps.slot.outputs.produce == 'true'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python -I "$RUNNER_TEMP/night/audio_review.py"
+      - name: Verify evidence, audio, frames and metadata
+        if: steps.slot.outputs.produce == 'true'
+        env: *ai
+        run: python -B "$RUNNER_TEMP/night/final_review.py" >/dev/null 2>&1
+      - uses: actions/checkout@v4
+        if: steps.slot.outputs.produce == 'true'
+        with:
+          ref: main
+          path: queue-head
+          persist-credentials: false
+          sparse-checkout: |
+            config
+            publish-requests/scheduled
+      - name: Check scores, archive and verify queue bytes
+        if: steps.slot.outputs.produce == 'true'
+        env: *storage
+        run: python -B "$RUNNER_TEMP/night/control.py" stage "$PWD/queue-head" >/dev/null 2>&1
+      - name: Book one request on unchanged main
+        if: steps.slot.outputs.produce == 'true'
+        working-directory: queue-head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/night/request.json"
+          key=$(jq -er '.key' "$f")
+          [[ "$key" =~ ^publish/2027-01-[0-3][0-9]-night-city-[0-2][0-9][0-5][0-9]$ ]]
+          dest="publish-requests/scheduled/${key#publish/}.json"
+          test ! -e "$dest"
+          mkdir -p publish-requests/scheduled
+          cp "$f" "$dest"
+          git add -- "$dest"
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Book reviewed Night City episode" -- "$dest"
+          gh auth setup-git
+          git push origin HEAD:main
+          echo '{"queued":true}' > "$RUNNER_TEMP/night/delivery-status.json"
+      - name: Preserve held or booked episode privately
+        if: always() && steps.slot.outputs.produce == 'true'
+        env: *store
+        run: python -B "$RUNNER_TEMP/night/control.py" history
