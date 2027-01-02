@@ -63,7 +63,7 @@ jobs:
           root=Path(e['RUNNER_TEMP'])/'night'
           root.mkdir()
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          pins=['97b91abd4f7781df2157cbe7cc49469782b562ab35c4198efe2a081962488d87']
+          pins=['53113077df9365f42bea44e3c0a1a796824ebcc8c3dccea18373451e90ca1d27']
           for h in pins:
               blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
               if hashlib.sha256(blob).hexdigest()!=h: raise SystemExit('Input mismatch')
