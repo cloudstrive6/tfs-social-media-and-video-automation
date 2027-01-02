@@ -64,7 +64,7 @@ jobs:
           root=Path(e['RUNNER_TEMP'])/'night'
           root.mkdir()
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          pins=['8a50c58aab8d710324d3cea44e9d7edc5ea52df8a786a62d29b0ddb04759c2be','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
+          pins=['7c958f42b657dd732878b0b90b0ccfb3e92d77e42f8746d30144fbf079e94180','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
           for h in pins:
               blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
               if hashlib.sha256(blob).hexdigest()!=h: raise SystemExit('Input mismatch')
@@ -75,6 +75,23 @@ jobs:
                       p.parent.mkdir(exist_ok=True,parents=True)
                       p.write_bytes(z.read(name))
           PY
+      - uses: actions/checkout@v4
+        if: inputs.mode == 'sync'
+        with:
+          ref: main
+          path: schedule-readonly
+          persist-credentials: false
+          sparse-checkout: |
+            config
+            publish-requests/scheduled
+      - name: Test January schedule and duplicate protection without reserving a slot
+        if: inputs.mode == 'sync'
+        env: *store
+        run: |
+          export PYTHONPATH="$PWD/src"
+          d="$RUNNER_TEMP/night"
+          python -B "$d/test_slots.py"
+          python -B "$d/night_slots.py" "$PWD/schedule-readonly" shadow
       - name: Check hosted research and independent corroboration
         if: inputs.mode == 'sources'
         env:
