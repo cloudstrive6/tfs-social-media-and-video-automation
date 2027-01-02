@@ -7,7 +7,7 @@ on:
         type: choice
         required: true
         default: sync
-        options: [sync, replay, sources, editorial, audio]
+        options: [sync, replay, sources, editorial, audio, builder]
 permissions:
   contents: read
 concurrency:
@@ -64,8 +64,8 @@ jobs:
           root=Path(e['RUNNER_TEMP'])/'night'
           root.mkdir()
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          pins=['53113077df9365f42bea44e3c0a1a796824ebcc8c3dccea18373451e90ca1d27','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
-          if e['NIGHT_MODE'] in ('editorial','audio'):pins=pins[:1]
+          pins=['f43e558563ec342d63d04b8ce6d6372f67e1302ecbff72cf728acfef14fea46c','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
+          if e['NIGHT_MODE'] in ('editorial','audio','builder'):pins=pins[:1]
           for h in pins:
               blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
               if hashlib.sha256(blob).hexdigest()!=h: raise SystemExit('Input mismatch')
@@ -134,6 +134,27 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python -I "$RUNNER_TEMP/night/audio_review.py"
+      - name: Test bespoke geometry on a synthetic bridge inspection
+        if: inputs.mode == 'builder'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ secrets.SUBSCRIPTION_DISPATCH_TOKEN }}
+        run: |
+          d="$RUNNER_TEMP/night"
+          export TFS_DATA_DIR="$d/data" TFS_MUSIC_DIR="$d/music" PYTHONPATH="$d:$PWD/src"
+          python -B - <<'PY'
+          from local import request,w
+          import json
+          def record(name,data):
+              (w/name).write_text(json.dumps(data))
+          from scene_build import design
+          test=dict(title='Imaginary engineering model',what='Synthetic example. A missing bridge span is measured in daylight.',sources=[dict(facts='Engineers measured the missing span in daylight.')])
+          phrase='measure the missing span in daylight'
+          words=[dict(w=t,t0=i*.4) for i,t in enumerate(phrase.split())]
+          made,report=design([dict(t0=0,t1=3)],words,[dict(line=phrase,visual='Measure a bridge gap',source=1)],test,lambda b:'Test',request,record)
+          assert len(made)==2 and report[0]['object']=='bespoke'
+          print('Validated custom geometry and cue')
+          PY
       - name: Test fresh editorial approval without narration or publishing
         if: inputs.mode == 'editorial'
         env:
@@ -187,6 +208,22 @@ jobs:
             python -B "$d/$t.py"
           done
           NIGHT_PHASE=prepare python -B -u "$d/produce.py" >"$d/production.log" 2>&1
+      - name: Build story-specific replay sets
+        if: inputs.mode == 'sync' || inputs.mode == 'replay'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ secrets.SUBSCRIPTION_DISPATCH_TOKEN }}
+        run: |
+          d="$RUNNER_TEMP/night"
+          export TFS_DATA_DIR="$d/data" TFS_MUSIC_DIR="$d/music" PYTHONPATH="$PWD/src"
+          python -B "$d/shots.py" >/dev/null 2>&1
+
+      - name: Verify the isolated replay mix
+        if: inputs.mode == 'sync' || inputs.mode == 'replay'
+        run: |
+          d="$RUNNER_TEMP/night"
+          export TFS_DATA_DIR="$d/data" TFS_MUSIC_DIR="$d/music" PYTHONPATH="$PWD/src"
+          NIGHT_PHASE=sound python -B "$d/produce.py" >/dev/null 2>&1
       - name: Check timed shot decisions independently
         if: inputs.mode == 'sync' || inputs.mode == 'replay'
         env:
@@ -220,7 +257,7 @@ jobs:
           e=os.environ
           d=Path(e['RUNNER_TEMP'])/'night'
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          for pattern in ['calls.log','blind-audio.json','case.json','approval.json','final.json','story.json','decision*.json','ledger.json','word-review.json','word-check.json','action-review.json','source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
+          for pattern in ['storyboard.json','proof-*.jpg','calls.log','blind-audio.json','case.json','approval.json','final.json','story.json','decision*.json','ledger.json','word-review.json','word-check.json','action-review.json','source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
               for f in d.glob(pattern):
                   if e['NIGHT_MODE']=='audio' and f.name!='blind-audio.json':continue
                   if f.name in ('case.json','approval.json','final.json','story.json') and e['NIGHT_MODE']!='editorial':continue
