@@ -64,7 +64,7 @@ jobs:
           root=Path(e['RUNNER_TEMP'])/'night'
           root.mkdir()
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          pins=['f43e558563ec342d63d04b8ce6d6372f67e1302ecbff72cf728acfef14fea46c','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
+          pins=['9c1c6c46c4a6d1c511ec576ed79644992f28ff2aba59c21b390695579a758c0f','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
           if e['NIGHT_MODE'] in ('editorial','audio','builder'):pins=pins[:1]
           for h in pins:
               blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
@@ -148,11 +148,12 @@ jobs:
           def record(name,data):
               (w/name).write_text(json.dumps(data))
           from scene_build import design
-          test=dict(title='Imaginary engineering model',what='Synthetic example. A missing bridge span is measured in daylight.',sources=[dict(facts='Engineers measured the missing span in daylight.')])
-          phrase='measure the missing span in daylight'
+          test=dict(title='Imaginary engineering model',what='Synthetic example. A missing bridge span is measured in daylight.',sources=[dict(facts='An engineer measured the missing span in daylight.')])
+          phrase='engineer measures missing span in daylight'
           words=[dict(w=t,t0=i*.4) for i,t in enumerate(phrase.split())]
-          made,report=design([dict(t0=0,t1=3)],words,[dict(line=phrase,visual='Measure a bridge gap',source=1)],test,lambda b:'Test',request,record)
+          made,report=design([dict(t0=0,t1=3)],words,[dict(line=phrase,visual='An anonymous engineer measures a bridge gap with a tape at word index 1. Show the engineer.',source=1)],test,lambda b:'Test',request,record)
           assert len(made)==2 and report[0]['object']=='bespoke'
+          assert any(a['role']=='engineer' and a['do']=='measure' and a['cue']==1 for a in report[0]['people'])
           print('Validated custom geometry and cue')
           PY
       - name: Test fresh editorial approval without narration or publishing
