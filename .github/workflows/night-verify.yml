@@ -64,7 +64,7 @@ jobs:
           root=Path(e['RUNNER_TEMP'])/'night'
           root.mkdir()
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          pins=['95dd8a57eb35fe702fa4e8a89c0ad66fb261699e2a4263148f5d7a5db21dc11d','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
+          pins=['06c5db3e20ab9f382b372d827c8195621e65c70a57e4eee705ddb18ab42386f4','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
           if e['NIGHT_MODE'] in ('editorial','audio'):pins=pins[:1]
           for h in pins:
               blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
@@ -220,7 +220,7 @@ jobs:
           e=os.environ
           d=Path(e['RUNNER_TEMP'])/'night'
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          for pattern in ['blind-audio.json','case.json','approval.json','final.json','story.json','decision*.json','ledger.json','word-review.json','word-check.json','action-review.json','source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
+          for pattern in ['calls.log','blind-audio.json','case.json','approval.json','final.json','story.json','decision*.json','ledger.json','word-review.json','word-check.json','action-review.json','source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
               for f in d.glob(pattern):
                   if e['NIGHT_MODE']=='audio' and f.name!='blind-audio.json':continue
                   if f.name in ('case.json','approval.json','final.json','story.json') and e['NIGHT_MODE']!='editorial':continue
