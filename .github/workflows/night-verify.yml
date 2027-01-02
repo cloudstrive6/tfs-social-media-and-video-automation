@@ -7,7 +7,7 @@ on:
         type: choice
         required: true
         default: sync
-        options: [sync, replay, sources, editorial]
+        options: [sync, replay, sources, editorial, audio]
 permissions:
   contents: read
 concurrency:
@@ -64,8 +64,8 @@ jobs:
           root=Path(e['RUNNER_TEMP'])/'night'
           root.mkdir()
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          pins=['ac9f9ddb72907c8867bf9c235094b70cd5a9204a6f7f12748c70c2693a8fa36d','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
-          if e['NIGHT_MODE']=='editorial':pins=pins[:1]
+          pins=['95dd8a57eb35fe702fa4e8a89c0ad66fb261699e2a4263148f5d7a5db21dc11d','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
+          if e['NIGHT_MODE'] in ('editorial','audio'):pins=pins[:1]
           for h in pins:
               blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
               if hashlib.sha256(blob).hexdigest()!=h: raise SystemExit('Input mismatch')
@@ -104,6 +104,36 @@ jobs:
           (d/'signals.json').write_text(json.dumps(dict(already_covered=covered,instruction='Exclude every covered action. Verify a distinct development with live primary evidence.')))
           PY
           fi
+      - name: Verify replay and reserve the single audio test
+        if: inputs.mode == 'audio'
+        env: *store
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ffmpeg
+          python -I - <<'PY'
+          import boto3,os,hashlib,json,sys
+          from pathlib import Path
+          e=os.environ
+          d=Path(e['RUNNER_TEMP'])/'night'
+          sys.path.insert(0,str(d))
+          from audio_review import payload
+          s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
+          bucket=e['S3_BACKUP_BUCKET']
+          key='night-city/migration/results/53147419113/TFS-Night-City-Auto.mp4'
+          f=d/'TFS-Night-City-Auto.mp4'
+          f.write_bytes(s.get_object(Bucket=bucket,Key=key)['Body'].read())
+          sha=hashlib.sha256(f.read_bytes()).hexdigest()
+          if sha!='771a4a0c3fd49ac1158b421502075e5f7efa325dbea9e96ab6bbac84c14bbae5':raise SystemExit('Wrong replay')
+          _,cap=payload(f)
+          ticket=json.dumps(dict(run=e['GITHUB_RUN_ID'],sha256=sha,ceiling_usd=cap)).encode()
+          s.put_object(Bucket=bucket,Key='night-city/migration/tests/one-audio-replay.json',Body=ticket,IfNoneMatch='*')
+          (d/'audio-reserved.json').write_bytes(ticket)
+          PY
+      - name: Listen to replay once without transcript
+        if: inputs.mode == 'audio'
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python -I "$RUNNER_TEMP/night/audio_review.py"
       - name: Test fresh editorial approval without narration or publishing
         if: inputs.mode == 'editorial'
         env:
@@ -190,8 +220,9 @@ jobs:
           e=os.environ
           d=Path(e['RUNNER_TEMP'])/'night'
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          for pattern in ['case.json','approval.json','final.json','story.json','decision*.json','ledger.json','word-review.json','word-check.json','action-review.json','source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
+          for pattern in ['blind-audio.json','case.json','approval.json','final.json','story.json','decision*.json','ledger.json','word-review.json','word-check.json','action-review.json','source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
               for f in d.glob(pattern):
+                  if e['NIGHT_MODE']=='audio' and f.name!='blind-audio.json':continue
                   if f.name in ('case.json','approval.json','final.json','story.json') and e['NIGHT_MODE']!='editorial':continue
                   if not f.is_file() or f.is_symlink() or not f.resolve().is_relative_to(d): raise SystemExit('Output path')
                   data=f.read_bytes()
