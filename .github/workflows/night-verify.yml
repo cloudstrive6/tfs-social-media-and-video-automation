@@ -7,7 +7,7 @@ on:
         type: choice
         required: true
         default: sync
-        options: [sync, replay, sources]
+        options: [sync, replay, sources, editorial]
 permissions:
   contents: read
 concurrency:
@@ -41,7 +41,7 @@ jobs:
           curl -fsSL https://claude.ai/install.sh | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Prepare renderer
-        if: inputs.mode != 'sources'
+        if: inputs.mode == 'sync' || inputs.mode == 'replay'
         run: |
           set -eu
           sudo apt-get update -q
@@ -64,7 +64,8 @@ jobs:
           root=Path(e['RUNNER_TEMP'])/'night'
           root.mkdir()
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          pins=['7c958f42b657dd732878b0b90b0ccfb3e92d77e42f8746d30144fbf079e94180','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
+          pins=['ac9f9ddb72907c8867bf9c235094b70cd5a9204a6f7f12748c70c2693a8fa36d','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
+          if e['NIGHT_MODE']=='editorial':pins=pins[:1]
           for h in pins:
               blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
               if hashlib.sha256(blob).hexdigest()!=h: raise SystemExit('Input mismatch')
@@ -76,7 +77,7 @@ jobs:
                       p.write_bytes(z.read(name))
           PY
       - uses: actions/checkout@v4
-        if: inputs.mode == 'sync'
+        if: inputs.mode == 'sync' || inputs.mode == 'editorial'
         with:
           ref: main
           path: schedule-readonly
@@ -85,13 +86,33 @@ jobs:
             config
             publish-requests/scheduled
       - name: Test January schedule and duplicate protection without reserving a slot
-        if: inputs.mode == 'sync'
+        if: inputs.mode == 'sync' || inputs.mode == 'editorial'
         env: *store
         run: |
           export PYTHONPATH="$PWD/src"
           d="$RUNNER_TEMP/night"
-          python -B "$d/test_slots.py"
+          (cd schedule-readonly && python -B "$d/test_slots.py")
           python -B "$d/night_slots.py" "$PWD/schedule-readonly" shadow
+          if [ "$NIGHT_MODE" = editorial ]; then
+            python -B - "$d" <<'PY'
+          from pathlib import Path
+          import sys,json
+          d=Path(sys.argv[1])
+          sys.path.insert(0,str(d))
+          import night_slots as ns
+          _,covered=ns.inspect(Path('schedule-readonly'),*ns.store(),ns.clock())
+          (d/'signals.json').write_text(json.dumps(dict(already_covered=covered,instruction='Exclude every covered action. Verify a distinct development with live primary evidence.')))
+          PY
+          fi
+      - name: Test fresh editorial approval without narration or publishing
+        if: inputs.mode == 'editorial'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ secrets.SUBSCRIPTION_DISPATCH_TOKEN }}
+        run: |
+          d="$RUNNER_TEMP/night"
+          export TFS_DATA_DIR="$d/data" TFS_MUSIC_DIR="$d/music" PYTHONPATH="$PWD/src"
+          python -B "$d/editorial.py" >/dev/null 2>&1
       - name: Check hosted research and independent corroboration
         if: inputs.mode == 'sources'
         env:
@@ -124,7 +145,7 @@ jobs:
           print('Search and review passed. Private relay used:',(w/'confirmed-limit').exists())
           PY
       - name: Run isolated media checks
-        if: inputs.mode != 'sources'
+        if: inputs.mode == 'sync' || inputs.mode == 'replay'
         shell: bash
         run: |
           set -eu
@@ -137,7 +158,7 @@ jobs:
           done
           NIGHT_PHASE=prepare python -B -u "$d/produce.py" >"$d/production.log" 2>&1
       - name: Check timed shot decisions independently
-        if: inputs.mode != 'sources'
+        if: inputs.mode == 'sync' || inputs.mode == 'replay'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           SUBSCRIPTION_DISPATCH_TOKEN: ${{ secrets.SUBSCRIPTION_DISPATCH_TOKEN }}
@@ -169,8 +190,9 @@ jobs:
           e=os.environ
           d=Path(e['RUNNER_TEMP'])/'night'
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          for pattern in ['word-review.json','word-check.json','action-review.json','source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
+          for pattern in ['case.json','approval.json','final.json','story.json','decision*.json','ledger.json','word-review.json','word-check.json','action-review.json','source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
               for f in d.glob(pattern):
+                  if f.name in ('case.json','approval.json','final.json','story.json') and e['NIGHT_MODE']!='editorial':continue
                   if not f.is_file() or f.is_symlink() or not f.resolve().is_relative_to(d): raise SystemExit('Output path')
                   data=f.read_bytes()
                   key='night-city/migration/results/'+e['GITHUB_RUN_ID']+'/'+f.name
