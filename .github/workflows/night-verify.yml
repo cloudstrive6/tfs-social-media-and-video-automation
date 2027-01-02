@@ -6,8 +6,8 @@ on:
         description: Isolated test
         type: choice
         required: true
-        default: replay
-        options: [replay, sources]
+        default: sync
+        options: [sync, replay, sources]
 permissions:
   contents: read
 concurrency:
@@ -35,14 +35,13 @@ jobs:
         with:
           node-version: '22'
       - name: Prepare read-only research
-        if: inputs.mode == 'sources'
         run: |
           set -euo pipefail
           python -m pip install -q -e . soundfile
           curl -fsSL https://claude.ai/install.sh | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Prepare renderer
-        if: inputs.mode == 'replay'
+        if: inputs.mode != 'sources'
         run: |
           set -eu
           sudo apt-get update -q
@@ -65,7 +64,7 @@ jobs:
           root=Path(e['RUNNER_TEMP'])/'night'
           root.mkdir()
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          pins=['fea0a3b3e292b523c0992914d77c4ff942f7d5f8b2c7aa1d17db172ccc6c9b84','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
+          pins=['8a50c58aab8d710324d3cea44e9d7edc5ea52df8a786a62d29b0ddb04759c2be','042d392bc14ad93a555bb4b8a32b0d3f85a0f044eacf9f34d5d4f8a9f5a756f4']
           for h in pins:
               blob=s.get_object(Bucket=e['S3_BACKUP_BUCKET'],Key='night-city/migration/'+h+'.zip')['Body'].read()
               if hashlib.sha256(blob).hexdigest()!=h: raise SystemExit('Input mismatch')
@@ -108,7 +107,7 @@ jobs:
           print('Search and review passed. Private relay used:',(w/'confirmed-limit').exists())
           PY
       - name: Run isolated media checks
-        if: inputs.mode == 'replay'
+        if: inputs.mode != 'sources'
         shell: bash
         run: |
           set -eu
@@ -119,7 +118,23 @@ jobs:
           for t in labels direction cadence documents hook_test; do
             python -B "$d/$t.py"
           done
-          python -B -u "$d/produce.py" >"$d/production.log" 2>&1 &
+          NIGHT_PHASE=prepare python -B -u "$d/produce.py" >"$d/production.log" 2>&1
+      - name: Check timed shot decisions independently
+        if: inputs.mode != 'sources'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ secrets.SUBSCRIPTION_DISPATCH_TOKEN }}
+        run: |
+          d="$RUNNER_TEMP/night"
+          export TFS_DATA_DIR="$d/data" TFS_MUSIC_DIR="$d/music" PYTHONPATH="$PWD/src"
+          python -B "$d/verify_actions.py" >/dev/null 2>&1
+          echo "Guidance, frame coverage and independent action review passed"
+      - name: Render only after matching review
+        if: inputs.mode == 'replay'
+        run: |
+          d="$RUNNER_TEMP/night"
+          export TFS_DATA_DIR="$d/data" TFS_MUSIC_DIR="$d/music" PYTHONPATH="$PWD/src"
+          NIGHT_PHASE=finish python -B -u "$d/produce.py" >>"$d/production.log" 2>&1 &
           child=$!
           while kill -0 "$child" 2>/dev/null; do
             echo "Finished segments $(find "$d" -name 'part-*.mp4' | wc -l)"
@@ -137,7 +152,7 @@ jobs:
           e=os.environ
           d=Path(e['RUNNER_TEMP'])/'night'
           s=boto3.client('s3',endpoint_url=e['S3_ENDPOINT_URL'],aws_access_key_id=e['S3_ACCESS_KEY_ID'],aws_secret_access_key=e['S3_SECRET_ACCESS_KEY'],region_name='auto')
-          for pattern in ['source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
+          for pattern in ['word-review.json','word-check.json','action-review.json','source-check.json','production.log','visual-check.json','streams.json','gates.json','final_check.txt','visual.txt','voiceqa.txt','musicqa.txt','cadence.json','plan.json','render.json','review-*.jpg','TFS-Night-City-Auto.mp4']:
               for f in d.glob(pattern):
                   if not f.is_file() or f.is_symlink() or not f.resolve().is_relative_to(d): raise SystemExit('Output path')
                   data=f.read_bytes()
